@@ -379,14 +379,17 @@ pub fn seek_relative(delta: f64) -> Option<f64> {
 /// Nudge the volume by `delta` (UP/DOWN on the player), clamped to 0-100.
 /// Returns the new volume, or None when nothing is open.
 pub fn step_volume(delta: i32) -> Option<i32> {
-    let player = slot().lock().unwrap().as_ref()?;
-    let current = player.engine.get_property::<f64>("volume").ok()?;
-    let next = (current.round() as i32 + delta).clamp(0, 100);
-    player
-        .engine
-        .set_property("volume", format!("{next}").as_str())
-        .ok()?;
-    Some(next)
+    if let Some(player) = slot().lock().unwrap().as_ref() {
+        let current = player.engine.get_property::<f64>("volume").ok()?;
+        let next = (current.round() as i32 + delta).clamp(0, 100);
+        player
+            .engine
+            .set_property("volume", format!("{next}").as_str())
+            .ok()?;
+        Some(next)
+    } else {
+        None
+    }
 }
 
 /// Leave the player: stop playback, drop the engine (mpv terminates), and
