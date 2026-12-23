@@ -13,7 +13,7 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use jni::objects::{Global, JClass, JObject, JString, JValue};
+use jni::objects::{Global, JClass, JObject, JObjectArray, JString, JValue};
 use jni::sys::jobject;
 use jni::{jni_sig, jni_str, Env, JavaVM};
 
@@ -557,6 +557,360 @@ pub fn launch_system_settings() -> bool {
 /// Open Settings → Accessibility, where the takeover service is switched.
 pub fn launch_accessibility_settings() -> bool {
     start_settings("android.settings.ACCESSIBILITY_SETTINGS")
+}
+
+/// Open the system Wi-Fi settings (control panel).
+pub fn launch_wifi_settings() -> bool {
+    start_settings("android.settings.WIFI_SETTINGS")
+}
+
+/// Open the system Bluetooth settings (control panel). TV builds without a
+/// Bluetooth settings activity throw on the typed intent; fall back to the
+/// main Settings screen rather than doing nothing.
+pub fn launch_bluetooth_settings() -> bool {
+    start_settings("android.settings.BLUETOOTH_SETTINGS")
+        || start_settings("android.settings.SETTINGS")
+}
+
+/// Open the system Do-Not-Disturb settings (control panel). Same fallback:
+/// TV builds handle DND inside their main Settings screen.
+pub fn launch_zen_settings() -> bool {
+    start_settings("android.settings.ZEN_MODE_SETTINGS")
+        || start_settings("android.settings.SETTINGS")
+}
+
+/// The active network's real transport + internet validation, for the
+/// top-bar status glyphs. `None` without the bridge (host builds — the UI
+/// hides the icon: unknown, not fake). Low bits: 0 offline · 1 ethernet ·
+/// 2 wifi. Bit 4 (16) adds "connected but no validated internet" — the `!`
+/// badge.
+pub fn network_status() -> Option<i32> {
+    let bridge = BRIDGE.get()?;
+    match try_network_status(bridge) {
+        Ok(code) => Some(code),
+        Err(error) => {
+            log::warn!("jni: network status failed: {error}");
+            None
+        }
+    }
+}
+
+fn try_network_status(bridge: &Bridge) -> jni::errors::Result<i32> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(8, |env| {
+            let service = env.new_string("connectivity")?;
+            let manager = env
+                .call_method(
+                    activity,
+                    jni_str!("getSystemService"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                    &[JValue::Object(&service)],
+                )?
+                .l()?;
+            // ConnectivityManager.getActiveNetwork() -> Network | null.
+            let network = env
+                .call_method(&manager, jni_str!("getActiveNetwork"), jni_sig!("()Landroid/net/Network;"), &[])?
+                .l()?;
+            if network.is_null() {
+                return Ok(0);
+            }
+            let caps = env
+                .call_method(
+                    &manager,
+                    jni_str!("getNetworkCapabilities"),
+                    jni_sig!("(Landroid/net/Network;)Landroid/net/NetworkCapabilities;"),
+                    &[JValue::Object(&network)],
+                )?
+                .l()?;
+            if caps.is_null() {
+                return Ok(0);
+            }
+            // hasTransport: TRANSPORT_WIFI = 1, TRANSPORT_ETHERNET = 2.
+            let wifi = env
+                .call_method(&caps, jni_str!("hasTransport"), jni_sig!("(I)Z"), &[JValue::Int(1)])?
+                .z()?;
+            let ethernet = !wifi
+                && env
+                    .call_method(&caps, jni_str!("hasTransport"), jni_sig!("(I)Z"), &[JValue::Int(2)])?
+                    .z()?;
+            let kind = if wifi {
+                2
+            } else if ethernet {
+                1
+            } else {
+                return Ok(0);
+            };
+            // hasCapability: NET_CAPABILITY_VALIDATED = 16. Unset means
+            // connected without confirmed internet (captive portal & co).
+            let validated = env
+                .call_method(&caps, jni_str!("hasCapability"), jni_sig!("(I)Z"), &[JValue::Int(16)])?
+                .z()?;
+            Ok(if validated { kind } else { kind | 16 })
+        })
+    })
+}
+
+/// Real Bluetooth state for the status glyph: `Some(0)` off/unavailable ·
+/// `Some(1)` radio on · `Some(2)` a device is connected · `None` unknown
+/// (icon hides). The connected check needs BLUETOOTH_CONNECT on Android 12+;
+/// a rejection there degrades to the plain on state — still real, just less
+/// specific.
+pub fn bluetooth_status() -> Option<i32> {
+    let bridge = BRIDGE.get()?;
+    let on = match try_bluetooth_on(bridge) {
+        Ok(state) => state?,
+        Err(error) => {
+            log::warn!("jni: bluetooth state failed: {error}");
+            return None;
+        }
+    };
+    if on == 0 {
+        return Some(0);
+    }
+    let connected = match try_bluetooth_connected(bridge) {
+        Ok(connected) => connected,
+        Err(_) => false, // Android 12+ without BLUETOOTH_CONNECT: show "on".
+    };
+    Some(if connected { 2 } else { 1 })
+}
+
+/// `Some(1)` radio on, `Some(0)` off, `None` no adapter at all.
+/// BluetoothAdapter.isEnabled() needs no runtime permission on any API.
+fn try_bluetooth_on(bridge: &Bridge) -> jni::errors::Result<Option<i32>> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(8, |env| {
+            let service = env.new_string("bluetooth")?;
+            let manager = env
+                .call_method(
+                    activity,
+                    jni_str!("getSystemService"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                    &[JValue::Object(&service)],
+                )?
+                .l()?;
+            if manager.is_null() {
+                return Ok(None);
+            }
+            let adapter = env
+                .call_method(&manager, jni_str!("getAdapter"), jni_sig!("()Landroid/bluetooth/BluetoothAdapter;"), &[])?
+                .l()?;
+            if adapter.is_null() {
+                return Ok(None);
+            }
+            let enabled = env.call_method(&adapter, jni_str!("isEnabled"), jni_sig!("()Z"), &[])?.z()?;
+            Ok(Some(if enabled { 1 } else { 0 }))
+        })
+    })
+}
+
+/// Any connected classic/BLE profile? A2DP 1 · HEADSET 2 · HID host 4.
+/// BluetoothProfile.STATE_CONNECTED = 2.
+fn try_bluetooth_connected(bridge: &Bridge) -> jni::errors::Result<bool> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(8, |env| {
+            let service = env.new_string("bluetooth")?;
+            let manager = env
+                .call_method(
+                    activity,
+                    jni_str!("getSystemService"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                    &[JValue::Object(&service)],
+                )?
+                .l()?;
+            if manager.is_null() {
+                return Ok(false);
+            }
+            let adapter = env
+                .call_method(&manager, jni_str!("getAdapter"), jni_sig!("()Landroid/bluetooth/BluetoothAdapter;"), &[])?
+                .l()?;
+            if adapter.is_null() {
+                return Ok(false);
+            }
+            for profile in [1, 2, 4] {
+                let state = env
+                    .call_method(
+                        &adapter,
+                        jni_str!("getProfileConnectionState"),
+                        jni_sig!("(I)I"),
+                        &[JValue::Int(profile)],
+                    )?
+                    .i()?;
+                if state == 2 {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+    })
+}
+
+/// Whether a cast/remote-display route is active (MediaRouter). Boxes that
+/// only RECEIVE casts (Chromecast built-in) expose no such route — the icon
+/// then stays hidden, which is the honest state. `None` = unknown (hidden).
+pub fn cast_active() -> Option<bool> {
+    let bridge = BRIDGE.get()?;
+    match try_cast_active(bridge) {
+        Ok(active) => Some(active),
+        Err(error) => {
+            log::warn!("jni: cast state failed: {error}");
+            None
+        }
+    }
+}
+
+fn try_cast_active(bridge: &Bridge) -> jni::errors::Result<bool> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(8, |env| {
+            let router = env
+                .call_static_method(
+                    jni_str!("android/media/MediaRouter"),
+                    jni_str!("getInstance"),
+                    jni_sig!("(Landroid/content/Context;)Landroid/media/MediaRouter;"),
+                    &[JValue::Object(&activity)],
+                )?
+                .l()?;
+            // Read the constant instead of hardcoding it.
+            let route_type = env
+                .get_static_field(
+                    jni_str!("android/media/MediaRouter"),
+                    jni_str!("ROUTE_TYPE_REMOTE_DISPLAY"),
+                    jni_sig!("I"),
+                )?
+                .i()?;
+            env.call_method(&router, jni_str!("isRouteAvailable"), jni_sig!("(I)Z"), &[JValue::Int(route_type)])?.z()
+        })
+    })
+}
+
+/// The device's real audio output: `(kind, product name)`. Kind: 1 built-in
+/// speaker · 2 HDMI/ARC/eARC · 3 wired · 4 Bluetooth A2DP · 5 USB. The
+/// highest-priority active output wins (bluetooth > usb > wired > hdmi >
+/// speaker), so plugging in headphones visibly retargets the glyph.
+/// `None` without the bridge; an empty name when AudioDeviceInfo has none.
+pub fn audio_output() -> Option<(i32, String)> {
+    let bridge = BRIDGE.get()?;
+    match try_audio_output(bridge) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            log::warn!("jni: audio output failed: {error}");
+            None
+        }
+    }
+}
+
+fn try_audio_output(bridge: &Bridge) -> jni::errors::Result<(i32, String)> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(32, |env| {
+            let service = env.new_string("audio")?;
+            let manager = env
+                .call_method(
+                    activity,
+                    jni_str!("getSystemService"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                    &[JValue::Object(&service)],
+                )?
+                .l()?;
+            // getDevices(GET_DEVICES_OUTPUTS = 2) -> AudioDeviceInfo[].
+            let devices = env
+                .call_method(
+                    &manager,
+                    jni_str!("getDevices"),
+                    jni_sig!("(I)[Landroid/media/AudioDeviceInfo;"),
+                    &[JValue::Int(2)],
+                )?
+                .l()?;
+            let array = unsafe { JObjectArray::<JObject>::from_raw(env, devices.as_raw()) };
+            let count = array.len(env)?;
+            // AudioDeviceInfo types: BLUETOOTH_A2DP 8 · USB 11/12/22 ·
+            // WIRED_HEADSET 3 / HEADPHONES 4 · HDMI 9, ARC 10, eARC 30 ·
+            // BUILTIN_SPEAKER 2.
+            let classify = |t: i32| match t {
+                8 => 4,
+                11 | 12 | 22 => 5,
+                3 | 4 => 3,
+                9 | 10 | 30 => 2,
+                2 => 1,
+                _ => 0,
+            };
+            let mut best = 0;
+            let mut name = String::new();
+            for i in 0..count {
+                let item = array.get_element(env, i)?;
+                let kind = classify(env.call_method(&item, jni_str!("getType"), jni_sig!("()I"), &[])?.i()?);
+                if kind <= best {
+                    continue;
+                }
+                best = kind;
+                let product = env
+                    .call_method(
+                        &item,
+                        jni_str!("getProductName"),
+                        jni_sig!("()Ljava/lang/CharSequence;"),
+                        &[],
+                    )?
+                    .l()?;
+                let text = env
+                    .call_method(&product, jni_str!("toString"), jni_sig!("()Ljava/lang/String;"), &[])?
+                    .l()?;
+                let name_string = JString::cast_local(env, text)?;
+                name = name_string.mutf8_chars(env)?.into();
+            }
+            Ok((best, name))
+        })
+    })
+}
+
+/// (current, max) of the media volume stream (AudioManager, STREAM_MUSIC).
+/// `delta` adjusts before reading: 0 just reads. `None` without the bridge
+/// (host builds) — the control panel degrades to an unavailable row.
+pub fn media_volume(delta: i32) -> Option<(i32, i32)> {
+    let bridge = BRIDGE.get()?;
+    match try_media_volume(bridge, delta) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            log::warn!("jni: media volume failed: {error}");
+            None
+        }
+    }
+}
+
+fn try_media_volume(bridge: &Bridge, delta: i32) -> jni::errors::Result<(i32, i32)> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(8, |env| {
+            let service = env.new_string("audio")?;
+            let manager = env
+                .call_method(
+                    activity,
+                    jni_str!("getSystemService"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                    &[JValue::Object(&service)],
+                )?
+                .l()?;
+            let stream = JValue::Int(3); // AudioManager.STREAM_MUSIC
+            let max = env
+                .call_method(&manager, jni_str!("getStreamMaxVolume"), jni_sig!("(I)I"), &[stream])?
+                .i()?;
+            let mut current = env
+                .call_method(&manager, jni_str!("getStreamVolume"), jni_sig!("(I)I"), &[stream])?
+                .i()?;
+            if delta != 0 && max > 0 {
+                current = (current + delta).clamp(0, max);
+                env.call_method(
+                    &manager,
+                    jni_str!("setStreamVolume"),
+                    jni_sig!("(III)V"),
+                    &[stream, JValue::Int(current), JValue::Int(0)],
+                )?;
+            }
+            Ok((current, max))
+        })
+    })
 }
 
 fn start_settings(action: &str) -> bool {

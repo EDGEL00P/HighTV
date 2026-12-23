@@ -97,32 +97,13 @@ export global Tokens {
     out property <length> app-tile-width-wide: 112px;
     out property <length> app-tile-height-wide: 70px;
     out property <length> app-tile-gap-wide: 10px;
-    out property <length> dock-width: 118px;
-    out property <length> dock-height: 66px;
-    out property <length> dock-gap: 12px;
-    out property <length> dock-pitch: 130px;
-    // The dock is one glass strip: padding, a group caption band, the tiles.
-    // 4 + 14 + 52 + 4 = 74 at the reference window; 2 + 12 + 46 + 2 = 62 on
-    // short ones, so the strip stays above the hint bar.
-    out property <length> dock-strip-pad: 4px;
-    out property <length> dock-strip-pad-compact: 2px;
-    out property <length> dock-strip-pad-x: 12px;
-    out property <length> dock-header-height: 14px;
-    out property <length> dock-header-height-compact: 12px;
-    out property <length> dock-header-gap: 2px;
-    out property <length> dock-tile-height: 52px;
-    out property <length> dock-tile-height-compact: 46px;
+    // Top-bar menu: glass category tabs + their dropdown (tvOS tab language).
+    out property <length> menu-bar-gap: 8px;
+    out property <length> menu-row-height: 40px;
+    out property <length> menu-panel-width: 244px;
     // Movies / TV Shows segmented pill beside the query line.
     out property <length> segment-width: 112px;
     out property <length> segment-pad: 3px;
-    // Mini dock: compact tiles and a tighter pitch, same centered viewport.
-    out property <length> dock-width-mini: 84px;
-    out property <length> dock-height-mini: 44px;
-    out property <length> dock-gap-mini: 8px;
-    out property <length> dock-pitch-mini: 92px;
-    out property <length> dock-visible-width-mini: 898px;
-    // 7 dock tiles + 6 gaps: the centered visible width at 960dp.
-    out property <length> dock-visible-width: 898px;
 
     // ---- Layout positions (dp) ----
     // Reference design window: 960x540 dp (1080p TV at density 2, 4K at
@@ -133,18 +114,9 @@ export global Tokens {
     out property <length> layout-section-header-y: 68px;
     out property <length> layout-section-title-y: 88px;
     out property <length> layout-favorite-dock-y: 84px;
-    // Dock: bottom edge offset (430 = 540 - 110). Bottom-anchored so the dock
-    // is on-screen at any window height.
-    out property <length> layout-dock-bottom-offset: 110px;
-    // Short windows (854x480 dp and under ~520x?): a smaller bottom offset
-    // plus compact shelves let favorites/watch/channels/dock all fit.
-    out property <length> layout-dock-bottom-offset-compact: 96px;
     out property <length> shelf-compact-height: 72px;
-    // Channel tiles -> dock top gap at the reference window
-    // (324 + 97 + 9 = 430): the rail clamps to dock-y - tile-height - this.
-    out property <length> layout-rail-dock-gap: 9px;
-    out property <length> layout-channel-rail-y: 324px;
-    out property <length> layout-channel-rail-height: 112px;
+    // The home app grid band (two tile rows at the reference window).
+    out property <length> layout-apps-grid-y: 300px;
     out property <length> layout-channel-viewport: 600px;
     // Right-hand widget column: fixed reference width, right-anchored in
     // home.slint (672 = 960 - 240 - 48 at the reference window).
@@ -158,9 +130,6 @@ export global Tokens {
     out property <length> widget-value-size: 26px * Tokens.font-scale;
     out property <length> layout-featured-y: 192px;
     out property <length> layout-featured-width-pad: 96px;
-    // Dock viewport side gap at the reference window (960 - 898 = 62 = 2*31):
-    // the centered dock viewport clamps to width - 2 * this.
-    out property <length> layout-dock-side-gap: 31px;
     out property <length> layout-hint-bar-y-pad: 14px;
     out property <length> layout-grid-top: 146px;
     out property <length> layout-list-top: 146px;

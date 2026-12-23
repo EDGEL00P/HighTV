@@ -7,10 +7,11 @@
 import { Tokens } from "tokens.slint";
 import { Palette } from "palette.slint";
 import { Backdrop } from "components/backdrop.slint";
-import { MediaCard, WatchNextCard, WatchNextItem } from "components/tile.slint";
-import { DockTile } from "components/dock-tile.slint";
+import { WatchNextCard, WatchNextItem, Tile } from "components/tile.slint";
 import { HomeWidget, HomeWidgetCard, WidgetRow } from "components/widgets.slint";
 import { TopBar, HintBar } from "components/chrome.slint";
+import { DockIcon } from "components/dock-icon.slint";
+import { WeatherStatus } from "status.slint";
 import { SkeletonRow, EmptyRow, ErrorRow } from "components/state.slint";
 import { AppsScreen, AppInfo } from "screens/apps.slint";
 import { LiveScreen, ChannelInfo } from "screens/live.slint";
@@ -31,14 +32,21 @@ import { LauncherScreen } from "screens/launcher-settings.slint";
 import { AppManagerScreen, ManagerRow } from "screens/app-manager.slint";
 import { ResultCard } from "components/search-shell.slint";
 
-// One home dock tile. Rust owns labels and destinations: a non-empty `screen`
-// switches to that in-app screen; otherwise `package` is launched externally.
-export struct DockItem {
+// The top-bar menu: one tab per category; Rust owns labels/destinations.
+// Items are flat with tab/slot indices so the dropdown renders the active
+// tab's rows without nested models.
+export struct MenuTab {
     label: string,
+    // Dropdown row count for this tab (panel height).
+    items: int,
+}
+
+export struct MenuItem {
+    tab: int,
+    slot: int,
+    label: string,
+    // In-app screen name; OK switches to it.
     screen: string,
-    // Caption of the tile's group; adjacent tiles of a group share it.
-    group: string,
-    package: string,
 }
 
 export component HomeScreen inherits FocusScope {
@@ -103,6 +111,8 @@ export component HomeScreen inherits FocusScope {
     in property <string> subtitle-detail-state: "empty";
     in property <string> subtitle-detail-error;
     in property <[SubtitleRow]> subtitle-detail-rows;
+    in property <string> subtitle-detail-download-state: "idle";
+    in property <string> subtitle-detail-download-note: "";
     // Sports (TheSportsDB) days + events.
     in property <[SportsDay]> sports-days;
     in property <[SportsEvent]> sports-events;
@@ -163,8 +173,7 @@ export component HomeScreen inherits FocusScope {
     in property <string> launcher-state: "content";
     in property <string> launcher-error;
     // AT4K launcher preferences, mirrored here for the launcher screen and
-    // home layout (mini dock, columns, top-bar toggles, widgets).
-    in property <bool> mini-dock;
+    // home layout (columns, top-bar toggles, widgets).
     in property <int> columns: 6;
     in property <bool> mini-mode;
     in property <bool> apps-all-hidden;
@@ -204,10 +213,14 @@ export component HomeScreen inherits FocusScope {
     in property <length> guide-now-x;
     in property <length> guide-column-scroll;
     in property <length> guide-slot-width: 0px;
-    // Home dock model, filled by Rust (labels, screens or launch packages).
-    in property <[DockItem]> dock-items;
-    // Live channel data, set from Rust through the engine.
-    in property <[ChannelInfo]> channels;
+    // Top-bar menu: tab labels + flat items (tab/slot), filled by Rust.
+    in property <[MenuTab]> menu-tabs;
+    in property <[MenuItem]> menu-items;
+    // Home app grid: the first two rows of the Apps grid (real icons).
+    in property <[AppInfo]> home-apps;
+    // (`channels` stays on AppWindow only: search and guide read it back in
+    // Rust — the home rail it used to drive is gone, channels live behind
+    // Watch → Live TV.)
     // Watch Next / featured top-shelf cards (AT4K's top shelf). Rust owns the
     // list and the four states.
     in property <[WatchNextItem]> watch-next;
@@ -263,11 +276,32 @@ export component HomeScreen inherits FocusScope {
     in property <string> channel-state: "loading";
     in property <string> channel-error;
 
-    // Focus grid: row 0 favorites · row 1 watch next · row 2 channels · row 3 dock.
+    // Focus grid: row 0 favorites · row 1 watch next · row 2 app grid.
     // Row -1 is the widget column, right of the grid (`widget-focus` picks the
-    // card).
+    // card). The top-bar menu (`menu-focus`) sits above row 0.
     in-out property <int> focus-row: 2;
     in-out property <int> focus-col: 0;
+    // Top-bar menu state: `menu-tab` is the selected category, `menu-focus`
+    // marks the tab bar as the focused zone, `menu-open` drops the list down
+    // over the content, `menu-item-focus` walks its rows.
+    in-out property <int> menu-tab: 0;
+    in-out property <bool> menu-focus: false;
+    in-out property <bool> menu-open: false;
+    in-out property <int> menu-item-focus: 0;
+    // Control panel (tvOS quick settings): opened from the weather chip.
+    // Keys while open are routed below; the overlay itself lives on AppWindow.
+    in-out property <bool> control-open: false;
+    in-out property <int> control-focus: 0;
+    callback control-refresh();
+    callback control-volume(int);
+    callback control-open-settings(string);
+    // The weather/status chip top-right: a focus stop above the widget
+    // column. It has two halves: 0 = weather chip (OK opens the control
+    // panel), 1 = the settings gear (OK opens device settings). LEFT/RIGHT
+    // moves between them.
+    private property <bool> chip-focus: false;
+    private property <int> chip-stop: 0;
+    private property <bool> status-visible: WeatherStatus.ready && WeatherStatus.temp != "";
     private property <int> widget-return-row: 2;
     private property <int> widget-focus: 0;
     // The row NOW FOCUSED mirrors: it keeps the last one while a widget has focus.
@@ -310,18 +344,19 @@ export component HomeScreen inherits FocusScope {
     // Window-responsive geometry. The reference window is 960x540 dp where
     // every expression below evaluates to its token value exactly; other
     // window sizes clamp with min() and edge anchors so no band clips
-    // (720p boxes report 854x480 dp — the old fixed y positions put the dock
-    // and channel rail off-screen there).
+    // (720p boxes report 854x480 dp — fixed y positions would put the grid
+    // and shelves off-screen there).
     private property <bool> compact: root.height < 520px;
-    private property <length> dock-y: root.height
-        - (root.compact ? Tokens.layout-dock-bottom-offset-compact : Tokens.layout-dock-bottom-offset);
-    // Channel rail tucks up above the dock instead of clipping (324 at the
-    // reference window: 430 - 97 - 9).
-    private property <length> channel-rail-y: min(Tokens.layout-channel-rail-y,
-        root.dock-y - Tokens.tile-height - Tokens.layout-rail-dock-gap);
-    // Watch Next shelf sits below the rail header block (title 18 + gap 16).
+    // Everything ends above the hint bar (and the debug HUD under it).
+    private property <length> content-bottom: root.height
+        - (root.compact ? 56px : 72px);
+    // The app grid band (tvOS: the grid IS the home centerpiece). Two rows at
+    // the reference window, clamped above the hint bar on short windows.
+    private property <length> apps-grid-y: min(Tokens.layout-apps-grid-y,
+        root.content-bottom - root.grid-rows * root.grid-pitch-y + 10px);
+    // Watch Next shelf sits below the grid eyebrow block (eyebrow 16 + gap 10).
     private property <length> watch-y: min(Tokens.layout-featured-y,
-        root.channel-rail-y - Tokens.type-title - Tokens.space-4 - root.shelf-height);
+        root.apps-grid-y - 26px - root.shelf-height);
     // Favorites shelf sits below the watch eyebrow block (eyebrow 16 + gap 2).
     private property <length> favorite-y: min(Tokens.layout-favorite-dock-y,
         root.watch-y - Tokens.space-4 - 2px - root.shelf-height);
@@ -333,9 +368,9 @@ export component HomeScreen inherits FocusScope {
     // Rail content stops before the widget column with a full gutter.
     private property <length> rail-viewport: min(Tokens.layout-channel-viewport, root.widget-x - Tokens.space-7);
 
-    // Widget cards stack from the top and share what is left above the dock, so
-    // three big ones still clear it on a 480dp window.
-    private property <length> widget-share: (root.dock-y - Tokens.space-2 - Tokens.layout-widget-y-date
+    // Widget cards stack from the top and share what is left above the hint
+    // bar, so three big ones still clear it on a 480dp window.
+    private property <length> widget-share: (root.content-bottom - Tokens.space-2 - Tokens.layout-widget-y-date
         - Tokens.layout-widget-gap * max(root.widgets.length - 1, 0)) / max(root.widgets.length, 1);
 
     pure function widget-height(i: int) -> length {
@@ -370,6 +405,46 @@ export component HomeScreen inherits FocusScope {
             } else {
                 root.leave-widget();
             }
+        }
+    }
+
+    // Leave the status chip: back to the widget column when that is where we
+    // came from, otherwise straight to the content rows.
+    function leave-chip() {
+        root.chip-focus = false;
+        root.chip-stop = 0;
+        if (root.focus-row < 0) {
+            root.leave-widget();
+        }
+    }
+
+    // LEFT/RIGHT inside the control panel: only Sound and Sleep adjust.
+    function control-adjust(delta: int) {
+        if (root.control-focus == 2) {
+            root.control-volume(delta);
+            root.note-key();
+        } else if (root.control-focus == 5) {
+            // The same edit path Settings uses: applies, persists, republishes.
+            root.settings-bg-step("idle-minutes", delta);
+            root.note-key();
+        }
+    }
+
+    // OK inside the control panel: launch rows open their system settings.
+    function control-activate-row() {
+        if (root.control-focus == 0) {
+            root.control-open-settings("wifi");
+            root.note-key();
+        } else if (root.control-focus == 1) {
+            root.control-open-settings("bluetooth");
+            root.note-key();
+        } else if (root.control-focus == 3) {
+            root.control-open-settings("dnd");
+            root.note-key();
+        } else if (root.control-focus == 6) {
+            root.control-open = false;
+            root.open-system-settings();
+            root.note-key();
         }
     }
 
@@ -410,15 +485,11 @@ export component HomeScreen inherits FocusScope {
     changed widgets => { root.check-widget-focus(); }
     changed show-widgets => { root.check-widget-focus(); }
 
-    // The channel row scrolls horizontally inside the viewport rail.
-    in-out property <length> channel-scroll: 0px;
-    private property <length> channel-content-width: Tokens.tile-width * root.channels.length + Tokens.tile-gap * max(root.channels.length - 1, 0);
-
     // The Watch Next shelf scrolls horizontally; only cards inside the
     // viewport are instantiated (no clip layer).
     in-out property <length> watch-scroll: 0px;
     // Rows must stop before the right-hand widget column, exactly like
-    // the channel rail — otherwise cards render underneath the glass widgets.
+    // the app grid — otherwise cards render underneath the glass widgets.
     private property <length> watch-viewport: root.rail-viewport;
     private property <length> watch-content-width: Tokens.shelf-pitch * root.watch-next.length;
 
@@ -428,26 +499,19 @@ export component HomeScreen inherits FocusScope {
     private property <length> favorite-viewport: root.rail-viewport;
     private property <length> favorite-content-width: Tokens.shelf-pitch * root.favorite-dock.length;
 
-    // The dock scrolls horizontally (13 tiles, 7 visible at 960dp); the focused
-    // tile stays inside the centered viewport, clamped to the window width.
-    in-out property <length> dock-scroll: 0px;
-    private property <length> dock-width: root.mini-dock ? Tokens.dock-width-mini : Tokens.dock-width;
-    private property <length> dock-height: root.mini-dock ? Tokens.dock-height-mini
-        : root.compact ? Tokens.dock-tile-height-compact : Tokens.dock-tile-height;
-    private property <length> dock-strip-pad: root.compact ? Tokens.dock-strip-pad-compact : Tokens.dock-strip-pad;
-    // The caption band above the tiles (the mini dock has no captions).
-    private property <length> dock-header: root.mini-dock ? 0px
-        : root.compact ? Tokens.dock-header-height-compact : Tokens.dock-header-height;
-    private property <length> dock-gap: root.mini-dock ? Tokens.dock-gap-mini : Tokens.dock-gap;
-    private property <length> dock-pitch: root.mini-dock ? Tokens.dock-pitch-mini : Tokens.dock-pitch;
-    // Whole tiles only: a partly scrolled tile would draw outside the strip
-    // (there is no clip layer).
-    private property <int> dock-fit: max(1, Math.floor(
-        (root.width - 2 * Tokens.layout-dock-side-gap + root.dock-gap) / root.dock-pitch));
-    private property <length> dock-viewport: min(
-        root.mini-dock ? Tokens.dock-visible-width-mini : Tokens.dock-visible-width,
-        root.dock-fit * root.dock-pitch - root.dock-gap);
-    private property <length> dock-content-width: max(root.dock-items.length * root.dock-pitch - root.dock-gap, 0px);
+    // The home app grid (tvOS centerpiece): five fixed columns, two visible
+    // rows, all tiles on screen at once — no scroll machinery.
+    private property <int> grid-columns: 5;
+    private property <length> grid-gap: 12px;
+    private property <length> grid-tile-width: (root.rail-viewport - (root.grid-columns - 1) * root.grid-gap) / root.grid-columns;
+    private property <length> grid-tile-height: root.grid-tile-width * 62px / 110px;
+    private property <length> grid-pitch-x: root.grid-tile-width + root.grid-gap;
+    private property <length> grid-pitch-y: root.grid-tile-height + 10px;
+    private property <int> grid-rows: root.compact ? 1 : 2;
+    // The menu bar's focused tab; used by the tab row + dropdown anchoring.
+    private property <length> menu-tab-width: root.compact ? 66px : 84px;
+    private property <length> menu-tab-height: root.compact ? 30px : 34px;
+    private property <length> menu-pitch: root.menu-tab-width + Tokens.menu-bar-gap;
 
     callback note-key();
     callback note-screen(string);
@@ -473,10 +537,10 @@ export component HomeScreen inherits FocusScope {
         // Rust may switch screens (media-session Stop); home must regain focus.
         if (root.screen == "home") {
             root.focus();
-            root.keep-dock-visible();
         }
     }
-    callback activate-dock(int);
+    // OK in the menu dropdown: Rust resolves (tab, slot) to the sub-screen.
+    callback menu-activate(int, int);
     callback retry();
     callback launch-app(string);
     callback retry-apps();
@@ -516,6 +580,7 @@ export component HomeScreen inherits FocusScope {
     callback subtitles-retry();
     callback subtitles-open(string, string);
     callback subtitle-detail-retry();
+    callback subtitle-detail-download(int);
     callback sports-request(string);
     callback sports-pick(string);
     callback sports-retry();
@@ -570,17 +635,16 @@ export component HomeScreen inherits FocusScope {
         // loading/empty/error message, so it is never empty.
         row == 0 ? (root.favorite-dock-state == "content" ? max(root.favorite-dock.length, 1) : 1)
             : (row == 1 ? (root.watch-next-state == "content" ? max(root.watch-next.length, 1) : 1)
-            : (row == 2 ? max(root.channels.length, 1) : max(root.dock-items.length, 1)))
+            : max(root.home-apps.length, 1))
     }
 
     // A row can only take focus when it holds something actionable: cards
-    // (content) or the retry pill (error for the channel row). A skeleton or
-    // empty row is skipped so focus never lands on an invisible item.
+    // (content) or the retry pill (error). A skeleton or empty row is skipped
+    // so focus never lands on an invisible item.
     function row-actionable(row: int) -> bool {
         row == 0 ? root.favorite-dock-state == "content" && root.favorite-dock.length > 0
             : (row == 1 ? root.watch-next-state == "content" && root.watch-next.length > 0
-            : (row == 2 ? root.channel-state == "content" || root.channel-state == "error"
-            : true))
+            : root.apps-state == "content" || root.apps-state == "error")
     }
 
     // True once at least one row holds something focusable (cards or an
@@ -590,8 +654,8 @@ export component HomeScreen inherits FocusScope {
         // Slint requires parentheses around each && group inside a || chain.
         (root.favorite-dock-state == "content" && root.favorite-dock.length > 0)
             || (root.watch-next-state == "content" && root.watch-next.length > 0)
-            || (root.channel-state == "content" && root.channels.length > 0)
-            || root.channel-state == "error" || root.watch-next-state == "error"
+            || (root.apps-state == "content" && root.home-apps.length > 0)
+            || root.apps-state == "error" || root.watch-next-state == "error"
     }
 
     function clamp-home-focus() {
@@ -608,23 +672,19 @@ export component HomeScreen inherits FocusScope {
         if (!root.row-actionable(root.focus-row) && root.home-has-actionable-row()) {
             root.focus-row = root.row-actionable(0) ? 0
                 : root.row-actionable(1) ? 1
-                : root.row-actionable(2) ? 2
-                : 3;
+                : 2;
         }
         root.focus-col = min(max(root.focus-col, 0), max(root.row-length(root.focus-row) - 1, 0));
         root.keep-favorite-visible();
         root.keep-watch-visible();
-        root.keep-channel-visible();
-        root.keep-dock-visible();
     }
 
-    changed channel-state => { root.clamp-home-focus(); }
-    changed channels => { root.clamp-home-focus(); root.sync-hero(); }
+    changed apps-state => { root.clamp-home-focus(); }
     changed watch-next => { root.clamp-home-focus(); root.sync-hero(); }
     changed watch-next-state => { root.clamp-home-focus(); }
     changed favorite-dock => { root.clamp-home-focus(); root.sync-hero(); }
     changed favorite-dock-state => { root.clamp-home-focus(); }
-    changed dock-items => { root.clamp-home-focus(); }
+    changed home-apps => { root.clamp-home-focus(); }
 
     // The Watch Next shelf relates to the focused favorite (AT4K): while row 0
     // holds focus, the focused favorite pins to slot 0 and recents follow.
@@ -638,27 +698,15 @@ export component HomeScreen inherits FocusScope {
         }
     }
     // The hero mirrors the focused row's name into Rust, which resolves
-    // StreamX art for it. Only real content rows fire: placeholders and the
-    // dock row would resolve nonsense.
+    // StreamX art for it. Only the shelf rows fire: placeholders and the
+    // app grid would resolve nonsense.
     function sync-hero() {
-        if (root.screen == "home" && root.focus-row >= 0 && root.focus-row <= 2 && root.focused-row-valid()) {
+        if (root.screen == "home" && root.focus-row >= 0 && root.focus-row <= 1 && root.focused-row-valid()) {
             root.hero-focus(root.now-focused-value());
         }
     }
     changed focus-row => { root.sync-watch-lead(); root.sync-hero(); }
     changed focus-col => { root.sync-watch-lead(); root.sync-hero(); }
-
-    // A card is instantiated only while it sits fully inside the rail. Geometry
-    // hiding instead of `clip: true` (which allocates a full-width GPU layer).
-    // The right-edge check includes the card's full width PLUS half of the
-    // focus-scale growth (media-focus-scale 1.1 -> factor 1.05), so a card
-    // never draws past the viewport edge into the widget column glass —
-    // a tile straddling the edge used to render complete and get chopped
-    // mid-text by the NOW FOCUSED panel.
-    function tile-visible(i: int) -> bool {
-        Tokens.tile-pitch * i - root.channel-scroll > -Tokens.tile-width
-            && Tokens.tile-pitch * i - root.channel-scroll + Tokens.tile-width * 1.05 <= root.rail-viewport
-    }
 
     function keep-favorite-visible() {
         if (root.focus-row == 0) {
@@ -668,32 +716,25 @@ export component HomeScreen inherits FocusScope {
         }
     }
 
-    function keep-channel-visible() {
-        if (root.focus-row == 2) {
-            root.channel-scroll = max(0px, min(
-                Tokens.tile-pitch * (root.focus-col - 2),
-                root.channel-content-width - root.rail-viewport));
-        }
-    }
-
     function focused-row-valid() -> bool {
         root.focus-row == 0
             ? root.favorite-dock-state == "content" && root.favorite-dock.length > 0
             : (root.focus-row == 1
                 ? root.watch-next-state == "content" && root.watch-next.length > 0
-                : root.channel-state == "content" && root.channels.length > 0)
+                : root.apps-state == "content" && root.home-apps.length > 0)
     }
 
     // The NOW FOCUSED widget mirrors whichever row holds focus: favorites
-    // (row 0), Watch Next (row 1) or the channel rail (row 2).
+    // (row 0), Watch Next (row 1) or the app grid (row 2).
     function now-focused-value() -> string {
-        root.content-row == 0 && root.favorite-dock-state == "content" && root.favorite-dock.length > 0
+        root.chip-focus ? @tr("No channel")
+            : root.content-row == 0 && root.favorite-dock-state == "content" && root.favorite-dock.length > 0
             ? root.favorite-dock[root.focused-item-index()].name
             : root.content-row == 1 && root.watch-next-state == "content" && root.watch-next.length > 0
                 ? root.watch-next[root.focused-item-index()].name
-                : root.content-row == 2 && root.channel-state == "content" && root.channels.length > 0
-                    ? root.channels[root.focused-item-index()].name
-                    : root.channel-state == "loading" || root.watch-next-state == "loading"
+                : root.content-row == 2 && root.apps-state == "content" && root.home-apps.length > 0
+                    ? root.home-apps[root.focused-item-index()].label
+                    : root.apps-state == "loading" || root.watch-next-state == "loading"
                         ? @tr("Loading…") : @tr("No channel")
     }
 
@@ -702,9 +743,9 @@ export component HomeScreen inherits FocusScope {
             ? root.favorite-dock[root.focused-item-index()].group
             : root.content-row == 1 && root.watch-next-state == "content" && root.watch-next.length > 0
                 ? root.watch-next[root.focused-item-index()].group
-                : root.content-row == 2 && root.channel-state == "content" && root.channels.length > 0
-                    ? root.channels[root.focused-item-index()].group
-                    : @tr("Playlist channels")
+                : root.content-row == 2 && root.apps-state == "content" && root.home-apps.length > 0
+                    ? @tr("App")
+                    : @tr("Installed apps")
     }
 
     function focused-item-index() -> int {
@@ -713,23 +754,19 @@ export component HomeScreen inherits FocusScope {
         } else if (root.content-row == 1) {
             min(max(root.focus-col, 0), max(root.watch-next.length - 1, 0))
         } else {
-            min(max(root.focus-col, 0), max(root.channels.length - 1, 0))
+            min(max(root.focus-col, 0), max(root.home-apps.length - 1, 0))
         }
     }
 
-    // Same geometry hiding for the dock rail: only tiles inside the centered
-    // viewport are instantiated, and the focused tile always scrolls in.
-    function dock-tile-visible(i: int) -> bool {
-        root.dock-pitch * i - root.dock-scroll > -1px
-            && root.dock-pitch * i - root.dock-scroll + root.dock-width < root.dock-viewport + 1px
+    // Row count of a menu tab (dropdown height); 0 out of range.
+    pure function menu-tab-items(tab: int) -> int {
+        tab >= 0 && tab < root.menu-tabs.length ? root.menu-tabs[tab].items : 0
     }
 
-    function keep-dock-visible() {
-        if (root.focus-row == 3) {
-            root.dock-scroll = max(0px, min(
-                root.dock-pitch * root.focus-col - (root.dock-viewport - root.dock-width),
-                max(0px, root.dock-content-width - root.dock-viewport)));
-        }
+    // Whole tiles only: rows beyond the visible two are never instantiated
+    // (the grid publishes at most grid-columns * grid-rows apps anyway).
+    function grid-tile-visible(i: int) -> bool {
+        Math.floor(i / root.grid-columns) < root.grid-rows
     }
 
     function watch-tile-visible(i: int) -> bool {
@@ -750,9 +787,36 @@ export component HomeScreen inherits FocusScope {
             // The sub-screen holds focus; never act on stale home state.
             return reject;
         }
+        if (root.control-open) {
+            if (event.text == Key.Back) {
+                root.control-open = false;
+                root.note-key();
+            } else if (event.text == Key.UpArrow && root.control-focus > 0) {
+                root.control-focus = root.control-focus - 1;
+                root.note-key();
+            } else if (event.text == Key.DownArrow && root.control-focus < 6) {
+                root.control-focus = root.control-focus + 1;
+                root.note-key();
+            } else if (event.text == Key.LeftArrow) {
+                root.control-adjust(-1);
+            } else if (event.text == Key.RightArrow) {
+                root.control-adjust(1);
+            } else if (event.text == Key.Return) {
+                root.control-activate-row();
+            }
+            return accept;
+        }
         root.home-activity();
         if (event.text == Key.Back) {
-            if (root.playing) {
+            root.chip-focus = false;
+            if (root.menu-open) {
+                // BACK closes the dropdown first; the tab bar keeps focus.
+                root.menu-open = false;
+                root.note-key();
+            } else if (root.menu-focus) {
+                root.menu-focus = false;
+                root.note-key();
+            } else if (root.playing) {
                 root.play-mode = false;
                 root.note-key();
             } else {
@@ -760,6 +824,33 @@ export component HomeScreen inherits FocusScope {
             }
             // HighTV can be the TV's HOME app: Back at the root must be
             // consumed, never finish the activity (which would flash-relaunch).
+            accept
+        } else if (root.chip-focus) {
+            if (event.text == Key.Return) {
+                if (root.chip-stop == 1) {
+                    // The gear: straight into the device's own settings.
+                    root.open-system-settings();
+                    root.note-key();
+                } else {
+                    root.control-focus = 0;
+                    root.control-open = true;
+                    root.control-refresh();
+                    root.note-key();
+                }
+            } else if (event.text == Key.LeftArrow && root.chip-stop == 0) {
+                root.chip-stop = 1;
+                root.note-key();
+            } else if (event.text == Key.RightArrow && root.chip-stop == 1) {
+                root.chip-stop = 0;
+                root.note-key();
+            } else if (event.text == Key.DownArrow) {
+                root.chip-focus = false;
+                root.chip-stop = 0;
+                if (root.first-widget < 0) {
+                    root.leave-chip();
+                }
+                root.note-key();
+            }
             accept
         } else if (root.focus-row < 0) {
             if (root.playing && root.swipe-direction(event.text) != "") {
@@ -774,15 +865,71 @@ export component HomeScreen inherits FocusScope {
                 root.leave-widget();
                 root.note-key();
             } else if (event.text == Key.UpArrow) {
-                root.move-widget(-1);
+                if (!root.move-widget(-1) && root.status-visible) {
+                    // Above the top widget sits the status chip.
+                    root.chip-focus = true;
+                    root.note-key();
+                }
+            }
+            accept
+        } else if (root.menu-open) {
+            // The dropdown owns every key: BACK closes it, arrows walk the
+            // rows, LEFT/RIGHT switch the category, OK opens the sub-screen.
+            if (event.text == Key.Back) {
+                root.menu-open = false;
+                root.note-key();
+            } else if (event.text == Key.UpArrow && root.menu-item-focus > 0) {
+                root.menu-item-focus = root.menu-item-focus - 1;
+                root.note-key();
+            } else if (event.text == Key.DownArrow
+                    && root.menu-item-focus < root.menu-tab-items(root.menu-tab) - 1) {
+                root.menu-item-focus = root.menu-item-focus + 1;
+                root.note-key();
+            } else if (event.text == Key.LeftArrow && root.menu-tab > 0) {
+                root.menu-tab = root.menu-tab - 1;
+                root.menu-item-focus = 0;
+                root.note-key();
+            } else if (event.text == Key.RightArrow
+                    && root.menu-tab < root.menu-tabs.length - 1) {
+                root.menu-tab = root.menu-tab + 1;
+                root.menu-item-focus = 0;
+                root.note-key();
+            } else if (event.text == Key.Return) {
+                root.menu-activate(root.menu-tab, root.menu-item-focus);
+                root.menu-open = false;
+                root.menu-focus = false;
+                root.note-key();
+            }
+            accept
+        } else if (root.menu-focus) {
+            // The tab bar itself: OK drops the list down, LEFT/RIGHT pick the
+            // category, DOWN hands focus back to the shelves.
+            if (event.text == Key.Return) {
+                root.menu-open = true;
+                root.menu-item-focus = 0;
+                root.note-key();
+            } else if (event.text == Key.LeftArrow && root.menu-tab > 0) {
+                root.menu-tab = root.menu-tab - 1;
+                root.note-key();
+            } else if (event.text == Key.RightArrow
+                    && root.menu-tab < root.menu-tabs.length - 1) {
+                root.menu-tab = root.menu-tab + 1;
+                root.note-key();
+            } else if (event.text == Key.UpArrow && root.show-clock && root.status-visible) {
+                // Same top strip as the status cluster: UP hands over to the
+                // weather chip / gear.
+                root.menu-focus = false;
+                root.chip-focus = true;
+                root.note-key();
+            } else if (event.text == Key.DownArrow) {
+                root.menu-focus = false;
+                root.note-key();
             }
             accept
         } else if (event.text == Key.LeftArrow) {
             if (root.focus-col > 0) {
                 root.focus-col = root.focus-col - 1;
                 root.keep-favorite-visible();
-                root.keep-channel-visible();
-                root.keep-dock-visible();
                 root.keep-watch-visible();
                 root.note-key();
             }
@@ -791,8 +938,6 @@ export component HomeScreen inherits FocusScope {
             if (root.focus-col < root.row-length(root.focus-row) - 1) {
                 root.focus-col = root.focus-col + 1;
                 root.keep-favorite-visible();
-                root.keep-channel-visible();
-                root.keep-dock-visible();
                 root.keep-watch-visible();
                 root.note-key();
             } else if (root.focus-row < 3 && root.first-widget >= 0) {
@@ -800,17 +945,19 @@ export component HomeScreen inherits FocusScope {
             }
             accept
         } else if (event.text == Key.UpArrow) {
-            if (root.focus-row == 3) {
-                root.focus-row = root.row-actionable(2) ? 2 : (root.row-actionable(1) ? 1 : 0);
-                root.focus-col = min(root.row-length(root.focus-row) - 1, root.focus-col);
-                root.keep-favorite-visible();
-                root.keep-channel-visible();
+            if (root.focus-row == 0) {
+                // The top-bar menu sits above the shelves.
+                root.menu-tab = min(max(root.menu-tab, 0), max(root.menu-tabs.length - 1, 0));
+                root.menu-focus = true;
+                root.note-key();
+            } else if (root.focus-row == 2 && root.focus-col >= root.grid-columns) {
+                // Inside the grid: up moves one row of tiles.
+                root.focus-col = root.focus-col - root.grid-columns;
                 root.note-key();
             } else if (root.focus-row == 2) {
                 root.focus-row = root.row-actionable(1) ? 1 : 0;
                 root.focus-col = min(root.row-length(root.focus-row) - 1, root.focus-col);
                 root.keep-favorite-visible();
-                root.keep-channel-visible();
                 root.note-key();
             } else if (root.focus-row == 1) {
                 root.focus-row = 0;
@@ -819,6 +966,10 @@ export component HomeScreen inherits FocusScope {
                 root.note-key();
             } else if (root.first-widget >= 0) {
                 root.enter-widget();
+            } else if (root.show-clock && root.status-visible) {
+                // No widget column: the status chip is still one UP away.
+                root.chip-focus = true;
+                root.note-key();
             }
             accept
         } else if (event.text == Key.DownArrow) {
@@ -826,19 +977,15 @@ export component HomeScreen inherits FocusScope {
                 root.focus-row = root.row-actionable(1) ? 1 : 2;
                 root.focus-col = min(root.row-length(root.focus-row) - 1, root.focus-col);
                 root.keep-favorite-visible();
-                root.keep-channel-visible();
-                root.keep-dock-visible();
                 root.note-key();
             } else if (root.focus-row == 1) {
                 root.focus-row = 2;
                 root.focus-col = min(root.focus-col, max(root.row-length(2) - 1, 0));
-                root.keep-channel-visible();
-                root.keep-dock-visible();
                 root.note-key();
-            } else if (root.focus-row == 2) {
-                root.focus-row = 3;
-                root.focus-col = min(root.focus-col, max(root.row-length(3) - 1, 0));
-                root.keep-dock-visible();
+            } else if (root.focus-row == 2
+                    && root.focus-col + root.grid-columns < root.home-apps.length) {
+                // Inside the grid: down moves one row of tiles.
+                root.focus-col = root.focus-col + root.grid-columns;
                 root.note-key();
             }
             accept
@@ -854,18 +1001,15 @@ export component HomeScreen inherits FocusScope {
                 root.player-return = "home";
                 root.open-channel(root.watch-next[root.focused-item-index()].name, root.watch-next[root.focused-item-index()].url);
                 root.screen = "player";
-            } else if (root.focus-row == 2 && root.channel-state == "error") {
-                root.retry();
-            } else if (root.focus-row == 2 && root.channel-state == "content"
-                    && root.focus-col < root.channels.length) {
-                root.player-return = "home";
-                root.open-channel(root.channels[root.focus-col].name, root.channels[root.focus-col].url);
-                root.screen = "player";
-            } else if (root.focus-row == 3 && root.focus-col < root.dock-items.length) {
-                if (root.dock-items[root.focus-col].screen != "") {
-                    root.screen = root.dock-items[root.focus-col].screen;
+            } else if (root.focus-row == 2 && root.apps-state == "error") {
+                root.retry-apps();
+            } else if (root.focus-row == 2 && root.apps-state == "content"
+                    && root.focus-col < root.home-apps.length) {
+                if (root.home-apps[root.focus-col].is_folder) {
+                    // Folders open on the full grid, where their members live.
+                    root.screen = "apps";
                 } else {
-                    root.activate-dock(root.focus-col);
+                    root.launch-app(root.home-apps[root.focus-col].package);
                 }
             }
             accept
@@ -931,6 +1075,8 @@ TopBar {
             width: root.width;
             clock-text: root.clock-text;
             date-text: root.date-text;
+            chip-active: root.chip-focus;
+            chip-stop: root.chip-stop;
             show-brand: root.show-brand;
             show-clock: root.show-clock;
             brand-opacity: root.content-opacity;
@@ -1005,65 +1151,62 @@ TopBar {
                 }
             }
 
-            // Section header for the channel rail. Both lines sit fully above the
-            // rail band (rail-y - 40 / - 26, title ends right at the rail top).
-            // The eyebrow only renders when it clears the watch shelf above it;
-            // on short windows the title alone labels the rail.
+            // Section header for the app grid (tvOS: the grid is the home
+            // centerpiece). Channels live behind Watch → Live TV.
             Text {
                 x: Tokens.space-7;
-                y: root.channel-rail-y - 40px;
-                visible: root.channel-rail-y - 40px >= root.watch-y + root.shelf-height + 4px;
-                text: @tr("FROM YOUR PLAYLIST");
+                y: root.apps-grid-y - 20px;
+                text: @tr("APPS");
                 color: Palette.on-surface-faint;
                 font-size: Tokens.type-micro;
                 font-weight: Tokens.weight-bold;
                 letter-spacing: Tokens.eyebrow-letter-spacing;
             }
-            Text {
-                x: Tokens.space-7;
-                y: root.channel-rail-y - 26px;
-                text: @tr("Channels");
-                color: Palette.on-surface;
-font-size: Tokens.type-title;
-                font-family: "Inter Display";
-                font-weight: Tokens.weight-black;
-            }
 
-            // Channel rail: one state at a time.
+            // App grid (row 2): five columns of real launcher icons, two
+            // visible rows. One state at a time.
             Rectangle {
                 x: Tokens.space-7;
-                y: root.channel-rail-y;
+                y: root.apps-grid-y;
                 width: root.rail-viewport;
-                height: Tokens.layout-channel-rail-height;
+                height: root.grid-rows * root.grid-pitch-y - 10px;
 
-                if root.channel-state == "loading": SkeletonRow {
+                if root.apps-state == "loading": SkeletonRow {
                     width: parent.width;
                     height: parent.height;
+                    skeleton-width: root.grid-tile-width;
+                    skeleton-height: root.grid-tile-height;
+                    skeleton-columns: root.grid-columns;
+                    skeleton-gap: root.grid-gap;
+                    label: @tr("Loading apps");
                 }
-                if root.channel-state == "empty": EmptyRow {
+                if root.apps-state == "empty": EmptyRow {
                     width: parent.width;
                     height: parent.height;
+                    message: @tr("No apps installed");
+                    hint: @tr("Apps on this TV appear here");
                 }
-                if root.channel-state == "error": ErrorRow {
+                if root.apps-state == "error": ErrorRow {
                     width: parent.width;
                     height: parent.height;
-                    message: root.channel-error;
+                    message: root.apps-error;
                     retry-focused: root.focus-row == 2;
                 }
-                if root.channel-state == "content": Rectangle {
-                    x: -root.channel-scroll;
+                if root.apps-state == "content": Rectangle {
+                    x: 0;
                     y: 0;
-                    width: root.channel-content-width;
-                    height: Tokens.tile-height;
-                    animate x { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
-                    for channel[i] in root.channels: MediaCard {
-                        x: Tokens.tile-pitch * i;
-                        visible: root.tile-visible(i);
-                        label: channel.name;
-                        sublabel: channel.group;
-                        initial: channel.initial;
-                        logo: channel.icon;
-                        has-logo: channel.has-icon;
+                    width: parent.width;
+                    height: parent.height;
+                    for app[i] in root.home-apps: Tile {
+                        x: Math.mod(i, root.grid-columns) * root.grid-pitch-x;
+                        y: Math.floor(i / root.grid-columns) * root.grid-pitch-y;
+                        width: root.grid-tile-width;
+                        height: root.grid-tile-height;
+                        visible: root.grid-tile-visible(i);
+                        label: app.label;
+                        icon: app.is-folder ? "folder" : "";
+                        artwork: app.icon;
+                        has-artwork: app.has-icon;
                         focused: root.focus-row == 2 && root.focus-col == i;
                     }
                 }
@@ -1132,7 +1275,7 @@ font-size: Tokens.type-title;
                 x: root.widget-x;
                 y: 0;
                 width: Tokens.layout-widget-width;
-                height: root.dock-y;
+                height: root.content-bottom;
                 for item[i] in root.widgets: HomeWidgetCard {
                     x: 0;
                     y: root.widget-y(i);
@@ -1148,18 +1291,65 @@ font-size: Tokens.type-title;
                 }
             }
 
-            // Centered scrolling dock driven by the Rust-owned model: one glass
-            // strip holding the tiles and their group captions. Bottom
-            // anchored so it is on-screen at any window height.
+            // Top-bar category menu (tvOS tab language): glass pills at the top,
+            // left-anchored after the brand. The active tab is the white pill;
+            // focusing the bar (UP from row 0) rings it, OK drops the list.
             Rectangle {
-                x: (root.width - self.width) / 2;
-                y: root.dock-y;
-                width: root.dock-viewport + 2 * Tokens.dock-strip-pad-x;
-                height: 2 * root.dock-strip-pad + root.dock-header + root.dock-height;
-                border-radius: Tokens.radius-xl;
+                x: Tokens.space-7 + (root.show-brand ? Tokens.top-bar-brand-width + Tokens.space-5 : 0px);
+                y: root.compact ? 10px : 11px;
+                width: root.menu-tabs.length * root.menu-pitch - Tokens.menu-bar-gap;
+                height: root.menu-tab-height;
+
+                for tab[t] in root.menu-tabs: Rectangle {
+                    x: t * root.menu-pitch;
+                    y: 0;
+                    width: root.menu-tab-width;
+                    height: parent.height;
+                    border-radius: Tokens.radius-pill;
+                    // The selected category is the white pill; the bar tint
+                    // keeps the others readable over the wallpaper.
+                    background: root.menu-tab == t
+                        ? Palette.inverse-surface
+                        : Palette.glass-from;
+                    border-width: (root.menu-focus || root.menu-open) && root.menu-tab == t
+                        ? Tokens.focus-ring-width : 1px;
+                    border-color: (root.menu-focus || root.menu-open) && root.menu-tab == t
+                        ? Palette.focus-ring : Palette.glass-edge;
+                    accessible-role: button;
+                    accessible-label: tab.label;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Text {
+                            text: tab.label;
+                            color: root.menu-tab == t ? Palette.on-inverse-surface : Palette.on-surface-dim;
+                            font-size: Tokens.type-caption;
+                            font-weight: Tokens.weight-bold;
+                            letter-spacing: Tokens.eyebrow-letter-spacing;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            // The dropdown: declared LAST so it draws above the shelves, the
+            // widget column and everything else (the user's no-conflicts ask).
+            // Anchored under the active tab; glass card, white-pill focus.
+            if root.menu-open: Rectangle {
+                x: clamp(
+                    Tokens.space-7 + (root.show-brand ? Tokens.top-bar-brand-width + Tokens.space-5 : 0px)
+                        + root.menu-tab * root.menu-pitch + root.menu-tab-width / 2
+                        - Tokens.menu-panel-width / 2,
+                    Tokens.space-7,
+                    root.width - Tokens.space-7 - Tokens.menu-panel-width);
+                y: (root.compact ? 10px : 11px) + root.menu-tab-height + 6px;
+                width: Tokens.menu-panel-width;
+                height: root.menu-tab-items(root.menu-tab) * Tokens.menu-row-height + 16px;
+                border-radius: Tokens.radius-lg;
                 background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
                 border-width: 1px;
                 border-color: Palette.outline;
+                accessible-role: list;
 
                 // Glass edge light.
                 Rectangle {
@@ -1170,36 +1360,39 @@ font-size: Tokens.type-title;
                     background: Palette.glass-edge;
                 }
 
-                for item[i] in root.dock-items: Rectangle {
-                    x: Tokens.dock-strip-pad-x + i * root.dock-pitch - root.dock-scroll;
-                    y: root.dock-strip-pad;
-                    width: root.dock-width;
-                    height: root.dock-header + root.dock-height;
-                    visible: root.dock-tile-visible(i);
-                    // Caption over each group's first tile, and over the first
-                    // tile showing when its group began off-screen. Never
-                    // focusable.
-                    if !root.mini-dock && (i == 0 || root.dock-items[i - 1].group != item.group
-                            || root.dock-pitch * i <= root.dock-scroll + 1px): Text {
-                        x: Tokens.space-2;
-                        y: 0;
-                        width: parent.width - Tokens.space-2;
-                        height: root.dock-header - Tokens.dock-header-gap;
-                        text: item.group;
-                        color: Palette.on-surface-faint;
-                        font-size: Tokens.type-micro;
-                        font-weight: Tokens.weight-bold;
-                        letter-spacing: Tokens.eyebrow-letter-spacing;
-                        vertical-alignment: center;
+                for item[i] in root.menu-items: Rectangle {
+                    y: 8px + item.slot * Tokens.menu-row-height;
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: Tokens.menu-row-height;
+                    visible: item.tab == root.menu-tab;
+                    border-radius: Tokens.radius-md;
+                    background: root.menu-item-focus == item.slot
+                        ? Palette.inverse-surface : transparent;
+                    accessible-role: button;
+                    accessible-label: item.label;
+
+                    DockIcon {
+                        x: Tokens.space-3;
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        icon: item.screen;
+                        icon-color: root.menu-item-focus == item.slot
+                            ? Palette.on-inverse-surface : Palette.on-surface;
                     }
-                    DockTile {
-                        x: 0;
-                        y: root.dock-header;
-                        width: root.dock-width;
-                        height: root.dock-height;
-                        label: item.label;
-                        icon: item.screen == "" ? "app" : item.screen;
-                        focused: root.focus-row == 3 && root.focus-col == i;
+                    Text {
+                        x: Tokens.space-3 + 20px + Tokens.space-3;
+                        y: 0;
+                        width: parent.width - Tokens.space-3 * 2 - 20px;
+                        height: parent.height;
+                        text: item.label;
+                        color: root.menu-item-focus == item.slot
+                            ? Palette.on-inverse-surface : Palette.on-surface;
+                        font-size: Tokens.type-body;
+                        font-weight: root.menu-item-focus == item.slot
+                            ? Tokens.weight-bold : Tokens.weight-regular;
+                        vertical-alignment: center;
                     }
                 }
             }
@@ -1207,7 +1400,12 @@ font-size: Tokens.type-title;
             HintBar {
                 x: root.width - self.width - Tokens.space-7;
                 y: root.height - self.height - Tokens.layout-hint-bar-y-pad;
-                hints: root.playing && root.game-over ? @tr("OK · New game     BACK · Done")
+                hints: root.control-open ? @tr("↑ ↓ · Select     ← → · Adjust     OK · Apply     BACK · Close")
+                    : root.menu-open ? @tr("OK · Open     ← → · Category     ↑ ↓ · Move     BACK · Close")
+                    : root.menu-focus ? @tr("OK · Menu     ← → · Category     ↓ · Back")
+                    : root.chip-focus && root.chip-stop == 1 ? @tr("OK · Device settings     → · Control panel     BACK · Back")
+                    : root.chip-focus ? @tr("OK · Control panel     ← · Device settings     BACK · Back")
+                    : root.playing && root.game-over ? @tr("OK · New game     BACK · Done")
                     : root.playing ? @tr("← → ↑ ↓ · Swipe     OK · Done")
                     : root.focus-row < 0 && root.game-over ? @tr("OK · New game     ← · Back     ↑ ↓ · Move")
                     : root.focus-row < 0 && root.widget-kind == "game-2048" ? @tr("OK · Play     ← · Back     ↑ ↓ · Move")
@@ -1219,9 +1417,8 @@ font-size: Tokens.type-title;
                     : root.focus-row == 0 ? @tr("OK · Watch     ← → · Move")
                     : root.focus-row == 1 && root.watch-next-state == "error" ? @tr("OK · Retry     ← → ↑ ↓ · Move")
                     : root.focus-row == 1 ? @tr("OK · Watch     ← → ↑ ↓ · Move")
-                    : root.focus-row == 2 && root.channel-state == "error" ? @tr("OK · Retry     ← ↑ ↓ · Move")
-                    : root.focus-row == 2 ? @tr("OK · Watch     ← ↑ ↓ · Move")
-                    : root.focus-row == 3 ? @tr("OK · Open     ← → ↑ · Move")
+                    : root.focus-row == 2 && root.apps-state == "error" ? @tr("OK · Retry     ↑ ↓ · Move")
+                    : root.focus-row == 2 ? @tr("OK · Open     ← → ↑ ↓ · Move")
                     : @tr("↓ · Move");
             }
         }
@@ -1449,7 +1646,6 @@ font-size: Tokens.type-title;
         back => {
             root.screen = "home";
             root.focus();
-            root.keep-dock-visible();
         }
     }
 
@@ -1500,7 +1696,6 @@ font-size: Tokens.type-title;
         back => {
             root.screen = "home";
             root.focus();
-            root.keep-dock-visible();
         }
     }
 
@@ -1513,6 +1708,9 @@ font-size: Tokens.type-title;
         subtitles: root.subtitle-detail-rows;
         state: root.subtitle-detail-state;
         error: root.subtitle-detail-error;
+        download-state: root.subtitle-detail-download-state;
+        download-note: root.subtitle-detail-download-note;
+        download(index) => { root.subtitle-detail-download(index); }
         retry => { root.subtitle-detail-retry(); }
         note-key => { root.note-key(); }
         back => {
@@ -1538,7 +1736,6 @@ font-size: Tokens.type-title;
         back => {
             root.screen = "home";
             root.focus();
-            root.keep-dock-visible();
         }
     }
 
@@ -1563,7 +1760,6 @@ font-size: Tokens.type-title;
         back => {
             root.screen = "home";
             root.focus();
-            root.keep-dock-visible();
         }
     }
 
@@ -1636,17 +1832,15 @@ font-size: Tokens.type-title;
         back => {
             root.screen = "home";
             root.focus();
-            root.keep-dock-visible();
         }
     }
 
-    // Launcher: AT4K-style home behavior (mini dock, grid columns, top-bar
-    // toggles, widgets). Changes persist in redb.
+    // Launcher: AT4K-style home behavior (grid columns, top-bar toggles,
+    // widgets). Changes persist in redb.
     if root.screen == "launcher-settings": LauncherScreen {
         width: root.width;
         height: root.height;
         clock-text: root.clock-text;
-        mini-dock: root.mini-dock;
         columns: root.columns;
         show-clock: root.show-clock;
         show-brand: root.show-brand;
@@ -1673,7 +1867,6 @@ font-size: Tokens.type-title;
         back => {
             root.screen = "home";
             root.focus();
-            root.keep-dock-visible();
         }
     }
 

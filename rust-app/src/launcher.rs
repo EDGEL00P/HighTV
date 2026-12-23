@@ -34,8 +34,6 @@ pub struct Folder {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LauncherSettings {
-    #[serde(default = "default_true")]
-    pub mini_dock: bool,
     #[serde(default = "default_columns")]
     pub app_columns: i32,
     #[serde(default = "default_true")]
@@ -71,7 +69,6 @@ pub struct LauncherSettings {
 impl Default for LauncherSettings {
     fn default() -> Self {
         Self {
-            mini_dock: false,
             app_columns: DEFAULT_COLUMNS,
             show_clock: true,
             show_brand: true,
@@ -151,7 +148,6 @@ impl LauncherSettings {
     /// unchanged. `columns` cycles 5 -> 6 -> 7 -> 5.
     pub fn toggle(&mut self, id: &str) -> bool {
         match id {
-            "mini-dock" => self.mini_dock = !self.mini_dock,
             "columns" => {
                 self.app_columns = if self.app_columns >= MAX_COLUMNS {
                     MIN_COLUMNS
@@ -413,7 +409,6 @@ mod tests {
     #[test]
     fn defaults_keep_the_full_layout() {
         let settings = LauncherSettings::default();
-        assert!(!settings.mini_dock);
         assert_eq!(settings.app_columns, 6);
         assert!(settings.show_clock);
         assert!(settings.show_brand);
@@ -424,10 +419,6 @@ mod tests {
     #[test]
     fn toggle_flips_each_row_and_cycles_columns() {
         let mut settings = LauncherSettings::default();
-        assert!(settings.toggle("mini-dock"));
-        assert!(settings.mini_dock);
-        assert!(settings.toggle("mini-dock"));
-        assert!(!settings.mini_dock);
         for expected in [7, 5, 6] {
             assert!(settings.toggle("columns"));
             assert_eq!(settings.app_columns, expected);
@@ -449,7 +440,10 @@ mod tests {
             let raw = format!(r#"{{"app_columns":{stored}}}"#);
             assert_eq!(LauncherSettings::parse(&raw).app_columns, expected);
         }
-        for raw in ["not json", r#"{"hidden":"x"}"#, "[1]"] {
+        // A JSON array is not a settings object: one entry would deserialise
+        // as the first field's value, so the fallback is pinned with a type
+        // error no sequence can satisfy either.
+        for raw in ["not json", r#"{"hidden":"x"}"#, r#"{"app_columns":"seven"}"#] {
             assert_eq!(LauncherSettings::parse(raw), LauncherSettings::default(), "{raw}");
         }
     }
@@ -569,9 +563,10 @@ mod tests {
 
     #[test]
     fn older_json_fills_missing_fields_with_defaults() {
+        // `mini_dock` is a removed field: unknown JSON keys parse through and
+        // are ignored, so stores written by older builds keep loading.
         let raw = r#"{"mini_dock":true,"app_columns":7,"show_clock":false}"#;
         let settings = LauncherSettings::parse(raw);
-        assert!(settings.mini_dock);
         assert_eq!(settings.app_columns, 7);
         assert!(!settings.show_clock);
         assert!(settings.show_brand);

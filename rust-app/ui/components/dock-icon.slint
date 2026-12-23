@@ -152,4 +152,155 @@ export component DockIcon inherits Rectangle {
         ink: root.icon-color;
         d: "M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z M14 4v4 M18 4v4 M2 8h20";
     }
+
+    // ---- Top-bar weather conditions (Lucide; w- prefix marks a WMO map) ----
+
+    // Clear: sun (day) — the circle is two arcs like the radio dot.
+    if root.icon == "w-clear-day": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M6.34 17.66l-1.41 1.41 M19.07 4.93l-1.41 1.41";
+    }
+
+    // Clear: moon (night).
+    if root.icon == "w-clear-night": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401";
+    }
+
+    // Overcast: cloud.
+    if root.icon == "w-cloudy": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9";
+    }
+
+    // Partly cloudy: day (same geometry as the dock "weather" glyph).
+    if root.icon == "w-part-day": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M12 2v2 M4.93 4.93l1.41 1.41 M20 12h2 M19.07 4.93l-1.41 1.41 M15.947 12.65a4 4 0 0 0-5.925-4.128 M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6";
+    }
+
+    // Partly cloudy: night (cloud-moon).
+    if root.icon == "w-part-night": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M13 16a3 3 0 0 1 0 6H7a5 5 0 1 1 4.9-6z M18.376 14.512a6 6 0 0 0 3.461-4.127c.148-.625-.659-.97-1.248-.714a4 4 0 0 1-5.259-5.26c.255-.589-.09-1.395-.716-1.248a6 6 0 0 0-4.594 5.36";
+    }
+
+    // Fog.
+    if root.icon == "w-fog": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242 M16 17H7 M17 21H9";
+    }
+
+    // Drizzle.
+    if root.icon == "w-drizzle": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242 M8 19v1 M8 14v1 M16 19v1 M16 14v1 M12 21v1 M12 16v1";
+    }
+
+    // Rain.
+    if root.icon == "w-rain": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242 M16 14v6 M8 14v6 M12 16v6";
+    }
+
+    // Snow.
+    if root.icon == "w-snow": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242 M8 15h.01 M8 19h.01 M12 17h.01 M12 21h.01 M16 15h.01 M16 19h.01";
+    }
+
+    // Thunderstorm (cloud-lightning).
+    if root.icon == "w-storm": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973 M13 12l-3 5h4l-3 5";
+    }
+
+    // ---- Control panel rows ----
+
+    // Wi-Fi.
+    if root.icon == "wifi": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M12 20h.01 M2 8.82a15 15 0 0 1 20 0 M5 12.859a10 10 0 0 1 14 0 M8.5 16.429a5 5 0 0 1 7 0";
+    }
+
+    // Wi-Fi off (no connection): crossed arcs.
+    if root.icon == "wifi-off": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M12 20h.01 M8.5 16.429a5 5 0 0 1 7 0 M5 12.859a10 10 0 0 1 5.17-2.69 M19 12.859a10 10 0 0 0-2.007-1.523 M2 8.82a15 15 0 0 1 4.177-2.643 M22 8.82a15 15 0 0 0-11.288-3.764 M2 2l20 20";
+    }
+
+    // Ethernet (network): two nodes under a bus.
+    if root.icon == "network": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M17 16H21A1 1 0 0 1 22 17V21A1 1 0 0 1 21 22H17A1 1 0 0 1 16 21V17A1 1 0 0 1 17 16Z M3 16H7A1 1 0 0 1 8 17V21A1 1 0 0 1 7 22H3A1 1 0 0 1 2 21V17A1 1 0 0 1 3 16Z M10 2H14A1 1 0 0 1 15 3V7A1 1 0 0 1 14 8H10A1 1 0 0 1 9 7V3A1 1 0 0 1 10 2Z M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3 M12 12V8";
+    }
+
+    // Cast: a screen with broadcast waves (an active remote-display route).
+    if root.icon == "cast": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6 M2 12a9 9 0 0 1 8 8 M2 16a5 5 0 0 1 4 4 M2 20h.01";
+    }
+
+    // Wired / USB audio output.
+    if root.icon == "headphones": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3";
+    }
+
+    // HDMI / ARC audio output: display paired with a speaker.
+    if root.icon == "monitor-speaker": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M5.5 20H8 M17 9h.01 M14 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H14A2 2 0 0 1 12 18V6A2 2 0 0 1 14 4Z M8 6H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h4 M16 15a1 1 0 1 0 2 0a1 1 0 1 0 -2 0";
+    }
+
+    // Bluetooth.
+    if root.icon == "bluetooth": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "m7 7 10 10-5 5V2l5 5L7 17";
+    }
+
+    // Sound: speaker with waves (volume-2).
+    if root.icon == "volume": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z M16 9a5 5 0 0 1 0 6 M19.364 18.364a9 9 0 0 0 0-12.728";
+    }
+
+    // Do not disturb: crossed-out bell (bell-off).
+    if root.icon == "dnd": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M10.268 21a2 2 0 0 0 3.464 0 M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742 M2 2l20 20 M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05";
+    }
+
+    // Sleep timer.
+    if root.icon == "timer": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M10 2h4 M12 14l3-3 M12 6a8 8 0 1 0 0 16a8 8 0 1 0 0-16";
+    }
+
+    // Memory (cpu).
+    if root.icon == "cpu": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M12 20v2 M12 2v2 M17 20v2 M17 2v2 M2 12h2 M2 17h2 M2 7h2 M20 12h2 M20 17h2 M20 7h2 M7 20v2 M7 2v2 M6 4H18A2 2 0 0 1 20 6V18A2 2 0 0 1 18 20H6A2 2 0 0 1 4 18V6A2 2 0 0 1 6 4Z M9 8H15A1 1 0 0 1 16 9V15A1 1 0 0 1 15 16H9A1 1 0 0 1 8 15V9A1 1 0 0 1 9 8Z";
+    }
 }

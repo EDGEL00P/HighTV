@@ -27,6 +27,11 @@ export component SubtitleDetailScreen inherits FocusScope {
     callback back();
     callback retry();
     callback note-key();
+    // OK on a row: download that language's SRT and hand it to the player.
+    callback download(int);
+    // "idle" | "busy" | "done" | "error"; note is the human-readable result.
+    in property <string> download-state: "idle";
+    in property <string> download-note: "";
 
     private property <length> list-top: Tokens.layout-body-y;
     private property <length> viewport: root.height - root.list-top - Tokens.layout-body-bottom-pad;
@@ -66,6 +71,7 @@ export component SubtitleDetailScreen inherits FocusScope {
                 }
                 accept
             } else if (event.text == Key.Return) {
+                root.download(root.focus-index);
                 accept
             } else {
                 reject
@@ -211,7 +217,21 @@ export component SubtitleDetailScreen inherits FocusScope {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
         hints: root.state == "error" ? @tr("OK · Retry     BACK · Subtitles")
-            : root.state == "content" ? @tr("↑ ↓ · Browse     BACK · Subtitles")
+            : root.state == "content" && root.download-state == "busy" ? @tr("Saving…     BACK · Subtitles")
+            : root.state == "content" ? @tr("OK · Save subtitle     BACK · Subtitles")
             : @tr("BACK · Subtitles");
+    }
+
+    // Download result line, just above the hint bar ("done" notes render
+    // dim, failures render in the danger role).
+    if root.download-note != "": Text {
+        x: Tokens.space-7;
+        y: root.height - Tokens.hint-bar-bottom-pad - 44px;
+        width: root.width - 2 * Tokens.space-7;
+        height: 20px;
+        text: root.download-note;
+        color: root.download-state == "error" ? Palette.danger : Palette.on-surface-dim;
+        font-size: Tokens.type-micro;
+        overflow: elide;
     }
 }

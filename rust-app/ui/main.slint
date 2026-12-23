@@ -1,7 +1,7 @@
 // HighTV R3: the premium home screen. AppWindow owns the shared state and
 // the perf overlay; HomeScreen owns layout and the focus grid.
 
-import { HomeScreen, DockItem } from "home.slint";
+import { HomeScreen, MenuTab, MenuItem } from "home.slint";
 import { HomeWidget, WidgetRow } from "components/widgets.slint";
 import { WatchNextItem } from "components/tile.slint";
 import { AppInfo } from "screens/apps.slint";
@@ -15,13 +15,15 @@ import { SportsDay, SportsEvent } from "screens/sports.slint";
 import { WeatherDay } from "screens/weather.slint";
 import { ThemeOption, AccentOption, CustomRole, OptionRow } from "screens/settings.slint";
 import { ResultCard } from "components/search-shell.slint";
+import { ControlPanel } from "components/control-panel.slint";
+import { WeatherStatus } from "status.slint";
 import { StreamsScreen } from "screens/streams.slint";
 import { WatchlistScreen, WatchRow } from "screens/watchlist.slint";
 import { Tokens } from "tokens.slint";
 import { Palette } from "palette.slint";
 import { Strings } from "strings.slint";
 // Re-exported so Rust can write the palette through `AppWindow::global::<Palette>()`.
-export { Palette, Tokens, Strings }
+export { Palette, Tokens, Strings, WeatherStatus }
 
 // The Inter family (OFL-licensed), embedded via the official font-import
 // pattern; "Inter" becomes available to every element below. "Inter Display"
@@ -50,6 +52,9 @@ export component AppWindow inherits Window {
     in-out property <string> perf-info: "";
     in-out property <string> clock-text: "";
     in-out property <string> date-text: "";
+    // Rust↔Rust data bus: search (per-keystroke filter) and guide (row build)
+    // read this model back in Rust. No screen renders it since the home rail
+    // became the app grid.
     in-out property <[ChannelInfo]> channels: [];
     // Watch Next / featured top-shelf cards: AT4K's top shelf. Each card is a
     // channel with optional continue-watching progress (0.0-1.0). Rust owns the
@@ -111,8 +116,12 @@ export component AppWindow inherits Window {
     in-out property <length> guide-column-scroll: 0px;
     // Guide timeline geometry, set from Rust (`guide::SLOT_WIDTH`).
     in-out property <length> guide-slot-width: 0px;
-    // Home dock labels/destinations, owned by Rust.
-    in-out property <[DockItem]> dock-items: [];
+    // Top-bar menu (tabs + dropdown items), owned by Rust. Items are flat with
+    // tab/slot indices; the dropdown renders the active tab's slots in order.
+    in-out property <[MenuTab]> menu-tabs: [];
+    in-out property <[MenuItem]> menu-items: [];
+    // The home app grid: the first two rows of the Apps screen grid.
+    in-out property <[AppInfo]> home-apps: [];
     // The guide link the playlist named (or a launch extra): read by Rust.
     in-out property <string> guide-source: "";
 
@@ -178,6 +187,8 @@ export component AppWindow inherits Window {
     in-out property <string> subtitle-detail-state: "empty";
     in-out property <string> subtitle-detail-error: "";
     in-out property <[SubtitleRow]> subtitle-detail-rows: [];
+    in-out property <string> subtitle-detail-download-state: "idle";
+    in-out property <string> subtitle-detail-download-note: "";
     // Sports (TheSportsDB day schedule).
     in-out property <[SportsDay]> sports-days: [];
     in-out property <[SportsEvent]> sports-events: [];
@@ -235,7 +246,6 @@ export component AppWindow inherits Window {
     in-out property <string> wallpaper-overlay: "auto";
     in-out property <int> wallpaper-dim: 40;
     // AT4K-style launcher preferences, persisted in redb.
-    in-out property <bool> launcher-mini-dock: false;
     in-out property <int> launcher-columns: 6;
     in-out property <bool> launcher-show-clock: true;
     in-out property <bool> launcher-show-brand: true;
@@ -265,6 +275,22 @@ export component AppWindow inherits Window {
     in-out property <string> app-entry-text: "";
     in-out property <string> app-entry-error: "";
 
+    // Control panel (tvOS quick settings), opened from the weather chip.
+    // Sound and Memory are live readouts Rust refreshes on open; Sleep is the
+    // Settings idle-mode value (settings-bg-step keeps it in sync).
+    in-out property <bool> control-open: false;
+    in-out property <int> control-focus: 0;
+    // Top-bar menu state (home owns it; mirrored for Rust/tests).
+    in-out property <int> menu-tab: 0;
+    in-out property <bool> menu-focus: false;
+    in-out property <bool> menu-open: false;
+    in-out property <int> menu-item-focus: 0;
+    in-out property <string> control-volume-text: "";
+    in-out property <float> control-volume-frac: 0;
+    in-out property <bool> control-volume-ok: false;
+    in-out property <string> control-memory-text: "";
+    in-out property <string> control-sleep-text: "";
+
     callback note-key();
     callback note-screen(string);
     // Home ambient mode and the SYSTEM rows of Settings.
@@ -274,8 +300,8 @@ export component AppWindow inherits Window {
     callback home-activity();
     callback home-back();
     callback settings-system-step(string, int);
-    callback activate-dock(int);
     callback retry-channels();
+    callback menu-activate(int, int);
     callback launch-app(string);
     callback retry-apps();
     callback open-channel(string, string);
@@ -322,6 +348,7 @@ export component AppWindow inherits Window {
     callback subtitles-retry();
     callback subtitles-open(string, string);
     callback subtitle-detail-retry();
+    callback subtitle-detail-download(int);
     callback sports-request(string);
     callback sports-pick(string);
     callback sports-retry();
@@ -371,6 +398,9 @@ export component AppWindow inherits Window {
     callback launcher-feed-submit();
     callback launcher-feed-cancel();
     callback player-retry();
+    callback control-refresh();
+    callback control-volume(int);
+    callback control-open-settings(string);
 
     // Android 16+ enforces edge-to-edge; keep interactive content and the
     // overlay inside the system safe area (0 on most TVs).
@@ -381,7 +411,6 @@ export component AppWindow inherits Window {
         height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
         screen <=> root.screen;
         player-return <=> root.player-return;
-        channels: root.channels;
         watch-next: root.watch-next;
         watch-next-state: root.watch-next-state;
         watch-next-error: root.watch-next-error;
@@ -447,6 +476,8 @@ export component AppWindow inherits Window {
         subtitle-detail-state: root.subtitle-detail-state;
         subtitle-detail-error: root.subtitle-detail-error;
         subtitle-detail-rows: root.subtitle-detail-rows;
+        subtitle-detail-download-state: root.subtitle-detail-download-state;
+        subtitle-detail-download-note: root.subtitle-detail-download-note;
         sports-days: root.sports-days;
         sports-events: root.sports-events;
         sports-state: root.sports-state;
@@ -509,7 +540,6 @@ export component AppWindow inherits Window {
         wallpaper-dim: root.wallpaper-dim;
         launcher-state: root.launcher-state;
         launcher-error: root.launcher-error;
-        mini-dock: root.launcher-mini-dock;
         columns: root.launcher-columns;
         show-clock: root.launcher-show-clock;
         show-brand: root.launcher-show-brand;
@@ -557,11 +587,13 @@ export component AppWindow inherits Window {
         guide-now-x: root.guide-now-x;
         guide-column-scroll: root.guide-column-scroll;
         guide-slot-width: root.guide-slot-width;
-        dock-items: root.dock-items;
+        menu-tabs: root.menu-tabs;
+        menu-items: root.menu-items;
+        home-apps: root.home-apps;
         note-key => { root.note-key(); }
         note-screen(screen) => { root.note-screen(screen); }
-        activate-dock(index) => { root.activate-dock(index); }
         retry => { root.retry-channels(); }
+        menu-activate(tab, slot) => { root.menu-activate(tab, slot); }
         launch-app(package) => { root.launch-app(package); }
         retry-apps => { root.retry-apps(); }
         open-channel(name, url) => { root.open-channel(name, url); }
@@ -599,6 +631,7 @@ export component AppWindow inherits Window {
         subtitles-retry => { root.subtitles-retry(); }
         subtitles-open(slug, title) => { root.subtitles-open(slug, title); }
         subtitle-detail-retry => { root.subtitle-detail-retry(); }
+        subtitle-detail-download(index) => { root.subtitle-detail-download(index); }
         sports-request(date) => { root.sports-request(date); }
         sports-pick(date) => { root.sports-pick(date); }
         sports-retry => { root.sports-retry(); }
@@ -628,6 +661,15 @@ export component AppWindow inherits Window {
         wallpaper-submit => { root.wallpaper-submit(); }
         wallpaper-key(ch) => { root.wallpaper-key(ch); }
         open-system-settings => { root.open-system-settings(); }
+        control-open <=> root.control-open;
+        control-focus <=> root.control-focus;
+        menu-tab <=> root.menu-tab;
+        menu-focus <=> root.menu-focus;
+        menu-open <=> root.menu-open;
+        menu-item-focus <=> root.menu-item-focus;
+        control-refresh => { root.control-refresh(); }
+        control-volume(delta) => { root.control-volume(delta); }
+        control-open-settings(target) => { root.control-open-settings(target); }
         guide-request => { root.guide-request(); }
         guide-retry => { root.guide-retry(); }
         guide-focus-moved(row, col, viewport) => { root.guide-focus-moved(row, col, viewport); }
@@ -693,6 +735,21 @@ export component AppWindow inherits Window {
             }
             root.watchlist-detail-open = false;
         }
+    }
+
+    // Control panel overlay: above home, below the debug HUD. Keys are
+    // handled by HomeScreen (it holds focus); this only renders.
+    if root.control-open && root.screen == "home": ControlPanel {
+        x: home.x;
+        y: home.y;
+        width: home.width;
+        height: home.height;
+        focus-index: root.control-focus;
+        volume-text: root.control-volume-text;
+        volume-frac: root.control-volume-frac;
+        volume-ok: root.control-volume-ok;
+        memory-text: root.control-memory-text;
+        sleep-value: root.control-sleep-text;
     }
 
     // Instrumentation HUD, bottom-left: a scrim badge sitting in the strip

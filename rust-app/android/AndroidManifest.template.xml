@@ -17,6 +17,12 @@
     android:versionName="@VERSION_NAME@">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Bluetooth state for the status cluster: a normal permission below
+         Android 12 (adapter + profile connection state). Android 12+ needs
+         the BLUETOOTH_CONNECT runtime permission for connected devices —
+         the glyph then degrades to the radio-on state, never a lie. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

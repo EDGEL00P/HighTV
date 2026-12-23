@@ -98,6 +98,24 @@ pub fn describe(code: i32) -> &'static str {
     }
 }
 
+/// DockIcon glyph id for a WMO weather interpretation code. `is_day` is
+/// Open-Meteo's 1/0 day flag; it only splits clear/partly into a sun or a
+/// moon variant. The ids map to the `w-*` glyphs in dock-icon.slint.
+pub fn glyph(code: i32, is_day: bool) -> &'static str {
+    let night = !is_day;
+    match code {
+        0 | 1 => if night { "w-clear-night" } else { "w-clear-day" },
+        2 => if night { "w-part-night" } else { "w-part-day" },
+        3 => "w-cloudy",
+        45 | 48 => "w-fog",
+        51..=57 => "w-drizzle",
+        61..=67 | 80..=82 => "w-rain",
+        71..=77 | 85 | 86 => "w-snow",
+        95..=99 => "w-storm",
+        _ => if night { "w-part-night" } else { "w-part-day" },
+    }
+}
+
 /// The Open-Meteo source.
 pub struct Weather {
     base: String,
@@ -163,6 +181,31 @@ mod tests {
         assert_eq!(describe(61), "Light rain");
         assert_eq!(describe(95), "Thunderstorm");
         assert_eq!(describe(999), "Unsettled");
+    }
+
+    #[test]
+    fn wmo_codes_map_to_glyphs() {
+        // Sun by day, moon by night; precipitation families share one glyph.
+        assert_eq!(glyph(0, true), "w-clear-day");
+        assert_eq!(glyph(0, false), "w-clear-night");
+        assert_eq!(glyph(1, false), "w-clear-night");
+        assert_eq!(glyph(2, true), "w-part-day");
+        assert_eq!(glyph(2, false), "w-part-night");
+        assert_eq!(glyph(3, true), "w-cloudy");
+        assert_eq!(glyph(45, true), "w-fog");
+        assert_eq!(glyph(48, true), "w-fog");
+        assert_eq!(glyph(51, true), "w-drizzle");
+        assert_eq!(glyph(57, false), "w-drizzle");
+        assert_eq!(glyph(61, true), "w-rain");
+        assert_eq!(glyph(67, true), "w-rain");
+        assert_eq!(glyph(82, true), "w-rain");
+        assert_eq!(glyph(73, false), "w-snow");
+        assert_eq!(glyph(86, true), "w-snow");
+        assert_eq!(glyph(95, true), "w-storm");
+        assert_eq!(glyph(99, true), "w-storm");
+        // Unknown codes fall back to partly cloudy, not to nothing.
+        assert_eq!(glyph(999, true), "w-part-day");
+        assert_eq!(glyph(999, false), "w-part-night");
     }
 
     #[test]

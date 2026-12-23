@@ -92,6 +92,11 @@ target_sdk_version = 36
 [[package.metadata.android.uses_permission]]
 name = "android.permission.INTERNET"
 
+# Real network-status glyphs (ConnectivityManager.getActiveNetwork) in the
+# top bar; a normal permission, granted at install.
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_NETWORK_STATE"
+
 [[package.metadata.android.application.activity]]
 name = "android.app.NativeActivity"
 

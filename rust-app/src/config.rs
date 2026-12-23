@@ -19,6 +19,11 @@ pub const RADIO_SEARCH_LIMIT: usize = 30;
 pub const SUBTITLE_SEARCH_LIMIT: usize = 12;
 /// Subtitle rows listed for one MySubs title (first page).
 pub const SUBTITLE_LIST_LIMIT: usize = 40;
+/// Subtitle file download cap: SRT text is tiny; the cap is abuse insurance
+/// for a feed that swaps the URL under a stale row.
+pub const SUBTITLE_MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// Subtitle download timeout.
+pub const SUBTITLE_TIMEOUT_SECS: u64 = 20;
 pub const SPORTS_SEARCH_LIMIT: usize = 20;
 /// Debrid add-and-resolve: max poll attempts and delay between polls.
 pub const DEBRID_MAX_POLLS: u32 = 30;

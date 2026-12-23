@@ -15,7 +15,6 @@ import { TextEntry } from "../components/text-entry.slint";
 import { WidgetRow } from "../components/widgets.slint";
 
 export component LauncherScreen inherits FocusScope {
-    in property <bool> mini-dock;
     in property <int> columns: 6;
     in property <bool> show-clock;
     in property <bool> show-brand;
@@ -36,8 +35,8 @@ export component LauncherScreen inherits FocusScope {
     // The fixed rows, the widget rows, then Reset.
     private property <int> row-count: root.widgets-first + root.widget-rows.length + 1;
     // Rows from these indices on belong to APPS and WIDGETS.
-    private property <int> apps-first: 4;
-    private property <int> widgets-first: 9;
+    private property <int> apps-first: 3;
+    private property <int> widgets-first: 8;
     private property <length> scroll: 0px;
     // The content cascade, relative to the scroll content: LAUNCHER 0, rows
     // 22..222; APPS 234, rows 256..508; WIDGETS 520, rows from 542. Viewport =
@@ -115,15 +114,14 @@ export component LauncherScreen inherits FocusScope {
     changed height => { root.fix-scroll(); }
 
     function row-label(index: int) -> string {
-        index == 0 ? @tr("Mini dock")
-            : index == 1 ? @tr("Clock")
-            : index == 2 ? @tr("Brand")
-            : index == 3 ? @tr("Widgets")
-            : index == 4 ? @tr("App grid")
-            : index == 5 ? @tr("Mini mode")
-            : index == 6 ? @tr("Hide apps")
-            : index == 7 ? @tr("Rename apps")
-            : index == 8 ? @tr("Folders")
+        index == 0 ? @tr("Clock")
+            : index == 1 ? @tr("Brand")
+            : index == 2 ? @tr("Widgets")
+            : index == 3 ? @tr("App grid")
+            : index == 4 ? @tr("Mini mode")
+            : index == 5 ? @tr("Hide apps")
+            : index == 6 ? @tr("Rename apps")
+            : index == 7 ? @tr("Folders")
             : index == root.row-count - 1 ? @tr("Reset widgets")
             : root.widget-row-label(root.widget-rows[index - root.widgets-first])
     }
@@ -161,15 +159,14 @@ export component LauncherScreen inherits FocusScope {
     }
 
     function row-description(index: int) -> string {
-        index == 0 ? @tr("Compact dock for a cleaner home")
-            : index == 1 ? @tr("Show the clock in the top bar")
-            : index == 2 ? @tr("Show the HighTV brand in the top bar")
-            : index == 3 ? @tr("Show the home widget row")
-            : index == 4 ? @tr("Five, six or seven columns on the Apps screen")
-            : index == 5 ? @tr("Smaller tiles on the Apps screen")
-            : index == 6 ? @tr("Choose what the Apps screen shows")
-            : index == 7 ? @tr("Change an app’s name or icon")
-            : index == 8 ? @tr("Group apps into one tile")
+        index == 0 ? @tr("Show the clock in the top bar")
+            : index == 1 ? @tr("Show the HighTV brand in the top bar")
+            : index == 2 ? @tr("Show the home widget row")
+            : index == 3 ? @tr("Five, six or seven columns on the Apps screen")
+            : index == 4 ? @tr("Smaller tiles on the Apps screen")
+            : index == 5 ? @tr("Choose what the Apps screen shows")
+            : index == 6 ? @tr("Change an app’s name or icon")
+            : index == 7 ? @tr("Group apps into one tile")
             : index == root.row-count - 1 ? @tr("Restores the default widgets")
             : root.widget-row-description(root.widget-rows[index - root.widgets-first])
     }
@@ -179,12 +176,11 @@ export component LauncherScreen inherits FocusScope {
     }
 
     function row-value(index: int) -> string {
-        index == 0 ? root.on-off(root.mini-dock)
-            : index == 1 ? root.on-off(root.show-clock)
-            : index == 2 ? root.on-off(root.show-brand)
-            : index == 3 ? root.on-off(root.show-widgets)
-            : index == 4 ? "\{root.columns}"
-            : index == 5 ? root.on-off(root.mini-mode)
+        index == 0 ? root.on-off(root.show-clock)
+            : index == 1 ? root.on-off(root.show-brand)
+            : index == 2 ? root.on-off(root.show-widgets)
+            : index == 3 ? "\{root.columns}"
+            : index == 4 ? root.on-off(root.mini-mode)
             : root.widget-action(index) != ""
                 ? (root.widget-rows[index - root.widgets-first].value != ""
                     ? root.widget-rows[index - root.widgets-first].value : @tr("Not set"))
@@ -203,7 +199,7 @@ export component LauncherScreen inherits FocusScope {
     }
 
     function manager-mode(index: int) -> string {
-        index == 6 ? "hide" : index == 7 ? "rename" : index == 8 ? "folders" : ""
+        index == 5 ? "hide" : index == 6 ? "rename" : index == 7 ? "folders" : ""
     }
 
     // ← → change values only; OK also opens the manager rows.
@@ -218,16 +214,14 @@ export component LauncherScreen inherits FocusScope {
         } else if (root.widget-action(root.focus-index) == "move") {
             root.move-focused(step != "next");
         } else if (root.focus-index == 0) {
-            root.toggle("mini-dock");
-        } else if (root.focus-index == 1) {
             root.toggle("clock");
-        } else if (root.focus-index == 2) {
+        } else if (root.focus-index == 1) {
             root.toggle("brand");
-        } else if (root.focus-index == 3) {
+        } else if (root.focus-index == 2) {
             root.toggle("widgets");
-        } else if (root.focus-index == 4) {
+        } else if (root.focus-index == 3) {
             root.toggle("columns");
-        } else if (root.focus-index == 5) {
+        } else if (root.focus-index == 4) {
             root.toggle("mini-mode");
         }
     }

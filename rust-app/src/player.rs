@@ -163,6 +163,11 @@ thread_local! {
 /// process). Errors land in the player screen's error state, never a panic.
 pub fn open(ui: &AppWindow, title: &str, url: &str) {
     if player_alhazen::enabled() {
+        if crate::has_pending_subtitle() {
+            log::info!(
+                "player: saved subtitle kept — the alhazen engine has no subtitle support yet; it attaches on the next mpv open"
+            );
+        }
         return player_alhazen::open(ui, title, url);
     }
     ui.set_player_title(title.into());
@@ -313,6 +318,15 @@ fn mark_playing(ui: &AppWindow, engine: &Engine) {
         return;
     }
     ui.set_player_state("playing".into());
+    // A subtitle saved on the Subtitles screen attaches once the file is
+    // actually loaded — sub-add before this races the async loadfile. One
+    // mpv call per open (fat-call rule).
+    if let Some(path) = crate::take_pending_subtitle() {
+        match engine.command("sub-add", &[path.as_str(), "select"]) {
+            Ok(()) => log::info!("player: subtitle attached: {path}"),
+            Err(error) => log::warn!("player: sub-add {path} failed: {error}"),
+        }
+    }
     let playing = !engine.is_paused();
     log::info!(
         "player: audio codec={} out={}",
@@ -342,11 +356,9 @@ fn pump_events(engine: &Engine, ui: &AppWindow) {
         match event {
             PlaybackEvent::Loaded => mark_playing(ui, engine),
             PlaybackEvent::Failed { message, .. } => fail(ui, &message),
-            PlaybackEvent::Ended { .. } => {
-                if ui.get_player_state().as_str() == "playing" {
-                    end_session();
-                    ui.set_player_state("idle".into());
-                }
+            PlaybackEvent::Ended { .. } if ui.get_player_state().as_str() == "playing" => {
+                end_session();
+                ui.set_player_state("idle".into());
             }
             _ => {}
         }

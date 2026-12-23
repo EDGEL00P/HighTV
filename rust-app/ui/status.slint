@@ -1,0 +1,29 @@
+// Live data for the top-bar status cluster (network, audio, weather beside
+// the clock). A global so every screen's ClockMark can show it without
+// threading properties through each screen file; Rust sets it from real
+// device state. `ready` gates the weather chip: no data yet means clock only.
+export global WeatherStatus {
+    // Rounded current temperature with the unit, e.g. "22°".
+    in-out property <string> temp: "";
+    // DockIcon glyph id for the current condition ("w-sun", "w-rain", …).
+    in-out property <string> glyph: "";
+    // Human condition for assistive tech, e.g. "Partly cloudy".
+    in-out property <string> label: "";
+    in-out property <bool> ready: false;
+    // Real connectivity, read from ConnectivityManager: "wifi", "ethernet"
+    // or "offline" (the wifi-off glyph). Empty = unknown — the icon hides
+    // instead of guessing (host builds have no bridge).
+    in-out property <string> network: "";
+    // Connected but no validated internet: the `!` badge on the network icon.
+    in-out property <bool> network-limited: false;
+    // Real Bluetooth state: "on" (radio on, dim glyph) or "connected"
+    // (a device is paired and talking). Empty = unknown/off — hidden.
+    in-out property <string> bluetooth: "";
+    // A cast / remote-display route is active (MediaRouter).
+    in-out property <bool> casting: false;
+    // The real audio output class: "monitor-speaker" (HDMI), "headphones"
+    // (wired/USB), "bluetooth", "volume" (built-in). Empty = unknown.
+    in-out property <string> audio: "";
+    // The output device's product name, shown on the control panel's Sound row.
+    in-out property <string> audio-name: "";
+}

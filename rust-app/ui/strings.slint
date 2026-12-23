@@ -8,7 +8,11 @@ export global Strings {
     }
 
     pure function table-0(key: string, a: string, b: string) -> string {
-        // Home dock (lib.rs)
+        // Top-bar menu tabs and their sub-screens (lib.rs)
+        if (key == "WATCH") { return @tr("WATCH"); }
+        if (key == "LISTEN") { return @tr("LISTEN"); }
+        if (key == "DISCOVER") { return @tr("DISCOVER"); }
+        if (key == "SYSTEM") { return @tr("SYSTEM"); }
         if (key == "Live TV") { return @tr("Live TV"); }
         if (key == "Guide") { return @tr("Guide"); }
         if (key == "Radio") { return @tr("Radio"); }
@@ -153,6 +157,7 @@ export global Strings {
         if (key == "of {} GB") { return @tr("of {} GB", a); }
         if (key == "{} MB used") { return @tr("{} MB used", a); }
         if (key == "of {} MB") { return @tr("of {} MB", a); }
+        if (key == "{} MB of {} MB") { return @tr("{} MB of {} MB", a, b); }
         if (key == "Unavailable") { return @tr("Unavailable"); }
         // Dates
         if (key == "Today") { return @tr("Today"); }
@@ -286,6 +291,8 @@ export global Strings {
         if (key == "Movie") { return @tr("Movie"); }
         if (key == "Series") { return @tr("Series"); }
         if (key == "{} subtitles") { return @tr("{} subtitles", a); }
+        if (key == "Saved — attaches to the next stream") { return @tr("Saved — attaches to the next stream"); }
+        if (key == "Couldn’t save the subtitle") { return @tr("Couldn’t save the subtitle"); }
         if (key == "1 download") { return @tr("1 download"); }
         if (key == "{} downloads") { return @tr("{} downloads", a); }
         if (key == "{} · similar") { return @tr("{} · similar", a); }

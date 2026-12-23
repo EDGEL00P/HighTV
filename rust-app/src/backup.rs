@@ -175,7 +175,6 @@ mod tests {
             ..Appearance::default()
         };
         let launcher = LauncherSettings {
-            mini_dock: true,
             app_columns: 5,
             mini_mode: true,
             hidden: vec!["a.b".into()],

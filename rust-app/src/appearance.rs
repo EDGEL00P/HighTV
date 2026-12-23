@@ -370,10 +370,7 @@ impl Appearance {
     /// The rows under SYSTEM: the launcher screen, then the AMBIENT and
     /// TAKEOVER groups.
     pub fn system_rows(&self) -> Vec<Row> {
-        let delay = match self.idle_minutes {
-            0 => i18n::t("Off"),
-            minutes => format!("{minutes} min"),
-        };
+        let delay = idle_label(self.idle_minutes);
         let t = &self.takeover;
         // Takeover only works once the Accessibility service is enabled.
         let needs_service = |on: bool| {
@@ -500,6 +497,16 @@ fn publish(ui: &AppWindow, a: &Appearance) {
     ui.set_settings_bg_rows(option_model(a.option_rows()));
     ui.set_settings_system_rows(option_model(a.system_rows()));
     ui.set_idle_keep_clock(a.idle_keep_clock);
+    // The control panel's Sleep row mirrors the AMBIENT idle-mode value.
+    ui.set_control_sleep_text(idle_label(a.idle_minutes).into());
+}
+
+/// The idle-mode delay as shown on the Settings row and the control panel.
+fn idle_label(minutes: u8) -> String {
+    match minutes {
+        0 => i18n::t("Off"),
+        value => format!("{value} min"),
+    }
 }
 
 fn option_model(rows: Vec<Row>) -> ModelRc<OptionRow> {

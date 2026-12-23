@@ -84,7 +84,8 @@ pub fn open(ui: &AppWindow, title: &str, url: &str) {
         let player = match Source::parse(&url).and_then(|source| Player::open(source, config)) {
             Ok(player) => Arc::new(player),
             Err(error) => {
-                post(&weak, move |ui| fail(ui, &error.to_string()));
+                let message = error.to_string();
+                post(&weak, move |ui| fail(ui, &message));
                 return;
             }
         };
@@ -125,10 +126,10 @@ pub fn open(ui: &AppWindow, title: &str, url: &str) {
             if let Some(VideoFrame::Bgra { width, height, bgra, pts }) = player.current_frame() {
                 if pts != last_pts {
                     last_pts = pts;
-                    let mut pixels =
-                        SharedPixelBuffer::<Rgba8Pixel>::new(width as u32, height as u32);
-                    let bytes = pixels.make_mut_bytes();
-                    for (dst, src) in bytes.chunks_exact_mut(4).zip(bgra.chunks_exact(4)) {
+                    let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
+                    let (dst_rows, _) = pixels.make_mut_bytes().as_chunks_mut::<4>();
+                    let (src_rows, _) = bgra.as_chunks::<4>();
+                    for (dst, src) in dst_rows.iter_mut().zip(src_rows) {
                         // BGRA -> RGBA: slint's from_rgba8 wants RGBA order.
                         dst[0] = src[2];
                         dst[1] = src[1];
@@ -187,7 +188,7 @@ fn mark_playing(ui: &AppWindow) {
 
 /// Current playback position in seconds, or None when nothing is open.
 pub fn position() -> Option<f64> {
-    slot().lock().unwrap().as_ref().and_then(|player| Some(player.position().as_secs_f64()))
+    slot().lock().unwrap().as_ref().map(|player| player.position().as_secs_f64())
 }
 
 /// Total duration in seconds, or None when unknown (live reports None).

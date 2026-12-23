@@ -57,6 +57,10 @@ pub struct Subtitle {
     pub downloads: u32,
     #[serde(default)]
     pub download_url: String,
+    /// The plain-text SRT URL (mpv plays subrip natively; the /dl page and
+    /// the download endpoint may serve wrappers instead).
+    #[serde(default)]
+    pub srt_url: String,
 }
 
 /// MySubs search response (live: data + links array + meta; links ignored).
@@ -127,6 +131,8 @@ struct RawFile {
 struct RawUrls {
     #[serde(default)]
     download: String,
+    #[serde(default)]
+    srt: String,
     #[serde(default)]
     page: String,
 }
@@ -216,15 +222,67 @@ impl MySubs {
                     } else {
                         s.urls.download
                     },
+                    srt_url: if s.urls.srt.is_empty() {
+                        format!("{}/s/{}.srt", self.base, s.id)
+                    } else {
+                        s.urls.srt
+                    },
                 }
             })
             .collect())
     }
 }
 
+/// Save subtitle bytes under the app's private files dir as
+/// `subtitles/<file>`; returns the path for the player hand-off.
+pub fn save_subtitle(slug: &str, language_code: &str, bytes: &[u8]) -> Result<String, String> {
+    let file_name = subtitle_file_name(slug, language_code);
+    let Some(path) = crate::prefs::data_file(&format!("subtitles/{file_name}")) else {
+        return Err("no writable storage".to_string());
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| format!("mkdir failed: {error}"))?;
+    }
+    std::fs::write(&path, bytes).map_err(|error| format!("write failed: {error}"))?;
+    Ok(path.display().to_string())
+}
+
+/// File name for a saved subtitle: slug + language code, sanitized to
+/// alphanumerics/dashes so a hostile feed cannot escape the directory.
+fn subtitle_file_name(slug: &str, language_code: &str) -> String {
+    fn clean(value: &str) -> String {
+        let cleaned: String = value
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let trimmed = cleaned.trim_matches('-').to_string();
+        if trimmed.is_empty() {
+            "sub".to_string()
+        } else {
+            trimmed
+        }
+    }
+    format!("{}.{}.srt", clean(slug), clean(language_code))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subtitle_file_names_are_sanitized() {
+        assert_eq!(subtitle_file_name("the-matrix-1999", "en"), "the-matrix-1999.en.srt");
+        // Path traversal, slashes and dots all collapse; empty parts fall
+        // back to "sub".
+        assert_eq!(subtitle_file_name("../../etc/passwd", ""), "etc-passwd.sub.srt");
+        assert_eq!(subtitle_file_name("…", ".."), "sub.sub.srt");
+    }
 
     #[test]
     fn mysubs_search_live_shape_parses() {

@@ -82,7 +82,7 @@ mod config;
 mod zilean;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -109,60 +109,67 @@ const FALLBACK_FRAME_WIDTH: i32 = 960;
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const FALLBACK_FRAME_HEIGHT: i32 = 540;
 
-/// A Dock tile entry: the Rust-owned single source for the home dock's labels,
-/// in-app screen destinations and external package launches.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct DockEntry {
-    label: &'static str,
-    /// In-app screen name; empty when the tile launches `package`.
-    screen: &'static str,
-    /// Caption of the dock group the tile belongs to.
-    group: &'static str,
-    /// Android package to launch; empty for in-app screens.
-    package: String,
-}
-
-impl DockEntry {
-    fn screen(group: &'static str, label: &'static str, screen: &'static str) -> Self {
-        Self { label, screen, group, package: String::new() }
-    }
-}
-
-/// The home dock, in display order and grouped (13 tiles scroll in a 7-tile
-/// viewport). Tiles of one group are adjacent.
-fn dock_entries() -> Vec<DockEntry> {
-    [
-        ("WATCH", "Live TV", "live"),
-        ("WATCH", "Guide", "guide"),
-        ("WATCH", "Movies & TV", "movies"),
-        ("WATCH", "Streams", "streams"),
-        ("WATCH", "Watchlist", "watchlist"),
-        ("LISTEN", "Radio", "radio"),
-        ("LISTEN", "Podcasts", "podcasts"),
-        ("DISCOVER", "Sports", "sports"),
-        ("DISCOVER", "Weather", "weather"),
-        ("DISCOVER", "Subtitles", "subtitles"),
-        ("DISCOVER", "Search", "search"),
-        ("SYSTEM", "Apps", "apps"),
-        ("SYSTEM", "Settings", "settings"),
+/// The top-bar menu, tvOS-style: four categories, each dropping a list of
+/// in-app sub-screens. Rust owns the labels and destinations; the tab bar and
+/// dropdown live in home.slint (all destinations are in-app screens, so
+/// switching is pure UI — no launch round-trip).
+fn menu_entries() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+    vec![
+        (
+            "WATCH",
+            vec![
+                ("Live TV", "live"),
+                ("Guide", "guide"),
+                ("Movies & TV", "movies"),
+                ("Streams", "streams"),
+                ("Watchlist", "watchlist"),
+            ],
+        ),
+        ("LISTEN", vec![("Radio", "radio"), ("Podcasts", "podcasts")]),
+        (
+            "DISCOVER",
+            vec![
+                ("Sports", "sports"),
+                ("Weather", "weather"),
+                ("Subtitles", "subtitles"),
+                ("Search", "search"),
+            ],
+        ),
+        ("SYSTEM", vec![("Apps", "apps"), ("Settings", "settings")]),
     ]
-    .into_iter()
-    .map(|(group, label, screen)| DockEntry::screen(group, label, screen))
-    .collect()
 }
 
-fn publish_dock(ui: &AppWindow, dock: &[DockEntry]) {
-    let items: Vec<DockItem> = dock
+/// Publish the menu as two flat models: one tab per category (label + item
+/// count for the dropdown height) and every item with its tab/slot indices,
+/// so the dropdown renders `slot * row-height` rows of the active tab.
+fn publish_menu(ui: &AppWindow) {
+    let menu = menu_entries();
+    let tabs: Vec<MenuTab> = menu
         .iter()
-        .map(|entry| DockItem {
-            label: i18n::t(entry.label).into(),
-            screen: entry.screen.into(),
-            group: i18n::t(entry.group).into(),
-            package: entry.package.as_str().into(),
+        .map(|(label, items)| MenuTab {
+            label: i18n::t(label).into(),
+            items: items.len() as i32,
         })
         .collect();
-    ui.set_dock_items(ModelRc::new(VecModel::from(items)));
+    ui.set_menu_tabs(ModelRc::new(VecModel::from(tabs)));
+    let mut items: Vec<MenuItem> = Vec::new();
+    for (tab, (_, entries)) in menu.iter().enumerate() {
+        for (slot, (label, screen)) in entries.iter().enumerate() {
+            items.push(MenuItem {
+                tab: tab as i32,
+                slot: slot as i32,
+                label: i18n::t(label).into(),
+                screen: (*screen).into(),
+            });
+        }
+    }
+    ui.set_menu_items(ModelRc::new(VecModel::from(items)));
 }
+
+/// Home app grid size: the tvOS centerpiece shows the first two rows of five
+/// apps; the full grid stays on the Apps screen.
+const HOME_APP_COLUMNS: usize = 5;
+const HOME_APP_ROWS: usize = 2;
 
 /// Convert the logical window size to the software video frame size: Slint's
 /// logical pixels (physical / scale factor), rounded to even dimensions so
@@ -247,7 +254,6 @@ fn renderer_order(preferred: Option<&str>) -> Vec<&'static str> {
 /// Mirror the persisted launcher settings into the window. Used at startup
 /// and after every successful toggle/retry.
 fn apply_launcher(ui: &AppWindow, settings: &launcher::LauncherSettings) {
-    ui.set_launcher_mini_dock(settings.mini_dock);
     ui.set_launcher_columns(settings.app_columns);
     ui.set_launcher_show_clock(settings.show_clock);
     ui.set_launcher_show_brand(settings.show_brand);
@@ -304,10 +310,26 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
     // Appearance is applied before any content renders so no frame ever shows
     // the wrong palette.
     let appearance = appearance::start(&ui, &config);
-    let dock = dock_entries();
-    publish_dock(&ui, &dock);
-    let dock_for_callback = dock.clone();
-    ui.on_activate_dock(move |index| activate_dock(index, &dock_for_callback));
+    publish_menu(&ui);
+    // OK in the menu dropdown: (tab, slot) resolves through the same static
+    // table publish_menu rendered from. Every entry is an in-app screen, so
+    // the switch is a property write — no launch round-trip.
+    let menu_weak = ui.as_weak();
+    ui.on_menu_activate(move |tab, slot| {
+        let Some(ui) = menu_weak.upgrade() else {
+            return;
+        };
+        let menu = menu_entries();
+        let Some((_, items)) = menu.get(tab as usize) else {
+            log::warn!("menu: no tab {tab}");
+            return;
+        };
+        let Some((_, screen)) = items.get(slot as usize) else {
+            log::warn!("menu: tab {tab} has no slot {slot}");
+            return;
+        };
+        ui.set_screen((*screen).into());
+    });
 
     // Local time: the device's UTC offset is read once over JNI (a fat, rare
     // call), then formatting is pure.
@@ -352,6 +374,93 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             }
         });
     }
+
+    // Control panel: live sound/memory readouts and the quick settings jumps.
+    {
+        let weak = ui.as_weak();
+        ui.on_control_refresh(move || {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            #[cfg(target_os = "android")]
+            {
+                // Refresh all status glyphs first so the Sound row can name
+                // the real output device (HDMI, a Bluetooth headphone, …).
+                publish_status(&ui);
+                let audio_name = ui.global::<WeatherStatus>().get_audio_name().to_string();
+                match android::media_volume(0) {
+                    Some((current, max)) if max > 0 => {
+                        ui.set_control_volume_ok(true);
+                        ui.set_control_volume_frac(current as f32 / max as f32);
+                        ui.set_control_volume_text(
+                            if audio_name.is_empty() {
+                                format!("{}%", current * 100 / max)
+                            } else {
+                                format!("{}% · {}", current * 100 / max, audio_name)
+                            }
+                            .into(),
+                        );
+                    }
+                    _ => {
+                        ui.set_control_volume_ok(false);
+                        ui.set_control_volume_text("".into());
+                    }
+                }
+                ui.set_control_memory_text(match android::ram_info() {
+                    Some((free, total)) if total > 0 => {
+                        i18n::t2("{} MB of {} MB", (total - free) >> 20, total >> 20).into()
+                    }
+                    _ => i18n::t("Unavailable").into(),
+                });
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                ui.set_control_volume_ok(false);
+                ui.set_control_volume_text("".into());
+                ui.set_control_memory_text(i18n::t("Unavailable").into());
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        ui.on_control_volume(move |delta| {
+            #[cfg(target_os = "android")]
+            {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                if let Some((current, max)) = android::media_volume(delta) {
+                    if max > 0 {
+                        ui.set_control_volume_frac(current as f32 / max as f32);
+                        ui.set_control_volume_text(format!("{}%", current * 100 / max).into());
+                        log::info!("control: media volume {} of {}", current, max);
+                    }
+                }
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                let _ = delta;
+                let _ = &weak;
+            }
+        });
+    }
+    ui.on_control_open_settings(move |target| {
+        #[cfg(target_os = "android")]
+        {
+            let started = match target.as_str() {
+                "wifi" => android::launch_wifi_settings(),
+                "bluetooth" => android::launch_bluetooth_settings(),
+                "dnd" => android::launch_zen_settings(),
+                _ => false,
+            };
+            log::info!("control panel: {target} settings launch: {started}");
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = target;
+            log::warn!("control panel settings launch needs Android");
+        }
+    });
 
     // Launcher settings: one JSON value under the `launcher` key in redb. The
     // defaults are the full AT4K layout; toggles save immediately and a failed
@@ -1271,7 +1380,8 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             }
         });
     }
-    let subtitle_selection = Arc::new(Mutex::new((String::new(), String::new())));
+    let subtitle_selection: SubtitleSelection =
+        Arc::new(Mutex::new((String::new(), String::new(), Vec::new())));
     {
         let weak = ui.as_weak();
         let base = mysubs_base.clone();
@@ -1281,8 +1391,8 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                 return;
             };
             let (slug, title) = (slug.to_string(), title.to_string());
-            *selection.lock().unwrap() = (slug.clone(), title.clone());
-            begin_subtitle_detail_fetch(&ui, &base, slug, title);
+            *selection.lock().unwrap() = (slug.clone(), title.clone(), Vec::new());
+            begin_subtitle_detail_fetch(&ui, &base, &selection, slug, title);
         });
     }
     {
@@ -1293,11 +1403,74 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             let Some(ui) = weak.upgrade() else {
                 return;
             };
-            let (slug, title) = selection.lock().unwrap().clone();
+            let (slug, title, _) = selection.lock().unwrap().clone();
             if slug.is_empty() || title.is_empty() {
                 return;
             }
-            begin_subtitle_detail_fetch(&ui, &base, slug, title);
+            begin_subtitle_detail_fetch(&ui, &base, &selection, slug, title);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let selection = Arc::clone(&subtitle_selection);
+        let download_busy = Arc::new(AtomicBool::new(false));
+        let busy = Arc::clone(&download_busy);
+        ui.on_subtitle_detail_download(move |index| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            if ui.get_subtitle_detail_state().as_str() != "content" {
+                return;
+            }
+            if busy.load(Ordering::SeqCst) {
+                return;
+            }
+            let (slug, _, items) = selection.lock().unwrap().clone();
+            let entry = match items.get(index as usize) {
+                Some(entry) => entry.clone(),
+                None => return,
+            };
+            if entry.srt_url.is_empty() {
+                ui.set_subtitle_detail_download_state("error".into());
+                ui.set_subtitle_detail_download_note(i18n::t("Couldn’t save the subtitle").into());
+                return;
+            }
+            busy.store(true, Ordering::SeqCst);
+            ui.set_subtitle_detail_download_state("busy".into());
+            ui.set_subtitle_detail_download_note("".into());
+            let weak = ui.as_weak();
+            let busy_inner = Arc::clone(&busy);
+            std::thread::spawn(move || {
+                let result = home::get_bytes(
+                    &entry.srt_url,
+                    config::SUBTITLE_TIMEOUT_SECS,
+                    config::SUBTITLE_MAX_BYTES,
+                )
+                .and_then(|bytes| subtitles::save_subtitle(&slug, &entry.language_code, &bytes));
+                let _ = slint::invoke_from_event_loop(move || {
+                    busy_inner.store(false, Ordering::SeqCst);
+                    let Some(ui) = weak.upgrade() else {
+                        return;
+                    };
+                    match result {
+                        Ok(path) => {
+                            set_pending_subtitle(Some(path.clone()));
+                            log::info!("subtitles: saved {path} — attaches to the next stream");
+                            ui.set_subtitle_detail_download_state("done".into());
+                            ui.set_subtitle_detail_download_note(
+                                i18n::t("Saved — attaches to the next stream").into(),
+                            );
+                        }
+                        Err(error) => {
+                            log::warn!("subtitles: save failed: {error}");
+                            ui.set_subtitle_detail_download_state("error".into());
+                            ui.set_subtitle_detail_download_note(
+                                i18n::t("Couldn’t save the subtitle").into(),
+                            );
+                        }
+                    }
+                });
+            });
         });
     }
 
@@ -1360,6 +1533,14 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
     let weather_ipwho_base = config.ipwho_base_url.clone();
     let weather_meteo_base = config.open_meteo_base_url.clone();
     let weather_generation = Arc::new(AtomicU64::new(0));
+    // The top-bar status chip shares the same providers on its own cadence.
+    let topbar_ipwho = weather_ipwho_base.clone();
+    let topbar_meteo = weather_meteo_base.clone();
+    {
+        let ui = &ui;
+        begin_topbar_weather(ui, &topbar_ipwho, &topbar_meteo);
+        publish_status(ui);
+    }
     {
         let weak = ui.as_weak();
         let ipwho = weather_ipwho_base.clone();
@@ -1459,10 +1640,10 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
         ui.on_close_player(player::close);
         ui.on_toggle_player_pause(player::toggle_pause);
         // Seek/volume feedback: show an OSD line, clear it after a beat.
-        let osd_timer = std::sync::Arc::new(std::sync::Mutex::new(slint::Timer::default()));
+        let osd_timer = std::rc::Rc::new(std::cell::RefCell::new(slint::Timer::default()));
         let show_osd = {
             let weak = ui.as_weak();
-            let timer = std::sync::Arc::clone(&osd_timer);
+            let timer = std::rc::Rc::clone(&osd_timer);
             move |text: String, volume_level: f32| {
                 let Some(ui) = weak.upgrade() else {
                     return;
@@ -1470,8 +1651,8 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                 ui.set_player_volume_level(volume_level);
                 ui.set_player_osd(text.into());
                 let weak = weak.clone();
-                let timer = std::sync::Arc::clone(&timer);
-                timer.lock().unwrap().start(
+                let timer = std::rc::Rc::clone(&timer);
+                timer.borrow_mut().start(
                     slint::TimerMode::SingleShot,
                     Duration::from_millis(config::PLAYER_OSD_MS),
                     move || {
@@ -1606,6 +1787,9 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
     #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
     let mut utc_offset = utc_offset;
     let mut offset_minute: i64 = home::now_seconds().div_euclid(60);
+    // 500 ms ticks; the top-bar weather refreshes hourly once fetched and
+    // retries every 10 minutes until the first success.
+    let mut topbar_tick: u64 = 0;
     // Home widgets: painted now for the first frame, then kept by the timer.
     let h24 = appearance.lock().unwrap().clock_24h;
     widget_hub.tick(&ui, utc_offset, h24);
@@ -1621,6 +1805,10 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                 {
                     utc_offset = android::utc_offset_seconds();
                 }
+                // Network, Bluetooth and audio changes (wifi toggled in
+                // system settings, headphones paired, cable pulled) reach
+                // the glyphs within a minute.
+                publish_status(&ui);
             }
             let (clock, h24, idle_minutes) = {
                 let look = appearance.lock().unwrap();
@@ -1645,6 +1833,11 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             ui.set_perf_info(stats.snapshot(renderer).into());
             refresh_guide_now(&ui, &guide_timer);
             appearance::shuffle_tick(&ui, &appearance);
+            topbar_tick += 1;
+            let topbar_due = if TOPBAR_WEATHER_OK.load(Ordering::SeqCst) { 7200 } else { 1200 };
+            if topbar_tick.is_multiple_of(topbar_due) {
+                begin_topbar_weather(&ui, &topbar_ipwho, &topbar_meteo);
+            }
         }
     });
     // Poll mpv's position/duration once a second while a stream plays so the
@@ -3295,13 +3488,49 @@ fn begin_subtitles_fetch(
     });
 }
 
+/// The Subtitles screen scratchpad: the open slug/title plus the fetched
+/// rows (the UI model carries display strings only).
+type SubtitleSelection = Arc<Mutex<(String, String, Vec<subtitles::Subtitle>)>>;
+
+/// Subtitle file saved from the Subtitles screen; the next mpv open attaches
+/// it (`sub-add`, on file-loaded so it cannot race the async loadfile).
+/// Consumed on attach — mpv only, until the alhazen engine grows a subtitle
+/// path.
+static PENDING_SUBTITLE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Store (or clear) the pending subtitle path.
+pub(crate) fn set_pending_subtitle(path: Option<String>) {
+    *PENDING_SUBTITLE.lock().unwrap() = path;
+}
+
+/// Take the pending subtitle path — attaching consumes it.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn take_pending_subtitle() -> Option<String> {
+    PENDING_SUBTITLE.lock().unwrap().take()
+}
+
+/// Peek without consuming (engine-capability checks).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn has_pending_subtitle() -> bool {
+    PENDING_SUBTITLE.lock().unwrap().is_some()
+}
+
 /// Fetch one title's subtitle files from MySubs.
-fn begin_subtitle_detail_fetch(ui: &AppWindow, base: &str, slug: String, title: String) {
+fn begin_subtitle_detail_fetch(
+    ui: &AppWindow,
+    base: &str,
+    selection: &SubtitleSelection,
+    slug: String,
+    title: String,
+) {
     ui.set_subtitle_detail_title(title.clone().into());
     ui.set_subtitle_detail_state("loading".into());
     ui.set_subtitle_detail_error("".into());
+    ui.set_subtitle_detail_download_state("idle".into());
+    ui.set_subtitle_detail_download_note("".into());
     let weak = ui.as_weak();
     let base = base.to_string();
+    let selection = Arc::clone(selection);
     std::thread::spawn(move || {
         let source = subtitles::MySubs::new(&base);
         let result = source.title_subtitles(&slug, config::SUBTITLE_LIST_LIMIT);
@@ -3318,7 +3547,7 @@ fn begin_subtitle_detail_fetch(ui: &AppWindow, base: &str, slug: String, title: 
                 }
                 Ok(items) => {
                     let rows: Vec<SubtitleRow> = items
-                        .into_iter()
+                        .iter()
                         .map(|entry| {
                             let format = if entry.format.is_empty() {
                                 "SUB".to_string()
@@ -3333,9 +3562,9 @@ fn begin_subtitle_detail_fetch(ui: &AppWindow, base: &str, slug: String, title: 
                             };
                             let verified = if entry.verified { " · ✓" } else { "" };
                             let language = if entry.language.is_empty() {
-                                entry.language_code
+                                entry.language_code.clone()
                             } else {
-                                entry.language
+                                entry.language.clone()
                             };
                             SubtitleRow {
                                 language: language.into(),
@@ -3347,6 +3576,8 @@ fn begin_subtitle_detail_fetch(ui: &AppWindow, base: &str, slug: String, title: 
                     if rows.is_empty() {
                         ui.set_subtitle_detail_state("empty".into());
                     } else {
+                        *selection.lock().unwrap() =
+                            (slug.clone(), title.clone(), items.clone());
                         ui.set_subtitle_detail_rows(ModelRc::new(VecModel::from(rows)));
                         ui.set_subtitle_detail_state("content".into());
                     }
@@ -3440,7 +3671,127 @@ fn begin_sports_fetch(
     });
 }
 
-/// Locate the device with ipwho.is, then fetch Open-Meteo current + daily.
+/// DockIcon glyph id for a `network_status` code: ethernet, wifi, or the
+/// crossed-out arcs when offline. Bit 4 (16) marks connected-but-unvalidated
+/// — the glyph stays, the `!` badge joins it. Unknown/bridge-less hides.
+fn network_glyph(status: i32) -> &'static str {
+    match status & 15 {
+        1 => "network",
+        2 => "wifi",
+        0 => "wifi-off",
+        _ => "",
+    }
+}
+
+/// DockIcon glyph id for an `audio_output` kind: what the box really plays
+/// out of right now.
+fn audio_glyph(kind: i32) -> &'static str {
+    match kind {
+        1 => "volume",          // built-in speaker
+        2 => "monitor-speaker", // HDMI / ARC / eARC
+        3 => "headphones",      // wired
+        4 => "bluetooth",       // Bluetooth A2DP
+        5 => "headphones",      // USB audio
+        _ => "",
+    }
+}
+
+/// Publish the real device state into the status global — network (with the
+/// no-internet badge), Bluetooth, cast and the audio output. Fat and rare:
+/// startup, minute boundaries in the overlay timer (same discipline as the
+/// UTC-offset refresh), and control-panel opens. Host builds have no bridge:
+/// every icon hides instead of guessing.
+fn publish_status(ui: &AppWindow) {
+    let status = ui.global::<WeatherStatus>();
+    #[cfg(target_os = "android")]
+    {
+        let network = android::network_status();
+        status.set_network(network_glyph(network.unwrap_or(-1)).into());
+        status.set_network_limited(network.map_or(false, |code| code & 16 != 0));
+        status.set_bluetooth(
+            match android::bluetooth_status() {
+                Some(2) => "connected",
+                Some(_) => "on",
+                None => "",
+            }
+            .into(),
+        );
+        status.set_casting(android::cast_active().unwrap_or(false));
+        match android::audio_output() {
+            Some((kind, name)) => {
+                status.set_audio(audio_glyph(kind).into());
+                status.set_audio_name(name.into());
+            }
+            None => {
+                status.set_audio("".into());
+                status.set_audio_name("".into());
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        status.set_network("".into());
+        status.set_network_limited(false);
+        status.set_bluetooth("".into());
+        status.set_casting(false);
+        status.set_audio("".into());
+        status.set_audio_name("".into());
+    }
+}
+
+/// Publish a forecast into the top-bar status chip (the WeatherStatus global
+/// every screen's ClockMark reads).
+fn publish_topbar(ui: &AppWindow, forecast: &weather::Forecast) {
+    let status = ui.global::<WeatherStatus>();
+    let current = &forecast.current;
+    status.set_temp(format!("{:.0}°", current.temp_c).into());
+    status.set_glyph(weather::glyph(current.code, current.is_day == 1).into());
+    status.set_label(i18n::t(weather::describe(current.code)).into());
+    status.set_ready(true);
+}
+
+/// One top-bar weather fetch on a worker thread: locate + current conditions
+/// into the WeatherStatus global. Fat and rare: at startup, then hourly from
+/// the overlay timer (10-minute retries until the first success).
+fn begin_topbar_weather(ui: &AppWindow, ipwho: &str, meteo: &str) {
+    if TOPBAR_WEATHER_IN_FLIGHT.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let weak = ui.as_weak();
+    let ipwho = ipwho.to_string();
+    let meteo = meteo.to_string();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<weather::Forecast, String> {
+            let location = locate::Locate::new(&ipwho).current()?;
+            if !location.success
+                || !location.latitude.is_finite()
+                || !location.longitude.is_finite()
+            {
+                return Err("Couldn’t find your location".to_string());
+            }
+            weather::Weather::new(&meteo).forecast(location.latitude, location.longitude)
+        })();
+        let ok = result.is_ok();
+        let _ = slint::invoke_from_event_loop(move || {
+            TOPBAR_WEATHER_IN_FLIGHT.store(false, Ordering::SeqCst);
+            if ok {
+                TOPBAR_WEATHER_OK.store(true, Ordering::SeqCst);
+            }
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            match result {
+                Ok(forecast) => {
+                    let temp = forecast.current.temp_c;
+                    log::info!("topbar weather: {:.0}°C code {}", temp, forecast.current.code);
+                    publish_topbar(&ui, &forecast);
+                }
+                Err(error) => log::warn!("topbar weather failed: {error}"),
+            }
+        });
+    });
+}
+
 fn begin_weather_fetch(
     ui: &AppWindow,
     ipwho: &str,
@@ -3536,6 +3887,8 @@ fn begin_weather_fetch(
                     ui.set_weather_wind(i18n::t1("Wind {} km/h", wind).into());
                     ui.set_weather_forecast(ModelRc::new(VecModel::from(rows)));
                     ui.set_weather_state("content".into());
+                    // Keep the top-bar chip in sync with the screen fetch.
+                    publish_topbar(&ui, &forecast);
                 }
                 Err(error) => {
                     log::warn!("weather fetch failed: {error}");
@@ -3565,6 +3918,11 @@ fn open_player_stream(ui: &AppWindow, title: &str, url: &str) {
 
 /// The stream the player last tried, for the error card's retry.
 static LAST_STREAM: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+// Top-bar weather: one fetch in flight at a time, and whether the chip has
+// ever been fed (drives the retry cadence in the overlay timer).
+static TOPBAR_WEATHER_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static TOPBAR_WEATHER_OK: AtomicBool = AtomicBool::new(false);
 
 /// Search radio stations for `query` right away (first visit and Retry).
 fn radio_search(ui: &AppWindow, base: &str, generation: &Arc<AtomicU64>, query: String) {
@@ -4260,7 +4618,6 @@ fn load_apps(
                 }
             });
         });
-        return;
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -4353,10 +4710,15 @@ fn publish_apps(ui: &AppWindow, apps: &[(String, String)], settings: &launcher::
         .collect();
     ui.set_apps_all_hidden(entries.is_empty());
     ui.set_apps_state(if entries.is_empty() { "empty" } else { "content" }.into());
-    // Icon deliveries re-read the current model rows from the window
-    // (Send-safe) and guard on the package, so a republish that happened
-    // between request and delivery can never misplace an icon.
     ui.set_apps(ModelRc::new(VecModel::from(entries)));
+    // Home shows the first two rows of the same grid (tvOS: the app grid IS
+    // the home centerpiece); cloned rows get the same icon deliveries below.
+    let home: Vec<AppInfo> = ui
+        .get_apps()
+        .iter()
+        .take(HOME_APP_ROWS * HOME_APP_COLUMNS)
+        .collect();
+    ui.set_home_apps(ModelRc::new(VecModel::from(home)));
     for (index, member, app) in icons {
         let package = app.package.clone();
         app_icons::get_for(
@@ -4373,6 +4735,9 @@ fn publish_apps(ui: &AppWindow, apps: &[(String, String)], settings: &launcher::
 }
 
 /// Put an icon on the grid tile (or folder member) that still shows `package`.
+/// The first HOME_APP_ROWS * HOME_APP_COLUMNS plain-app tiles mirror onto the
+/// home grid, so the same delivery patches that model too (guarded by the
+/// package: a republish between request and delivery can never misplace it).
 fn set_app_icon(
     ui: &AppWindow,
     index: usize,
@@ -4380,6 +4745,16 @@ fn set_app_icon(
     package: &str,
     image: slint::Image,
 ) {
+    if member.is_none() && index < HOME_APP_ROWS * HOME_APP_COLUMNS {
+        let home = ui.get_home_apps();
+        if let Some(mut tile) = home.row_data(index) {
+            if tile.package == package && !tile.is_folder {
+                tile.icon = image.clone();
+                tile.has_icon = true;
+                home.set_row_data(index, tile);
+            }
+        }
+    }
     let apps = ui.get_apps();
     let Some(mut tile) = apps.row_data(index) else {
         return;
@@ -4401,25 +4776,6 @@ fn set_app_icon(
             }
         }
     }
-}
-
-/// OK on a dock tile whose model entry names an Android package launches that
-/// package. Screen tiles are handled in the UI and never reach this path.
-fn activate_dock(index: i32, dock: &[DockEntry]) {
-    let Some(entry) = dock.get(index as usize) else {
-        log::warn!("dock: no entry at {index}");
-        return;
-    };
-    if entry.package.is_empty() {
-        return;
-    }
-    #[cfg(target_os = "android")]
-    {
-        let started = android::launch(&entry.package);
-        log::warn!("launch {}: {started}", entry.package);
-    }
-    #[cfg(not(target_os = "android"))]
-    log::warn!("launch {}: needs Android", entry.package);
 }
 
 /// The Android entry point: NativeActivity hands us the app handle, Slint
@@ -4659,37 +5015,161 @@ mod tests {
         assert_eq!(ui.get_screen(), "launcher-settings");
     }
 
+    /// The status glyph mirrors the real network transport: offline shows
+    /// the crossed arcs, ethernet and wifi their own icons, unknown hides.
+    /// Bit 4 (16) is the unvalidated no-internet flag — glyph unchanged.
     #[test]
-    fn dock_model_drives_labels_and_screens() {
-        let dock = dock_entries();
-        let tiles: Vec<(&str, &str, &str)> = dock
-            .iter()
-            .map(|entry| (entry.group, entry.label, entry.screen))
-            .collect();
+    fn network_status_maps_to_glyphs() {
+        assert_eq!(network_glyph(0), "wifi-off");
+        assert_eq!(network_glyph(1), "network");
+        assert_eq!(network_glyph(2), "wifi");
+        assert_eq!(network_glyph(2 | 16), "wifi");
+        assert_eq!(network_glyph(1 | 16), "network");
+        assert_eq!(network_glyph(-1), "");
+        assert_eq!(network_glyph(99), "");
+    }
+
+    /// The audio glyph names the real output class.
+    #[test]
+    fn audio_output_maps_to_glyphs() {
+        assert_eq!(audio_glyph(1), "volume");
+        assert_eq!(audio_glyph(2), "monitor-speaker");
+        assert_eq!(audio_glyph(3), "headphones");
+        assert_eq!(audio_glyph(4), "bluetooth");
+        assert_eq!(audio_glyph(5), "headphones");
+        assert_eq!(audio_glyph(0), "");
+    }
+
+    /// The weather chip and the control panel: UP from a bare home grid
+    /// reaches the chip, OK opens the panel, the panel navigates, BACK closes
+    /// it with the chip still focused, and DOWN returns to the content rows.
+    #[test]
+    fn dpad_opens_the_control_panel_from_the_weather_chip() {
+        use slint::platform::{Key, WindowEvent};
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        ui.show().unwrap();
+        let press = |key: Key| {
+            ui.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            ui.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            slint::platform::update_timers_and_animations();
+        };
+        ui.set_launcher_show_clock(true);
+        let status = ui.global::<WeatherStatus>();
+        status.set_ready(true);
+        status.set_temp("22°".into());
+        status.set_glyph("w-clear-day".into());
+        slint::platform::update_timers_and_animations();
+
+        // Cold start: row 2. UP walks toward row 0 (nothing loaded yet).
+        press(Key::UpArrow);
+        // UP from the top row focuses the top-bar menu, and one more UP
+        // crosses the shared top strip to the status chip.
+        press(Key::UpArrow);
+        press(Key::UpArrow);
+        press(Key::UpArrow);
+        press(Key::Return);
+        assert!(ui.get_control_open());
+        assert_eq!(ui.get_control_focus(), 0);
+        // The panel is a single focus column.
+        press(Key::DownArrow);
+        assert_eq!(ui.get_control_focus(), 1);
+        // Arrow keys inside never leak into the grid (the dock would move).
+        press(Key::DownArrow);
+        assert_eq!(ui.get_control_focus(), 2);
+        press(Key::Back);
+        assert!(!ui.get_control_open());
+        // The chip still holds focus: OK reopens the panel.
+        press(Key::Return);
+        assert!(ui.get_control_open());
+        press(Key::Back);
+        // DOWN from the chip hands focus back to the content rows; the panel
+        // stays closed while the grid moves.
+        press(Key::DownArrow);
+        press(Key::Return);
+        assert!(!ui.get_control_open());
+    }
+
+    #[test]
+    fn menu_model_covers_every_destination_once() {
+        let menu = menu_entries();
         assert_eq!(
-            tiles,
-            [
-                ("WATCH", "Live TV", "live"),
-                ("WATCH", "Guide", "guide"),
-                ("WATCH", "Movies & TV", "movies"),
-                ("WATCH", "Streams", "streams"),
-                ("WATCH", "Watchlist", "watchlist"),
-                ("LISTEN", "Radio", "radio"),
-                ("LISTEN", "Podcasts", "podcasts"),
-                ("DISCOVER", "Sports", "sports"),
-                ("DISCOVER", "Weather", "weather"),
-                ("DISCOVER", "Subtitles", "subtitles"),
-                ("DISCOVER", "Search", "search"),
-                ("SYSTEM", "Apps", "apps"),
-                ("SYSTEM", "Settings", "settings"),
-            ]
+            menu.iter().map(|(tab, _)| *tab).collect::<Vec<_>>(),
+            ["WATCH", "LISTEN", "DISCOVER", "SYSTEM"]
         );
-        assert_eq!(dock.len(), 13);
-        // Wider than the 7-tile viewport, which is why the dock scrolls.
-        assert!(dock.len() * 118 + (dock.len() - 1) * 12 > 898);
-        // Every dock tile is an in-app screen: the system settings package is
-        // reached from the Settings screen.
-        assert!(dock.iter().all(|entry| entry.package.is_empty()));
+        // The dropdown rows: five watch entries at most (dropdown height).
+        assert_eq!(menu[0].1.len(), 5);
+        assert_eq!(menu[1].1.len(), 2);
+        assert_eq!(menu[2].1.len(), 4);
+        assert_eq!(menu[3].1.len(), 2);
+        // Every destination names an in-app screen, and no screen repeats.
+        let mut screens: Vec<&str> = Vec::new();
+        for (_, items) in &menu {
+            for (label, screen) in items {
+                assert!(!label.is_empty());
+                assert!(screens.iter().all(|seen| *seen != *screen), "{screen}");
+                screens.push(screen);
+            }
+        }
+        assert_eq!(screens.len(), 13);
+    }
+
+    /// The top-bar menu end to end on the real screen: UP from the top row
+    /// focuses the tabs, OK drops the list, LEFT/RIGHT switch categories,
+    /// OK opens the sub-screen, BACK closes without leaving home.
+    #[test]
+    fn dpad_drives_the_top_bar_menu() {
+        use slint::platform::{Key, WindowEvent};
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        ui.show().unwrap();
+        publish_menu(&ui);
+        // Wire the screen switch the same way create_ui does.
+        {
+            let weak = ui.as_weak();
+            ui.on_menu_activate(move |tab, slot| {
+                let menu = menu_entries();
+                let (_, items) = &menu[tab as usize];
+                let (_, screen) = &items[slot as usize];
+                weak.unwrap().set_screen((*screen).into());
+            });
+        }
+        let press = |key: Key| {
+            ui.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+            ui.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+            slint::platform::update_timers_and_animations();
+        };
+        press(Key::UpArrow);
+        press(Key::UpArrow);
+        assert!(ui.get_menu_focus());
+        assert!(!ui.get_menu_open());
+        // OK drops the list; the first Watch row is Live TV.
+        press(Key::Return);
+        assert!(ui.get_menu_open());
+        assert_eq!(ui.get_menu_tab(), 0);
+        assert_eq!(ui.get_menu_item_focus(), 0);
+        // RIGHT switches to LISTEN with the cursor reset.
+        press(Key::RightArrow);
+        assert_eq!(ui.get_menu_tab(), 1);
+        assert_eq!(ui.get_menu_item_focus(), 0);
+        // DOWN walks to the second Listen row, then OK opens Podcasts.
+        press(Key::DownArrow);
+        assert_eq!(ui.get_menu_item_focus(), 1);
+        press(Key::Return);
+        assert!(!ui.get_menu_open());
+        assert_eq!(ui.get_screen(), "podcasts");
+        // BACK from the sub-screen returns home; the menu stays closed.
+        ui.set_screen("home".into());
+        press(Key::Back);
+        assert_eq!(ui.get_screen(), "home");
+        assert!(!ui.get_menu_focus());
+        // BACK with the dropdown open only closes it.
+        press(Key::UpArrow);
+        press(Key::Return);
+        assert!(ui.get_menu_open());
+        press(Key::Back);
+        assert!(!ui.get_menu_open());
+        assert!(ui.get_menu_focus());
     }
 
     fn watch_config() -> config::RuntimeConfig {

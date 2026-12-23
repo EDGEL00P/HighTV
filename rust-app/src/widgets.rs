@@ -1107,8 +1107,8 @@ mod tests {
         };
         let now = || kinds(&slots.lock().unwrap());
 
-        // 9 fixed rows, then Widget 1, its move row, Widget 2, its move row.
-        press(Press::DownArrow, 12);
+        // 8 fixed rows, then Widget 1, its move row, Widget 2, its move row.
+        press(Press::DownArrow, 11);
         press(Press::LeftArrow, 1);
         assert_eq!(now(), [(0, NowFocused), (1, Date), (2, YesNo)]);
         // Focus followed the widget, so → puts it back.

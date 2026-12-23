@@ -1,0 +1,183 @@
+// tvOS-style control panel: one glass card of quick-setting pills over a
+// dimmed home. Display-only here — HomeScreen owns the D-pad logic and Rust
+// owns the actions (system settings intents, media volume via AudioManager,
+// the idle/ambient timer). Rows, in D-pad order:
+// 0 Wi-Fi · 1 Bluetooth · 2 Sound · 3 Do not disturb · 4 Memory ·
+// 5 Sleep timer · 6 All settings.
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { DockIcon } from "./dock-icon.slint";
+
+// One quick-setting pill row; focused = the white-pill language of ValueRow.
+component PanelRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> value;
+    in property <bool> focused;
+    // Draw the value as a volume bar instead of text.
+    in property <bool> bar: false;
+    in property <float> bar-frac: 0;
+    in property <bool> disabled: false;
+
+    height: 44px;
+    border-radius: Tokens.radius-md;
+    background: root.focused ? Palette.inverse-surface : Palette.glass-from;
+    border-width: root.focused ? Tokens.focus-ring-width : 1px;
+    border-color: root.focused ? Palette.focus-ring : Palette.glass-edge;
+    accessible-role: button;
+    accessible-label: root.label + ", " + (root.disabled ? @tr("Unavailable") : root.value);
+
+    DockIcon {
+        x: Tokens.space-4;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        icon: root.icon;
+        icon-color: root.focused ? Palette.on-inverse-surface
+            : root.disabled ? Palette.on-surface-faint : Palette.on-surface-dim;
+    }
+
+    Text {
+        x: Tokens.space-4 + Tokens.space-6;
+        y: 0;
+        width: parent.width * 0.4 - Tokens.space-6;
+        height: parent.height;
+        text: root.label;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+        font-size: Tokens.type-body;
+        font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.bar: Rectangle {
+        x: parent.width * 0.44;
+        y: (parent.height - 4px) / 2;
+        width: parent.width * 0.24;
+        height: 4px;
+        border-radius: 2px;
+        background: root.focused ? Palette.on-inverse-surface.with-alpha(0.25) : Palette.outline;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            height: parent.height;
+            width: parent.width * min(max(root.bar-frac, 0), 1);
+            border-radius: 2px;
+            background: root.focused ? Palette.on-inverse-surface : Palette.accent;
+        }
+    }
+
+    Text {
+        x: parent.width - self.width - Tokens.space-4;
+        y: 0;
+        width: root.bar ? parent.width * 0.26 : parent.width * 0.5 - Tokens.space-6;
+        height: parent.height;
+        text: root.disabled ? @tr("Unavailable") : root.value;
+        color: root.focused ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+        font-size: Tokens.type-caption;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component ControlPanel inherits Rectangle {
+    in property <int> focus-index: 0;
+    in property <string> volume-text: "";
+    in property <float> volume-frac: 0;
+    in property <bool> volume-ok: false;
+    in property <string> memory-text: "";
+    in property <string> sleep-value: "";
+
+    background: Palette.scrim.with-alpha(0.55);
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 460px;
+        height: 412px;
+        border-radius: Tokens.radius-xl;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: 1px;
+        border-color: Palette.glass-edge;
+
+        Text {
+            x: Tokens.space-4;
+            y: Tokens.space-2;
+            height: Tokens.settings-section-height;
+            text: @tr("CONTROL");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+
+        PanelRow {
+            x: Tokens.space-4;
+            y: 40px;
+            width: parent.width - 2 * Tokens.space-4;
+            focused: root.focus-index == 0;
+            icon: "wifi";
+            label: @tr("Wi-Fi");
+            value: @tr("Open");
+        }
+        PanelRow {
+            x: Tokens.space-4;
+            y: 92px;
+            width: parent.width - 2 * Tokens.space-4;
+            focused: root.focus-index == 1;
+            icon: "bluetooth";
+            label: @tr("Bluetooth");
+            value: @tr("Open");
+        }
+        PanelRow {
+            x: Tokens.space-4;
+            y: 144px;
+            width: parent.width - 2 * Tokens.space-4;
+            focused: root.focus-index == 2;
+            icon: "volume";
+            label: @tr("Sound");
+            bar: true;
+            bar-frac: root.volume-frac;
+            disabled: !root.volume-ok;
+            value: root.volume-text;
+        }
+        PanelRow {
+            x: Tokens.space-4;
+            y: 196px;
+            width: parent.width - 2 * Tokens.space-4;
+            focused: root.focus-index == 3;
+            icon: "dnd";
+            label: @tr("Do not disturb");
+            value: @tr("Open");
+        }
+        PanelRow {
+            x: Tokens.space-4;
+            y: 248px;
+            width: parent.width - 2 * Tokens.space-4;
+            focused: root.focus-index == 4;
+            icon: "cpu";
+            label: @tr("Memory");
+            value: root.memory-text;
+        }
+        PanelRow {
+            x: Tokens.space-4;
+            y: 300px;
+            width: parent.width - 2 * Tokens.space-4;
+            focused: root.focus-index == 5;
+            icon: "timer";
+            label: @tr("Sleep timer");
+            value: root.sleep-value;
+        }
+        PanelRow {
+            x: Tokens.space-4;
+            y: 352px;
+            width: parent.width - 2 * Tokens.space-4;
+            focused: root.focus-index == 6;
+            icon: "settings";
+            label: @tr("All settings");
+            value: @tr("Open");
+        }
+    }
+}

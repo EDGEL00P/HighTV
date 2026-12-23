@@ -2,17 +2,51 @@
 
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
+import { WeatherStatus } from "../status.slint";
+import { DockIcon } from "./dock-icon.slint";
 
-// Right-aligned clock; the parent pins it to the top-right corner.
+// Right-aligned status cluster; the parent pins it to the top-right corner.
+// Real-launcher order, left to right: settings gear (OK opens device
+// settings) · cast · bluetooth · audio output · network · weather chip ·
+// clock. Every icon is real device state read over JNI; unknown state hides
+// its icon instead of guessing. Home-only focus: `chip-active` +
+// `chip-stop` pick which half (weather chip / gear) carries the ring.
 export component ClockMark inherits Rectangle {
     in property <string> clock-text;
     // Only the home top bar passes a date; shown when the user asks for it.
     in property <string> date-text;
+    in property <bool> chip-active: false;
+    // Focused half of the cluster: 0 = weather chip (control panel),
+    // 1 = settings gear (device settings).
+    in property <int> chip-stop: 0;
     private property <bool> thin: Tokens.clock-style == "thin";
+    private property <bool> date-shown: Tokens.clock-show-date && root.date-text != "";
+    private property <bool> has-weather: WeatherStatus.ready && WeatherStatus.temp != "";
+    private property <bool> has-network: WeatherStatus.network != "";
+    private property <bool> has-audio: WeatherStatus.audio != "";
+    private property <bool> has-bt: WeatherStatus.bluetooth != "";
 
-    width: Tokens.clock-mark-width;
+    width: Tokens.clock-mark-width
+        + (root.date-shown ? date.width + Tokens.space-3 : 0px)
+        + (root.has-weather ? weather-chip.width + Tokens.space-4 : 0px)
+        + (root.has-network ? 18px + Tokens.space-2 : 0px)
+        + (root.has-audio ? 18px + Tokens.space-2 : 0px)
+        + (root.has-bt ? 18px + Tokens.space-2 : 0px)
+        + (WeatherStatus.casting ? 18px + Tokens.space-2 : 0px)
+        + 30px + Tokens.space-2;
     height: Tokens.clock-mark-height;
     background: transparent;
+    accessible-role: text;
+    accessible-label: (root.has-network
+            ? (WeatherStatus.network == "offline" ? @tr("Offline")
+                : @tr("Connected")) + (WeatherStatus.network-limited ? @tr(", no internet") : "") + ". " : "")
+        + (WeatherStatus.bluetooth == "connected" ? @tr("Bluetooth connected") + ". "
+            : WeatherStatus.bluetooth == "on" ? @tr("Bluetooth on") + ". " : "")
+        + (WeatherStatus.casting ? @tr("Casting") + ". " : "")
+        + (root.has-audio && WeatherStatus.audio-name != "" ? WeatherStatus.audio-name + ". " : "")
+        + (root.has-weather
+            ? WeatherStatus.label + ", " + WeatherStatus.temp + ". " : "")
+        + root.clock-text;
 
     time := Text {
         x: parent.width - self.width;
@@ -24,7 +58,9 @@ export component ClockMark inherits Rectangle {
         font-weight: root.thin ? Tokens.weight-regular : Tokens.weight-bold;
     }
 
-    if Tokens.clock-show-date && root.date-text != "": Text {
+    // `visible` (not a conditional) so the cluster right-anchors against
+    // `date.x` even while the date is hidden.
+    date := Text {
         x: time.x - self.width - Tokens.space-3;
         y: time.y;
         height: time.height;
@@ -32,15 +68,155 @@ export component ClockMark inherits Rectangle {
         color: Palette.on-surface-dim;
         font-size: Tokens.type-body;
         vertical-alignment: center;
+        visible: root.date-shown;
+    }
+
+    // Live conditions from the WeatherStatus global (Open-Meteo).
+    weather-chip := Rectangle {
+        x: (root.date-shown ? date.x : time.x) - Tokens.space-4 - self.width;
+        y: time.y + (time.height - self.height) / 2;
+        width: Tokens.space-2 + 20px + Tokens.space-1 + temp-text.width + Tokens.space-2;
+        height: 30px;
+        background: transparent;
+
+        if root.chip-active && root.chip-stop == 0: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            border-radius: Tokens.radius-pill;
+            border-width: Tokens.focus-ring-width;
+            border-color: Palette.focus-ring;
+        }
+
+        DockIcon {
+            x: Tokens.space-2;
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            icon: WeatherStatus.glyph;
+            icon-color: Palette.on-surface;
+        }
+
+        temp-text := Text {
+            x: parent.width - Tokens.space-2 - self.width;
+            y: (parent.height - self.height) / 2;
+            text: WeatherStatus.temp;
+            color: Palette.on-surface;
+            font-size: Tokens.type-body;
+            font-weight: Tokens.weight-bold;
+        }
+    }
+
+    // Right-edge chain, right to left: every icon anchors against its right
+    // neighbour, skipping hidden slots so no gaps remain.
+    network-glyph := DockIcon {
+        x: (root.has-weather ? weather-chip.x : (root.date-shown ? date.x : time.x)) - Tokens.space-2 - self.width;
+        y: time.y + (time.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        visible: root.has-network;
+        icon: WeatherStatus.network;
+        icon-color: Palette.on-surface-dim;
+    }
+
+    // Connected but no validated internet: the small `!` badge.
+    if WeatherStatus.network-limited && root.has-network: Rectangle {
+        x: network-glyph.x + network-glyph.width - 8px;
+        y: network-glyph.y - 3px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: Palette.accent;
+
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: "!";
+            color: Palette.on-inverse-surface;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            horizontal-alignment: center;
+        }
+    }
+
+    audio-glyph := DockIcon {
+        x: (root.has-network ? network-glyph.x : (root.has-weather ? weather-chip.x : time.x)) - Tokens.space-2 - self.width;
+        y: time.y + (time.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        visible: root.has-audio;
+        icon: WeatherStatus.audio;
+        icon-color: Palette.on-surface-dim;
+    }
+
+    bt-glyph := DockIcon {
+        x: (root.has-audio ? audio-glyph.x : (root.has-network ? network-glyph.x : time.x)) - Tokens.space-2 - self.width;
+        y: time.y + (time.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        visible: root.has-bt;
+        icon: "bluetooth";
+        icon-color: WeatherStatus.bluetooth == "connected" ? Palette.on-surface : Palette.on-surface-dim;
+    }
+
+    cast-glyph := DockIcon {
+        x: (root.has-bt ? bt-glyph.x : (root.has-audio ? audio-glyph.x : time.x)) - Tokens.space-2 - self.width;
+        y: time.y + (time.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        visible: WeatherStatus.casting;
+        icon: "cast";
+        icon-color: Palette.on-surface;
+    }
+
+    // The device-settings action: OK opens Android settings. Second D-pad
+    // stop of the cluster on home (LEFT from the weather chip).
+    gear-pill := Rectangle {
+        x: (WeatherStatus.casting ? cast-glyph.x
+            : root.has-bt ? bt-glyph.x
+            : root.has-audio ? audio-glyph.x
+            : root.has-network ? network-glyph.x
+            : time.x) - Tokens.space-2 - self.width;
+        y: time.y + (time.height - self.height) / 2;
+        width: 30px;
+        height: 30px;
+        border-radius: Tokens.radius-pill;
+        background: transparent;
+
+        if root.chip-active && root.chip-stop == 1: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            border-radius: Tokens.radius-pill;
+            border-width: Tokens.focus-ring-width;
+            border-color: Palette.focus-ring;
+        }
+
+        DockIcon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            icon: "settings";
+            icon-color: root.chip-active && root.chip-stop == 1 ? Palette.on-surface : Palette.on-surface-dim;
+        }
     }
 }
 
-// Brand mark on the left, bold clock on the right.
+// Brand mark on the left, status cluster on the right.
 export component TopBar inherits Rectangle {
     in property <string> clock-text;
     in property <string> date-text;
     in property <bool> show-brand: true;
     in property <bool> show-clock: true;
+    // Home only: the status cluster is focused (control-panel / device
+    // settings entry point); `chip-stop` picks the half.
+    in property <bool> chip-active: false;
+    in property <int> chip-stop: 0;
     // Ambient mode dims the two halves separately.
     in property <float> brand-opacity: 1;
     in property <float> clock-opacity: 1;
@@ -87,6 +263,8 @@ export component TopBar inherits Rectangle {
         y: 0;
         clock-text: root.clock-text;
         date-text: root.date-text;
+        chip-active: root.chip-active;
+        chip-stop: root.chip-stop;
         visible: root.show-clock;
         opacity: root.clock-opacity;
         animate opacity { duration: Tokens.motion-reduce ? 0ms : Tokens.idle-fade-duration; }
