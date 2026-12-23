@@ -1,0 +1,43 @@
+// The focus glow, shared by every focusable surface.
+//
+// It is layered rectangles, never `drop-shadow-*`: drop-shadow allocates an
+// offscreen GPU layer per element, measured at +34 MB PSS at 4K on the 2019
+// box. The halo sits *behind* a card as a sibling, so it costs no layer.
+//
+// The root is a transparent slot that fills its parent; the inner halo centers
+// itself inside it. (A component's root cannot read `parent`, so the slot does
+// the centering.)
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+
+export component FocusHalo inherits Rectangle {
+    // Size of the card this halo belongs to, before focus growth.
+    in property <length> content-width;
+    in property <length> content-height;
+    // Growth factor; the hero passes its smaller lift.
+    in property <float> scale: Tokens.focus-scale;
+    in property <bool> focused;
+    in property <length> halo-radius: Tokens.radius-lg;
+    // Some surfaces (media cards) want no halo at all.
+    in property <bool> enabled: true;
+    in property <color> fill-color: Palette.focus-halo-fill;
+    in property <color> rim-color: Palette.focus-halo-rim;
+
+    background: transparent;
+
+    halo := Rectangle {
+        visible: root.focused && root.enabled;
+        // Same expression shape as the R3 card growth (verified to compile).
+        width: root.focused ? root.content-width * root.scale + Tokens.focus-halo-extra : root.content-width + Tokens.focus-halo-extra;
+        height: root.focused ? root.content-height * root.scale + Tokens.focus-halo-extra : root.content-height + Tokens.focus-halo-extra;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        animate width { duration: Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.focus-duration; easing: ease-out; }
+        border-radius: root.halo-radius + Tokens.focus-halo-radius-extra;
+        background: root.fill-color;
+        border-width: Tokens.focus-halo-border-width;
+        border-color: root.rim-color;
+    }
+}

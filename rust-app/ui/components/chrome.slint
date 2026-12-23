@@ -1,0 +1,82 @@
+// Screen chrome: the top bar, the clock mark and the remote hint.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+
+// Right-aligned clock; the parent pins it to the top-right corner.
+export component ClockMark inherits Rectangle {
+    in property <string> clock-text;
+
+    width: Tokens.clock-mark-width;
+    height: Tokens.clock-mark-height;
+    background: transparent;
+
+    Text {
+        x: parent.width - self.width;
+        y: Tokens.clock-mark-y;
+        text: root.clock-text;
+        color: Palette.on-surface;
+        font-size: Tokens.type-clock;
+        font-weight: Tokens.weight-bold;
+    }
+}
+
+// Brand mark on the left, bold clock on the right.
+export component TopBar inherits Rectangle {
+    in property <string> clock-text;
+    in property <bool> show-brand: true;
+    in property <bool> show-clock: true;
+
+    accessible-role: banner;
+    accessible-label: @tr("Top bar");
+
+    height: Tokens.top-bar-height;
+    background: transparent;
+
+    // Brand: three rising ember bars + wordmark.
+    if root.show-brand: HorizontalLayout {
+        x: Tokens.space-7;
+        y: Tokens.top-bar-brand-y;
+        width: Tokens.top-bar-brand-width;
+        height: Tokens.top-bar-brand-height;
+        spacing: Tokens.top-bar-brand-spacing;
+        alignment: start;
+        HorizontalLayout {
+            width: 24px;
+            height: 32px;
+            alignment: center;
+            spacing: 4px;
+            Rectangle { width: 5px; height: 11px; border-radius: 3px; background: Palette.accent-deep; }
+            Rectangle { width: 5px; height: 17px; border-radius: 3px; background: Palette.accent-deep; }
+            Rectangle { width: 5px; height: 23px; border-radius: 3px; background: Palette.accent; }
+        }
+        Text {
+            width: Tokens.top-bar-wordmark-width;
+            height: Tokens.top-bar-wordmark-height;
+            text: "HighTV";
+            color: Palette.on-surface;
+            font-size: 16px;
+            font-weight: Tokens.weight-black;
+            vertical-alignment: center;
+            letter-spacing: Tokens.top-bar-letter-spacing;
+        }
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+        visible: root.show-clock;
+    }
+}
+
+// The bottom-right remote hint. The screen pins it (x/y); it never sits in a
+// layout where section heights could squeeze it to zero.
+export component HintBar inherits Text {
+    in property <string> hints;
+
+    text: root.hints;
+    color: Palette.on-surface-dim;
+    font-size: Tokens.type-caption;
+    letter-spacing: Tokens.hint-bar-letter-spacing;
+}

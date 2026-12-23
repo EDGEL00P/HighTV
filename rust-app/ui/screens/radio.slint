@@ -1,0 +1,54 @@
+// The Radio screen: type-ahead search over keyless internet radio stations
+// (Online Radios API) in the shared search-and-grid shell. Rust owns editing,
+// the debounced search and the states; the shell owns D-pad focus.
+
+import { Tokens } from "../tokens.slint";
+import { SearchShell, ResultCard } from "../components/search-shell.slint";
+
+export component RadioScreen inherits FocusScope {
+    in property <[ResultCard]> results;
+    // "loading" | "content" | "empty" | "short" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+    in-out property <string> query: "";
+
+    callback radio-key(string);
+    callback request();
+    callback retry();
+    callback open(string, string);
+    callback back();
+    callback note-key();
+
+    shell := SearchShell {
+        width: root.width;
+        height: root.height;
+        eyebrow: @tr("RADIO");
+        placeholder: @tr("Type a station, artist or genre");
+        prompt-text: @tr("Type to search radio stations");
+        empty-text: root.query == "" ? @tr("No radio stations right now") : @tr("No stations match your search");
+        short-text: @tr("Keep typing to search");
+        loading-text: @tr("Searching radio stations…");
+        error-title: @tr("Couldn't search radio stations");
+        error-message: root.error;
+        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
+        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
+        hint-down: @tr("OK · Type     DOWN · Stations     BACK · Home");
+        hint-type: @tr("OK · Type     BACK · Home");
+        hint-grid: @tr("OK · Listen     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");
+        results: root.results;
+        state: root.state;
+        clock-text: root.clock-text;
+        query <=> root.query;
+        key(key) => { root.radio-key(key); }
+        request => { root.request(); }
+        retry => { root.retry(); }
+        open(index) => {
+            if (index < root.results.length) {
+                root.open(root.results[index].title, root.results[index].key);
+            }
+        }
+        back => { root.back(); }
+        note-key => { root.note-key(); }
+    }
+}

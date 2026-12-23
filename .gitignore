@@ -1,0 +1,13 @@
+# Rust build outputs (compiled .so and generated .rs)
+target/
+*.apk
+*.log
+.DS_Store
+.idea/
+*.iml
+
+# Signing material and local secrets (never commit)
+*.keystore
+*.jks
+*.keystore.password
+.env

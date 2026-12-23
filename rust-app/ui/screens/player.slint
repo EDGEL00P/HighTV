@@ -1,0 +1,186 @@
+// The player: full-window video frames (software-rendered by libmpv in Rust
+// and uploaded as a Slint image), with a title line and an error state.
+//
+// BACK always leaves, OK toggles pause. The video surface never scales or
+// animates: it is the one element that must stay cheap.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { ProgressBar } from "../components/media.slint";
+import { HintBar } from "../components/chrome.slint";
+
+export component PlayerScreen inherits FocusScope {
+    in property <image> frame;
+    in property <string> title;
+    // "loading" | "playing" | "error" | "idle" (stopped from the media session).
+    in property <string> state: "loading";
+    in property <string> error;
+    // Elapsed / total time (MM:SS), polled once a second while playing.
+    in property <string> position: "0:00";
+    in property <string> duration: "0:00";
+    // Playback progress 0.0-1.0, computed in Rust from position/duration.
+    in property <float> progress: 0.0;
+    in property <bool> paused: false;
+
+    callback back();
+    callback toggle-pause();
+
+    init => { root.focus(); }
+
+    callback note-key();
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (event.text == Key.Return && root.state == "playing") {
+            root.toggle-pause();
+            accept
+        } else {
+            reject
+        }
+    }
+
+    // FocusScope has no background: the video surface sits on a black rect
+    // (true black, not the ink token: letterboxing must disappear).
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Palette.video-black;
+    }
+
+    Image {
+        source: root.frame;
+        image-fit: contain;
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        accessible-role: image;
+        accessible-label: root.title;
+    }
+
+    // Playback progress: position / duration, visible while a stream plays.
+    if root.state == "playing": Rectangle {
+        x: Tokens.space-7;
+        y: root.height - Tokens.player-scrim-height - Tokens.space-4 - 4px;
+        width: root.width - 2 * Tokens.space-7;
+        height: 4px;
+        ProgressBar {
+            width: parent.width;
+            height: parent.height;
+            value: root.progress;
+        }
+    }
+
+    if root.state == "playing": Text {
+        x: Tokens.space-7;
+        y: root.height - Tokens.player-scrim-height - Tokens.space-5 - 4px;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.type-caption;
+        text: root.position + "  /  " + root.duration;
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-caption;
+        font-weight: Tokens.weight-medium;
+        vertical-alignment: center;
+    }
+
+    // Pause indicator: a brief centred overlay while playback is paused.
+    if root.state == "playing" && root.paused: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Palette.video-scrim;
+        Text {
+            x: 0;
+            y: root.height / 2 - 24px;
+            width: root.width;
+            height: 48px;
+            text: @tr("Paused");
+            color: Palette.on-surface;
+            font-size: Tokens.type-title;
+            font-weight: Tokens.weight-black;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Bottom scrim so the title and hint stay readable over bright frames.
+    if root.state == "playing": Rectangle {
+        x: 0;
+        y: root.height - Tokens.player-scrim-height;
+        width: root.width;
+        height: Tokens.player-scrim-height;
+        background: @linear-gradient(180deg, Palette.video-scrim-transparent, Palette.video-scrim);
+    }
+
+    if root.state == "playing": Text {
+        x: Tokens.space-7;
+        y: Tokens.player-title-y;
+        width: root.width - 2 * Tokens.space-7 - Tokens.player-title-width-pad;
+        height: Tokens.player-title-height;
+        text: root.title;
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-body;
+        font-weight: Tokens.weight-medium;
+        overflow: elide;
+    }
+
+    if root.state == "loading": Text {
+        x: Tokens.space-7;
+        y: Tokens.player-title-y;
+        width: Tokens.player-loading-width;
+        height: Tokens.player-title-height;
+        text: @tr("Opening…");
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "idle": Text {
+        x: Tokens.space-7;
+        y: Tokens.player-title-y;
+        width: Tokens.player-loading-width;
+        height: Tokens.player-title-height;
+        text: @tr("Nothing is playing");
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "error": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Palette.video-black;
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.player-error-y-title;
+            width: root.width - 2 * Tokens.space-7;
+            height: Tokens.player-error-title-height;
+            text: @tr("Couldn't play this channel");
+            color: Palette.on-surface;
+            font-size: Tokens.type-heading;
+            font-weight: Tokens.weight-bold;
+        }
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.player-error-y-message;
+            width: root.width - 2 * Tokens.space-7;
+            height: Tokens.player-error-message-height;
+            text: root.error;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "playing" ? @tr("OK · Pause     BACK · Close") : @tr("BACK · Close");
+    }
+}

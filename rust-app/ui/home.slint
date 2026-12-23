@@ -1,0 +1,1089 @@
+// The home screen: cinematic backdrop, channel cards, glass widgets, featured
+// caption and a centered dock.
+//
+// Focus is a row/column grid owned here in the markup. The channel row ships
+// all four data states (loading, empty, error, content) driven by Rust.
+
+import { Tokens } from "tokens.slint";
+import { Palette } from "palette.slint";
+import { Backdrop } from "components/backdrop.slint";
+import { Tile, MediaCard, WidgetCard, WatchNextCard, WatchNextItem } from "components/tile.slint";
+import { TopBar, HintBar } from "components/chrome.slint";
+import { SkeletonRow, EmptyRow, ErrorRow } from "components/state.slint";
+import { AppsScreen, AppInfo } from "screens/apps.slint";
+import { LiveScreen, ChannelInfo } from "screens/live.slint";
+import { GuideScreen, GuideRow, GuideProgram } from "screens/guide.slint";
+import { PlayerScreen } from "screens/player.slint";
+import { SearchScreen } from "screens/search.slint";
+import { RadioScreen } from "screens/radio.slint";
+import { MoviesScreen } from "screens/movies.slint";
+import { MovieDetailScreen, MovieDetailInfo } from "screens/movie-detail.slint";
+import { PodcastsScreen } from "screens/podcasts.slint";
+import { PodcastDetailScreen, PodcastEpisode } from "screens/podcast-detail.slint";
+import { SubtitlesScreen } from "screens/subtitles.slint";
+import { SubtitleDetailScreen, SubtitleRow } from "screens/subtitle-detail.slint";
+import { SportsScreen, SportsDay, SportsEvent } from "screens/sports.slint";
+import { WeatherScreen, WeatherDay } from "screens/weather.slint";
+import { SettingsScreen, ThemeOption } from "screens/settings.slint";
+import { LauncherScreen } from "screens/launcher-settings.slint";
+import { ResultCard } from "components/search-shell.slint";
+
+// One home dock tile. Rust owns labels and destinations: a non-empty `screen`
+// switches to that in-app screen; otherwise `package` is launched externally.
+export struct DockItem {
+    label: string,
+    screen: string,
+    package: string,
+}
+
+export component HomeScreen inherits FocusScope {
+    // "home" | "apps" | "live" | ... — the shell decides which screen owns focus.
+    in-out property <string> screen: "home";
+    // Where BACK from the player returns (home / live / guide / search).
+    in-out property <string> player-return: "home";
+    // Apps screen data, owned by Rust.
+    in property <[AppInfo]> apps;
+    in property <string> apps-state: "loading";
+    in property <string> apps-error;
+    // Player surface, filled by Rust while a stream plays.
+    in property <image> player-frame;
+    in property <string> player-title;
+    in property <string> player-state: "loading";
+    in property <string> player-error;
+    // Playback position / duration (MM:SS) and paused state, polled in Rust.
+    in property <string> player-position: "0:00";
+    in property <string> player-duration: "0:00";
+    in property <float> player-progress: 0.0;
+    in property <bool> player-paused: false;
+    // Search: filtered by Rust, query kept across visits.
+    in property <[ResultCard]> search-results;
+    in-out property <string> search-query: "";
+    // Radio: keyless station search with debounced type-ahead in Rust.
+    in property <[ResultCard]> radio-results;
+    in property <string> radio-state: "empty";
+    in property <string> radio-error;
+    in-out property <string> radio-query: "";
+    // Movies & TV: StreamX search and top-catalogue browse.
+    in property <[ResultCard]> movies-results;
+    in property <string> movies-state: "empty";
+    in property <string> movies-error;
+    in-out property <string> movies-query: "";
+    // One StreamX title's details.
+    in property <string> movie-detail-state: "empty";
+    in property <string> movie-detail-error;
+    in property <MovieDetailInfo> movie-detail-info;
+    // Podcasts (iTunes) + one show's episodes.
+    in property <[ResultCard]> podcasts-results;
+    in property <string> podcasts-state: "prompt";
+    in property <string> podcasts-error;
+    in-out property <string> podcasts-query: "";
+    in property <string> podcast-detail-title;
+    in property <string> podcast-detail-state: "empty";
+    in property <string> podcast-detail-error;
+    in property <[PodcastEpisode]> podcast-detail-episodes;
+    // Subtitles (MySubs) + one title's subtitle files.
+    in property <[ResultCard]> subtitles-results;
+    in property <string> subtitles-state: "prompt";
+    in property <string> subtitles-error;
+    in-out property <string> subtitles-query: "";
+    in property <string> subtitle-detail-title;
+    in property <string> subtitle-detail-state: "empty";
+    in property <string> subtitle-detail-error;
+    in property <[SubtitleRow]> subtitle-detail-rows;
+    // Sports (TheSportsDB) days + events.
+    in property <[SportsDay]> sports-days;
+    in property <[SportsEvent]> sports-events;
+    in property <string> sports-state: "empty";
+    in property <string> sports-error;
+    in-out property <int> sports-selected: 0;
+    // Weather (ipwho.is + Open-Meteo).
+    in property <string> weather-city;
+    in property <string> weather-region;
+    in property <string> weather-temp;
+    in property <string> weather-condition;
+    in property <string> weather-feels;
+    in property <string> weather-humidity;
+    in property <string> weather-wind;
+    in property <[WeatherDay]> weather-forecast;
+    in property <string> weather-state: "empty";
+    in property <string> weather-error;
+    // Settings (theme picker).
+    in property <[ThemeOption]> settings-themes;
+    in property <string> settings-selected-id;
+    in-out property <int> settings-selected-index: 0;
+    in property <string> settings-state: "content";
+    in property <string> settings-error;
+    in property <string> launcher-state: "content";
+    in property <string> launcher-error;
+    // AT4K launcher preferences, mirrored here for the launcher screen and
+    // home layout (mini dock, columns, top-bar toggles, widgets).
+    in property <bool> mini-dock;
+    in property <int> columns: 6;
+    in property <bool> show-clock;
+    in property <bool> show-brand;
+    in property <bool> show-widgets;
+    // Guide data, set from Rust.
+    in property <[GuideRow]> guide-rows;
+    in property <[GuideProgram]> guide-programs;
+    in property <[string]> guide-axis;
+    in property <string> guide-state;
+    in property <string> guide-error;
+    in property <string> guide-hint;
+    in property <string> guide-subtitle;
+    in property <length> guide-now-x;
+    in property <length> guide-column-scroll;
+    in property <length> guide-slot-width: 0px;
+    // Home dock model, filled by Rust (labels, screens or launch packages).
+    in property <[DockItem]> dock-items;
+    // Live channel data, set from Rust through the engine.
+    in property <[ChannelInfo]> channels;
+    // Watch Next / featured top-shelf cards (AT4K's top shelf). Rust owns the
+    // list and the four states.
+    in property <[WatchNextItem]> watch-next;
+    in property <string> watch-next-state: "loading";
+    in property <string> watch-next-error;
+    // Favorites dock: row 0 of the home focus grid. Horizontally scrolling
+    // cards of favorited channels (first row, AT4K style). Rust populates from
+    // persisted favorites; OK opens the focused favorite.
+    in property <[WatchNextItem]> favorite-dock;
+    in property <string> favorite-dock-state: "loading";
+    in property <string> favorite-dock-error;
+    // Filtered Live TV rows + chips owned by Rust (favourites/recents/groups).
+    in property <[ChannelInfo]> live-channels;
+    in property <[string]> live-filters;
+    in-out property <int> live-filter-index: 0;
+    // Clock and date, set from Rust.
+    in property <string> clock-text;
+    in property <string> date-text;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> channel-state: "loading";
+    in property <string> channel-error;
+
+    // Focus grid: row 0 favorites · row 1 watch next · row 2 channels · row 3 dock.
+    in-out property <int> focus-row: 2;
+    in-out property <int> focus-col: 0;
+
+    // The channel row scrolls horizontally inside the viewport rail.
+    in-out property <length> channel-scroll: 0px;
+    private property <length> channel-viewport: Tokens.layout-channel-viewport;
+    private property <length> channel-content-width: Tokens.tile-width * root.channels.length + Tokens.tile-gap * max(root.channels.length - 1, 0);
+
+    // The Watch Next shelf scrolls horizontally; only cards inside the
+    // viewport are instantiated (no clip layer).
+    in-out property <length> watch-scroll: 0px;
+    // Rows must stop before the right-hand widget column (x 672), exactly like
+    // the channel rail — otherwise cards render underneath the glass widgets.
+    private property <length> watch-viewport: Tokens.layout-channel-viewport;
+    private property <length> watch-content-width: Tokens.tile-pitch * root.watch-next.length + Tokens.tile-gap * max(root.watch-next.length - 1, 0);
+
+    // The Favorites dock scrolls horizontally; only cards inside the viewport
+    // are instantiated (no clip layer).
+    in-out property <length> favorite-scroll: 0px;
+    private property <length> favorite-viewport: Tokens.layout-channel-viewport;
+    private property <length> favorite-content-width: Tokens.tile-pitch * root.favorite-dock.length + Tokens.tile-gap * max(root.favorite-dock.length - 1, 0);
+
+    // The dock scrolls horizontally (12 tiles, 7 visible at 960dp); the focused
+    // tile stays inside the centered 898px viewport.
+    in-out property <length> dock-scroll: 0px;
+    private property <length> dock-width: root.mini-dock ? Tokens.dock-width-mini : Tokens.dock-width;
+    private property <length> dock-height: root.mini-dock ? Tokens.dock-height-mini : Tokens.dock-height;
+    private property <length> dock-gap: root.mini-dock ? Tokens.dock-gap-mini : Tokens.dock-gap;
+    private property <length> dock-pitch: root.mini-dock ? Tokens.dock-pitch-mini : Tokens.dock-pitch;
+    private property <length> dock-viewport: root.mini-dock ? Tokens.dock-visible-width-mini : Tokens.dock-visible-width;
+    private property <length> dock-content-width: root.dock-items.length * root.dock-pitch + max(root.dock-items.length - 1, 0) * root.dock-gap;
+
+    callback note-key();
+    callback note-screen(string);
+
+    init => {
+        // Slint's `changed screen` never fires for the initial value, so a
+        // cold-started home would otherwise hold no focus and silently drop
+        // every D-pad key until the first screen switch.
+        root.focus();
+    }
+
+    changed screen => {
+        root.note-screen(root.screen);
+        // Rust may switch screens (media-session Stop); home must regain focus.
+        if (root.screen == "home") {
+            root.focus();
+            root.keep-dock-visible();
+        }
+    }
+    callback activate-dock(int);
+    callback retry();
+    callback launch-app(string);
+    callback retry-apps();
+    callback open-channel(string, string);
+    callback live-filter(int);
+    callback live-favorite(string, string);
+    callback close-player();
+    callback toggle-player-pause();
+    callback search-key(string);
+    callback radio-request();
+    callback radio-key(string);
+    callback radio-retry();
+    callback movies-request();
+    callback movies-key(string);
+    callback movies-retry();
+    callback movie-open(string, string);
+    callback movie-detail-retry();
+    callback guide-request();
+    callback guide-retry();
+    callback guide-focus-moved(int, int, length);
+    callback podcasts-request();
+    callback podcasts-key(string);
+    callback podcasts-retry();
+    callback podcasts-open(string, string);
+    callback podcast-detail-retry();
+    callback podcast-play(string, string);
+    callback subtitles-request();
+    callback subtitles-key(string);
+    callback subtitles-retry();
+    callback subtitles-open(string, string);
+    callback subtitle-detail-retry();
+    callback sports-request(string);
+    callback sports-pick(string);
+    callback sports-retry();
+    callback weather-request();
+    callback weather-retry();
+    callback settings-select(string);
+    callback settings-retry();
+    callback launcher-toggle(string);
+    callback launcher-retry();
+    callback open-system-settings();
+
+    function row-length(row: int) -> int {
+        // Row 0 is the Favorites dock; outside the content state it holds the
+        // loading/empty/error message, so it is never empty.
+        row == 0 ? (root.favorite-dock-state == "content" ? max(root.favorite-dock.length, 1) : 1)
+            : (row == 1 ? (root.watch-next-state == "content" ? max(root.watch-next.length, 1) : 1)
+            : (row == 2 ? max(root.channels.length, 1) : max(root.dock-items.length, 1)))
+    }
+
+    // A row can only take focus when it holds something actionable: cards
+    // (content) or the retry pill (error for the channel row). A skeleton or
+    // empty row is skipped so focus never lands on an invisible item.
+    function row-actionable(row: int) -> bool {
+        row == 0 ? root.favorite-dock-state == "content" && root.favorite-dock.length > 0
+            : (row == 1 ? root.watch-next-state == "content" && root.watch-next.length > 0
+            : (row == 2 ? root.channel-state == "content" || root.channel-state == "error"
+            : true))
+    }
+
+    // True once at least one row holds something focusable (cards or an
+    // error pill). During the initial loading phase nothing is actionable
+    // yet and the default focus row must survive untouched.
+    function home-has-actionable-row() -> bool {
+        // Slint requires parentheses around each && group inside a || chain.
+        (root.favorite-dock-state == "content" && root.favorite-dock.length > 0)
+            || (root.watch-next-state == "content" && root.watch-next.length > 0)
+            || (root.channel-state == "content" && root.channels.length > 0)
+            || root.channel-state == "error" || root.watch-next-state == "error"
+    }
+
+    function clamp-home-focus() {
+        // When the focused row loses actionability (favorites removed, data
+        // emptied) jump to the first actionable row top-down. During loading
+        // nothing is actionable, so the clamp is skipped entirely — the old
+        // walk-up version ran while every row was still loading and parked
+        // focus on the empty favorites row (row 0), which broke the cold
+        // start: no ring anywhere, stale NOW widget, keys landing nowhere.
+        if (!root.row-actionable(root.focus-row) && root.home-has-actionable-row()) {
+            root.focus-row = root.row-actionable(0) ? 0
+                : root.row-actionable(1) ? 1
+                : root.row-actionable(2) ? 2
+                : 3;
+        }
+        root.focus-col = min(max(root.focus-col, 0), max(root.row-length(root.focus-row) - 1, 0));
+        root.keep-favorite-visible();
+        root.keep-watch-visible();
+        root.keep-channel-visible();
+        root.keep-dock-visible();
+    }
+
+    changed channel-state => { root.clamp-home-focus(); }
+    changed channels => { root.clamp-home-focus(); }
+    changed watch-next => { root.clamp-home-focus(); }
+    changed watch-next-state => { root.clamp-home-focus(); }
+    changed favorite-dock => { root.clamp-home-focus(); }
+    changed favorite-dock-state => { root.clamp-home-focus(); }
+    changed dock-items => { root.clamp-home-focus(); }
+
+    // A card is instantiated only while it sits inside the rail. Geometry
+    // hiding instead of `clip: true` (which allocates a full-width GPU layer).
+    function tile-visible(i: int) -> bool {
+        Tokens.tile-pitch * i - root.channel-scroll > -Tokens.tile-width
+            && Tokens.tile-pitch * i - root.channel-scroll < root.channel-viewport
+    }
+
+    function keep-favorite-visible() {
+        if (root.focus-row == 0) {
+            root.favorite-scroll = max(0px, min(
+                Tokens.tile-pitch * (root.focus-col - 2),
+                root.favorite-content-width - root.favorite-viewport));
+        }
+    }
+
+    function keep-channel-visible() {
+        if (root.focus-row == 2) {
+            root.channel-scroll = max(0px, min(
+                Tokens.tile-pitch * (root.focus-col - 2),
+                root.channel-content-width - root.channel-viewport));
+        }
+    }
+
+    function focused-row-valid() -> bool {
+        root.focus-row == 0
+            ? root.favorite-dock-state == "content" && root.favorite-dock.length > 0
+            : (root.focus-row == 1
+                ? root.watch-next-state == "content" && root.watch-next.length > 0
+                : root.channel-state == "content" && root.channels.length > 0)
+    }
+
+    // The NOW FOCUSED widget mirrors whichever row holds focus: favorites
+    // (row 0), Watch Next (row 1) or the channel rail (row 2).
+    function now-focused-value() -> string {
+        root.focus-row == 0 && root.favorite-dock-state == "content" && root.favorite-dock.length > 0
+            ? root.favorite-dock[root.focused-item-index()].name
+            : root.focus-row == 1 && root.watch-next-state == "content" && root.watch-next.length > 0
+                ? root.watch-next[root.focused-item-index()].name
+                : root.focus-row == 2 && root.channel-state == "content" && root.channels.length > 0
+                    ? root.channels[root.focused-item-index()].name
+                    : root.channel-state == "loading" || root.watch-next-state == "loading"
+                        ? @tr("Loading…") : @tr("No channel")
+    }
+
+    function now-focused-caption() -> string {
+        root.focus-row == 0 && root.favorite-dock-state == "content" && root.favorite-dock.length > 0
+            ? root.favorite-dock[root.focused-item-index()].group
+            : root.focus-row == 1 && root.watch-next-state == "content" && root.watch-next.length > 0
+                ? root.watch-next[root.focused-item-index()].group
+                : root.focus-row == 2 && root.channel-state == "content" && root.channels.length > 0
+                    ? root.channels[root.focused-item-index()].group
+                    : @tr("Playlist channels")
+    }
+
+    function focused-item-index() -> int {
+        if (root.focus-row == 0) {
+            min(max(root.focus-col, 0), max(root.favorite-dock.length - 1, 0))
+        } else if (root.focus-row == 1) {
+            min(max(root.focus-col, 0), max(root.watch-next.length - 1, 0))
+        } else {
+            min(max(root.focus-col, 0), max(root.channels.length - 1, 0))
+        }
+    }
+
+    // Same geometry hiding for the dock rail: only tiles inside the centered
+    // viewport are instantiated, and the focused tile always scrolls in.
+    function dock-tile-visible(i: int) -> bool {
+        root.dock-pitch * i - root.dock-scroll > -root.dock-width
+            && root.dock-pitch * i - root.dock-scroll < root.dock-viewport
+    }
+
+    function keep-dock-visible() {
+        if (root.focus-row == 3) {
+            root.dock-scroll = max(0px, min(
+                root.dock-pitch * root.focus-col - (root.dock-viewport - root.dock-width),
+                max(0px, root.dock-content-width - root.dock-viewport)));
+        }
+    }
+
+    function watch-tile-visible(i: int) -> bool {
+        Tokens.tile-pitch * i - root.watch-scroll > -Tokens.tile-width
+            && Tokens.tile-pitch * i - root.watch-scroll < root.watch-viewport
+    }
+
+    function keep-watch-visible() {
+        if (root.focus-row == 1) {
+            root.watch-scroll = max(0px, min(
+                Tokens.tile-pitch * (root.focus-col - 2),
+                root.watch-content-width - root.watch-viewport));
+        }
+    }
+
+    key-pressed(event) => {
+        if (root.screen != "home") {
+            // The sub-screen holds focus; never act on stale home state.
+            reject
+        } else if (event.text == Key.Back) {
+            // HighTV can be the TV's HOME app: Back at the root must be
+            // consumed, never finish the activity (which would flash-relaunch).
+            accept
+        } else if (event.text == Key.LeftArrow) {
+            if (root.focus-col > 0) {
+                root.focus-col = root.focus-col - 1;
+                root.keep-favorite-visible();
+                root.keep-channel-visible();
+                root.keep-dock-visible();
+                root.keep-watch-visible();
+                root.note-key();
+            }
+            accept
+        } else if (event.text == Key.RightArrow) {
+            if (root.focus-col < root.row-length(root.focus-row) - 1) {
+                root.focus-col = root.focus-col + 1;
+                root.keep-favorite-visible();
+                root.keep-channel-visible();
+                root.keep-dock-visible();
+                root.keep-watch-visible();
+                root.note-key();
+            }
+            accept
+        } else if (event.text == Key.UpArrow) {
+            if (root.focus-row == 3) {
+                root.focus-row = root.row-actionable(2) ? 2 : (root.row-actionable(1) ? 1 : 0);
+                root.focus-col = min(root.row-length(root.focus-row) - 1, root.focus-col);
+                root.keep-favorite-visible();
+                root.keep-channel-visible();
+                root.note-key();
+            } else if (root.focus-row == 2) {
+                root.focus-row = root.row-actionable(1) ? 1 : 0;
+                root.focus-col = min(root.row-length(root.focus-row) - 1, root.focus-col);
+                root.keep-favorite-visible();
+                root.keep-channel-visible();
+                root.note-key();
+            } else if (root.focus-row == 1) {
+                root.focus-row = 0;
+                root.focus-col = 0;
+                root.keep-favorite-visible();
+                root.note-key();
+            }
+            accept
+        } else if (event.text == Key.DownArrow) {
+            if (root.focus-row == 0) {
+                root.focus-row = root.row-actionable(1) ? 1 : 2;
+                root.focus-col = min(root.row-length(root.focus-row) - 1, root.focus-col);
+                root.keep-favorite-visible();
+                root.keep-channel-visible();
+                root.keep-dock-visible();
+                root.note-key();
+            } else if (root.focus-row == 1) {
+                root.focus-row = 2;
+                root.focus-col = min(root.focus-col, max(root.row-length(2) - 1, 0));
+                root.keep-channel-visible();
+                root.keep-dock-visible();
+                root.note-key();
+            } else if (root.focus-row == 2) {
+                root.focus-row = 3;
+                root.focus-col = min(root.focus-col, max(root.row-length(3) - 1, 0));
+                root.keep-dock-visible();
+                root.note-key();
+            }
+            accept
+        } else if (event.text == Key.Return) {
+            if (root.focus-row == 0 && root.focused-row-valid()) {
+                root.player-return = "home";
+                root.open-channel(root.favorite-dock[root.focused-item-index()].name, root.favorite-dock[root.focused-item-index()].url);
+                root.screen = "player";
+            } else if (root.focus-row == 1 && root.watch-next-state == "error") {
+                root.retry();
+            } else if (root.focus-row == 1 && root.watch-next-state == "content"
+                    && root.focus-col < root.watch-next.length) {
+                root.player-return = "home";
+                root.open-channel(root.watch-next[root.focused-item-index()].name, root.watch-next[root.focused-item-index()].url);
+                root.screen = "player";
+            } else if (root.focus-row == 2 && root.channel-state == "error") {
+                root.retry();
+            } else if (root.focus-row == 2 && root.channel-state == "content"
+                    && root.focus-col < root.channels.length) {
+                root.player-return = "home";
+                root.open-channel(root.channels[root.focus-col].name, root.channels[root.focus-col].url);
+                root.screen = "player";
+            } else if (root.focus-row == 3 && root.focus-col < root.dock-items.length) {
+                if (root.dock-items[root.focus-col].screen != "") {
+                    root.screen = root.dock-items[root.focus-col].screen;
+                } else {
+                    root.activate-dock(root.focus-col);
+                }
+            }
+            accept
+        } else {
+            reject
+        }
+    }
+
+    // ---- Home screen (visible only while screen == "home") ----
+    if root.screen == "home": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+
+        Backdrop {
+            width: parent.width;
+            height: parent.height;
+            top: Palette.backdrop-home-top;
+            bottom: Palette.backdrop-home-bottom;
+            glow-a: Palette.backdrop-home-a;
+            glow-b: Palette.backdrop-home-b;
+        }
+
+TopBar {
+            // Explicit y: inside a conditional branch Slint does not default
+            // children to y=0 (observed ~y235), which displaced the brand and
+            // clock behind the widget column.
+            y: 0;
+            width: root.width;
+            clock-text: root.clock-text;
+            show-brand: root.show-brand;
+            show-clock: root.show-clock;
+        }
+
+        // Section header for the Favorites dock (row 0).
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-section-header-y;
+            text: @tr("FAVORITES");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+
+        // Favorites dock (row 0): favorited channels as horizontal cards.
+        // AT4K's first row — favorites are first-class on the home screen.
+        Rectangle {
+            x: Tokens.space-7;
+            y: Tokens.layout-favorite-dock-y;
+            width: root.width - Tokens.layout-featured-width-pad;
+            height: Tokens.layout-favorite-dock-height;
+
+            if root.favorite-dock-state == "loading": SkeletonRow {
+                width: parent.width;
+                height: parent.height;
+            }
+            if root.favorite-dock-state == "empty": EmptyRow {
+                width: parent.width;
+                height: parent.height;
+                message: @tr("No favorites yet");
+                hint: @tr("Favorite a channel on Live TV");
+            }
+            if root.favorite-dock-state == "error": ErrorRow {
+                width: parent.width;
+                height: parent.height;
+                message: root.favorite-dock-error;
+                retry-focused: root.focus-row == 0;
+            }
+            if root.favorite-dock-state == "content": Rectangle {
+                x: -root.favorite-scroll;
+                y: 0;
+                width: root.favorite-content-width;
+                height: Tokens.tile-height;
+                animate x { duration: Tokens.focus-duration; easing: ease-out; }
+                for item[i] in root.favorite-dock: WatchNextCard {
+                    x: Tokens.tile-pitch * i;
+                    visible: Tokens.tile-pitch * i - root.favorite-scroll > -Tokens.tile-width
+                        && Tokens.tile-pitch * i - root.favorite-scroll < root.favorite-viewport;
+                    item: item;
+                    focused: root.focus-row == 0 && root.focus-col == i;
+                }
+            }
+        }
+
+        // Section header for the channel rail.
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-channel-rail-y - 24px;
+            text: @tr("FROM YOUR PLAYLIST");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-channel-rail-y - 8px;
+            text: @tr("Channels");
+            color: Palette.on-surface;
+            font-size: Tokens.type-title;
+            font-weight: Tokens.weight-black;
+        }
+
+        // Channel rail: one state at a time.
+        Rectangle {
+            x: Tokens.space-7;
+            y: Tokens.layout-channel-rail-y;
+            width: root.channel-viewport;
+            height: Tokens.layout-channel-rail-height;
+
+            if root.channel-state == "loading": SkeletonRow {
+                width: parent.width;
+                height: parent.height;
+            }
+            if root.channel-state == "empty": EmptyRow {
+                width: parent.width;
+                height: parent.height;
+            }
+            if root.channel-state == "error": ErrorRow {
+                width: parent.width;
+                height: parent.height;
+                message: root.channel-error;
+                retry-focused: root.focus-row == 2;
+            }
+            if root.channel-state == "content": Rectangle {
+                x: -root.channel-scroll;
+                y: 0;
+                width: root.channel-content-width;
+                height: Tokens.tile-height;
+                animate x { duration: Tokens.focus-duration; easing: ease-out; }
+                for channel[i] in root.channels: MediaCard {
+                    x: Tokens.tile-pitch * i;
+                    visible: root.tile-visible(i);
+                    label: channel.name;
+                    sublabel: channel.group;
+                    focused: root.focus-row == 2 && root.focus-col == i;
+                }
+            }
+        }
+
+        // Watch Next shelf (row 1): AT4K's top shelf — horizontal cards with
+        // continue-watching progress. Focus moves left/right; OK opens the card.
+        Rectangle {
+            x: Tokens.space-7;
+            y: Tokens.layout-featured-y;
+            width: root.width - Tokens.layout-featured-width-pad;
+            height: Tokens.layout-featured-height;
+
+            if root.watch-next-state == "loading": SkeletonRow {
+                width: parent.width;
+                height: parent.height;
+            }
+            if root.watch-next-state == "empty": EmptyRow {
+                width: parent.width;
+                height: parent.height;
+            }
+            if root.watch-next-state == "error": ErrorRow {
+                width: parent.width;
+                height: parent.height;
+                message: root.watch-next-error;
+                retry-focused: root.focus-row == 1;
+            }
+            if root.watch-next-state == "content": Rectangle {
+                x: -root.watch-scroll;
+                y: 0;
+                width: root.watch-content-width;
+                height: Tokens.tile-height;
+                animate x { duration: Tokens.focus-duration; easing: ease-out; }
+                for item[i] in root.watch-next: WatchNextCard {
+                    x: Tokens.tile-pitch * i;
+                    visible: root.watch-tile-visible(i);
+                    item: item;
+                    focused: root.focus-row == 1 && root.focus-col == i;
+                }
+            }
+        }
+
+        // Right-hand glass widgets, declared after the rails so bleeding
+        // cards render underneath the glass column, never through it.
+        if root.show-widgets: WidgetCard {
+            x: Tokens.layout-widget-x;
+            y: Tokens.layout-widget-y-date;
+            width: root.width - Tokens.layout-widget-x - Tokens.space-7;
+            height: Tokens.layout-widget-height;
+            eyebrow: @tr("TODAY");
+            value: root.date-text;
+            caption: @tr("HighTV · Live TV");
+        }
+        if root.show-widgets: WidgetCard {
+            x: Tokens.layout-widget-x;
+            y: Tokens.layout-widget-y-now;
+            width: root.width - Tokens.layout-widget-x - Tokens.space-7;
+            height: Tokens.layout-widget-height;
+            value-size: Tokens.widget-value-size-now;
+            eyebrow: @tr("NOW FOCUSED");
+            value: root.now-focused-value();
+            caption: root.now-focused-caption();
+        }
+
+        // Centered scrolling dock driven by the Rust-owned model.
+        Rectangle {
+            x: (root.width - root.dock-viewport) / 2;
+            y: Tokens.layout-dock-y;
+            width: root.dock-viewport;
+            height: root.dock-height + Tokens.layout-dock-height-pad;
+            for item[i] in root.dock-items: Rectangle {
+                x: i * root.dock-pitch - root.dock-scroll;
+                width: root.dock-width;
+                height: root.dock-height;
+                visible: root.dock-tile-visible(i);
+                Tile {
+                    label: item.label;
+                    focused: root.focus-row == 3 && root.focus-col == i;
+                }
+            }
+        }
+
+        HintBar {
+            x: root.width - self.width - Tokens.space-7;
+            y: root.height - self.height - Tokens.layout-hint-bar-y-pad;
+            hints: root.focus-row == 0 && root.favorite-dock-state == "error" ? @tr("OK · Retry     ← → · Move")
+                : root.focus-row == 0 ? @tr("OK · Watch     ← → · Move")
+                : root.focus-row == 1 && root.watch-next-state == "error" ? @tr("OK · Retry     ← → ↑ ↓ · Move")
+                : root.focus-row == 1 ? @tr("OK · Watch     ← → ↑ ↓ · Move")
+                : root.focus-row == 2 && root.channel-state == "error" ? @tr("OK · Retry     ← ↑ ↓ · Move")
+                : root.focus-row == 2 ? @tr("OK · Watch     ← ↑ ↓ · Move")
+                : root.focus-row == 3 ? @tr("OK · Open     ← → ↑ · Move")
+                : @tr("↓ · Move");
+        }
+    }
+
+    // The Apps screen replaces the home layout and takes focus; its Back
+    // handler returns focus here.
+    if root.screen == "apps": AppsScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        apps: root.apps;
+        columns: root.columns;
+        state: root.apps-state;
+        error: root.apps-error;
+        launch(package) => { root.launch-app(package); }
+        retry => { root.retry-apps(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+        }
+    }
+
+    // The Live TV screen: the full channel list with a preview pane.
+    if root.screen == "live": LiveScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        channels: root.live-channels;
+        filters: root.live-filters;
+        filter-index <=> root.live-filter-index;
+        state: root.channel-state;
+        error: root.channel-error;
+        open(name, url) => {
+            root.player-return = "live";
+            root.open-channel(name, url);
+            root.screen = "player";
+        }
+        pick-filter(index) => { root.live-filter(index); }
+        favorite(name, url) => { root.live-favorite(name, url); }
+        retry => { root.retry(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+        }
+    }
+
+    // The Guide: the EPG grid. Rust loads it on first visit (request) and
+    // keeps the focused block in view; the shell owns the screen switch.
+    if root.screen == "guide": GuideScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        rows: root.guide-rows;
+        programs: root.guide-programs;
+        axis: root.guide-axis;
+        state: root.guide-state;
+        error: root.guide-error;
+        hint: root.guide-hint;
+        subtitle: root.guide-subtitle;
+        now-x: root.guide-now-x;
+        column-scroll: root.guide-column-scroll;
+        guide-slot-width: root.guide-slot-width;
+        request => { root.guide-request(); }
+        retry => { root.guide-retry(); }
+        focus-moved(row, col, viewport) => { root.guide-focus-moved(row, col, viewport); }
+        note-key => { root.note-key(); }
+        open(name, url) => {
+            root.player-return = "guide";
+            root.open-channel(name, url);
+            root.screen = "player";
+        }
+        back => {
+            root.screen = "home";
+            root.focus();
+        }
+    }
+
+    // The Search screen: keyboard + live results.
+    if root.screen == "search": SearchScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        results: root.search-results;
+        channels-state: root.channel-state;
+        channels-error: root.channel-error;
+        query <=> root.search-query;
+        search-key(key) => { root.search-key(key); }
+        retry => { root.retry(); }
+        note-key => { root.note-key(); }
+        open(name, url) => {
+            root.player-return = "search";
+            root.open-channel(name, url);
+            root.screen = "player";
+        }
+        back => {
+            root.screen = "home";
+            root.focus();
+        }
+    }
+
+    // The Radio screen: keyless internet radio search.
+    if root.screen == "radio": RadioScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        results: root.radio-results;
+        state: root.radio-state;
+        error: root.radio-error;
+        query <=> root.radio-query;
+        radio-key(key) => { root.radio-key(key); }
+        request => { root.radio-request(); }
+        retry => { root.radio-retry(); }
+        note-key => { root.note-key(); }
+        open(name, url) => {
+            root.player-return = "radio";
+            root.open-channel(name, url);
+            root.screen = "player";
+        }
+        back => {
+            root.screen = "home";
+            root.focus();
+        }
+    }
+
+    // Movies & TV: StreamX search and top-catalogue browse.
+    if root.screen == "movies": MoviesScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        results: root.movies-results;
+        state: root.movies-state;
+        error: root.movies-error;
+        query <=> root.movies-query;
+        movies-key(key) => { root.movies-key(key); }
+        request => { root.movies-request(); }
+        retry => { root.movies-retry(); }
+        note-key => { root.note-key(); }
+        open(kind, id) => {
+            root.movie-open(kind, id);
+            root.screen = "movie-detail";
+        }
+        back => {
+            root.screen = "home";
+            root.focus();
+        }
+    }
+
+    // One title's StreamX detail sheet.
+    if root.screen == "movie-detail": MovieDetailScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        state: root.movie-detail-state;
+        error: root.movie-detail-error;
+        detail: root.movie-detail-info;
+        retry => { root.movie-detail-retry(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "movies";
+            root.focus();
+        }
+    }
+
+    // Podcasts: keyless iTunes search in the shared search shell.
+    if root.screen == "podcasts": PodcastsScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        results: root.podcasts-results;
+        state: root.podcasts-state;
+        error: root.podcasts-error;
+        query <=> root.podcasts-query;
+        podcasts-key(key) => { root.podcasts-key(key); }
+        request => { root.podcasts-request(); }
+        retry => { root.podcasts-retry(); }
+        open(title, id) => {
+            root.podcasts-open(title, id);
+            root.screen = "podcast-detail";
+        }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+            root.keep-dock-visible();
+        }
+    }
+
+    // One podcast's episodes: OK plays the episode audio in the player.
+    if root.screen == "podcast-detail": PodcastDetailScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        show-title: root.podcast-detail-title;
+        episodes: root.podcast-detail-episodes;
+        state: root.podcast-detail-state;
+        error: root.podcast-detail-error;
+        open(title, url) => {
+            root.player-return = "podcast-detail";
+            root.podcast-play(title, url);
+            root.screen = "player";
+        }
+        retry => { root.podcast-detail-retry(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "podcasts";
+            root.focus();
+        }
+    }
+
+    // Subtitles: keyless MySubs title search.
+    if root.screen == "subtitles": SubtitlesScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        results: root.subtitles-results;
+        state: root.subtitles-state;
+        error: root.subtitles-error;
+        query <=> root.subtitles-query;
+        subtitles-key(key) => { root.subtitles-key(key); }
+        request => { root.subtitles-request(); }
+        retry => { root.subtitles-retry(); }
+        open(slug, title) => {
+            root.subtitles-open(slug, title);
+            root.screen = "subtitle-detail";
+        }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+            root.keep-dock-visible();
+        }
+    }
+
+    // One title's subtitle files.
+    if root.screen == "subtitle-detail": SubtitleDetailScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        show-title: root.subtitle-detail-title;
+        subtitles: root.subtitle-detail-rows;
+        state: root.subtitle-detail-state;
+        error: root.subtitle-detail-error;
+        retry => { root.subtitle-detail-retry(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "subtitles";
+            root.focus();
+        }
+    }
+
+    // Sports: day chips over TheSportsDB's day schedule.
+    if root.screen == "sports": SportsScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        days: root.sports-days;
+        events: root.sports-events;
+        state: root.sports-state;
+        error: root.sports-error;
+        selected-day <=> root.sports-selected;
+        request => { root.sports-request(root.sports-days.length > 0 ? root.sports-days[min(max(root.sports-selected, 0), root.sports-days.length - 1)].iso : ""); }
+        pick(date) => { root.sports-pick(date); }
+        retry => { root.sports-retry(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+            root.keep-dock-visible();
+        }
+    }
+
+    // Weather: current conditions + 5-day forecast for the device's location.
+    if root.screen == "weather": WeatherScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        city: root.weather-city;
+        region: root.weather-region;
+        temp: root.weather-temp;
+        condition: root.weather-condition;
+        feels: root.weather-feels;
+        humidity: root.weather-humidity;
+        wind: root.weather-wind;
+        forecast: root.weather-forecast;
+        state: root.weather-state;
+        error: root.weather-error;
+        request => { root.weather-request(); }
+        retry => { root.weather-retry(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+            root.keep-dock-visible();
+        }
+    }
+
+    // Settings: in-app theme picker + system TV settings launcher.
+    if root.screen == "settings": SettingsScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        themes: root.settings-themes;
+        selected-id: root.settings-selected-id;
+        selected-index <=> root.settings-selected-index;
+        state: root.settings-state;
+        error: root.settings-error;
+        select(id) => { root.settings-select(id); }
+        retry => { root.settings-retry(); }
+        open-system => { root.open-system-settings(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+            root.keep-dock-visible();
+        }
+    }
+
+    // Launcher: AT4K-style home behavior (mini dock, grid columns, top-bar
+    // toggles, widgets). Changes persist in redb.
+    if root.screen == "launcher-settings": LauncherScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        mini-dock: root.mini-dock;
+        columns: root.columns;
+        show-clock: root.show-clock;
+        show-brand: root.show-brand;
+        show-widgets: root.show-widgets;
+        state: root.launcher-state;
+        error: root.launcher-error;
+        toggle(id) => { root.launcher-toggle(id); }
+        retry => { root.launcher-retry(); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+            root.keep-dock-visible();
+        }
+    }
+
+    // The player: full-window frames from libmpv (software render in Rust).
+    if root.screen == "player": PlayerScreen {
+        width: root.width;
+        height: root.height;
+        frame: root.player-frame;
+        title: root.player-title;
+        state: root.player-state;
+        error: root.player-error;
+        position: root.player-position;
+        duration: root.player-duration;
+        progress: root.player-progress;
+        paused: root.player-paused;
+        back => {
+            root.screen = root.player-return;
+            root.focus();
+            root.close-player();
+        }
+        toggle-pause => { root.toggle-player-pause(); }
+        note-key => { root.note-key(); }
+    }
+}

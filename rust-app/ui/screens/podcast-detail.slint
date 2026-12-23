@@ -1,0 +1,252 @@
+// One podcast's episodes: a D-pad list where OK plays the episode's audio
+// (libmpv handles audio-only streams; the player's Loaded event marks it
+// playing). Rust owns the four states; this file renders and focuses.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct PodcastEpisode {
+    title: string,
+    when: string,
+    duration: string,
+    url: string,
+}
+
+export component PodcastDetailScreen inherits FocusScope {
+    in property <string> show-title;
+    in property <[PodcastEpisode]> episodes;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+
+    in-out property <int> focus-index: 0;
+    in-out property <length> scroll: 0px;
+
+    callback back();
+    callback open(string, string);
+    callback retry();
+    callback note-key();
+
+    private property <length> list-top: Tokens.layout-body-y;
+    private property <length> viewport: root.height - root.list-top - Tokens.layout-body-bottom-pad;
+
+    init => { root.focus(); }
+
+    function fix-scroll() {
+        root.scroll = max(0px, min(
+            (root.focus-index - 3) * Tokens.podcast-row-pitch,
+            max(0px, root.episodes.length * Tokens.podcast-row-pitch - root.viewport)));
+    }
+
+    function clamp-focus() {
+        root.focus-index = min(max(root.focus-index, 0), max(root.episodes.length - 1, 0));
+        root.fix-scroll();
+    }
+
+    changed episodes => { root.clamp-focus(); }
+    changed state => { root.clamp-focus(); }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (root.state == "error") {
+            if (event.text == Key.Return) { root.retry(); }
+            accept
+        } else if (root.state == "content") {
+            if (event.text == Key.UpArrow) {
+                if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; root.fix-scroll(); }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.focus-index < root.episodes.length - 1) {
+                    root.focus-index = root.focus-index + 1;
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                if (root.focus-index < root.episodes.length) {
+                    root.open(root.episodes[root.focus-index].title, root.episodes[root.focus-index].url);
+                }
+                accept
+            } else {
+                reject
+            }
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-radio-top;
+        bottom: Palette.backdrop-radio-bottom;
+        glow-a: Palette.backdrop-radio-a;
+        glow-b: Palette.backdrop-radio-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-search-header-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-search-header-height;
+        text: @tr("PODCAST");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-screen-title-y;
+        width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
+        height: Tokens.layout-screen-title-height;
+        text: root.show-title;
+        color: Palette.on-surface;
+        font-size: Tokens.type-heading;
+        font-weight: Tokens.weight-black;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: Tokens.space-7;
+        y: root.list-top;
+        width: root.width - 2 * Tokens.space-7;
+        height: root.viewport;
+
+        if root.state == "loading": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            accessible-role: progress-indicator;
+            accessible-label: @tr("Loading episodes…");
+            Text {
+                x: 0;
+                y: 0;
+                width: Tokens.loading-text-width;
+                height: Tokens.loading-text-height;
+                text: @tr("Loading episodes…");
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-body;
+            }
+        }
+
+        if root.state == "empty": Text {
+            x: 0;
+            y: 0;
+            width: Tokens.empty-text-width;
+            height: Tokens.empty-text-height;
+            text: @tr("No episodes available");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-body;
+        }
+
+        if root.state == "error": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: Tokens.movie-detail-card-height;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("Couldn't load episodes");
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("Couldn't load episodes");
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-message;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-message-height;
+                text: root.error;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+            RetryPill {
+                x: Tokens.retry-button-x;
+                y: Tokens.retry-button-y;
+                focused: true;
+            }
+        }
+
+        for episode[i] in root.episodes: Rectangle {
+            x: 0;
+            y: i * Tokens.podcast-row-pitch - root.scroll;
+            width: parent.width;
+            height: Tokens.podcast-row-height;
+            visible: root.state == "content"
+                && i * Tokens.podcast-row-pitch - root.scroll > -Tokens.podcast-row-pitch
+                && i * Tokens.podcast-row-pitch - root.scroll < root.viewport;
+            border-radius: Tokens.radius-pill;
+            background: root.state == "content" && root.focus-index == i
+                ? Palette.inverse-surface : Palette.surface-sunken;
+            border-width: root.state == "content" && root.focus-index == i ? 0px : 1px;
+            border-color: Palette.outline;
+            accessible-role: list-item;
+            accessible-label: episode.title;
+            accessible-item-selected: root.state == "content" && root.focus-index == i;
+            animate background { duration: Tokens.focus-duration; }
+
+            Text {
+                x: Tokens.space-4;
+                y: 0;
+                width: parent.width - 2 * Tokens.space-4 - Tokens.podcast-row-meta-width;
+                height: parent.height;
+                text: episode.title;
+                color: root.state == "content" && root.focus-index == i
+                    ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-label;
+                font-weight: root.state == "content" && root.focus-index == i
+                    ? Tokens.weight-black : Tokens.weight-bold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: parent.width - Tokens.podcast-row-meta-width - Tokens.space-4;
+                y: 0;
+                width: Tokens.podcast-row-meta-width;
+                height: parent.height;
+                text: episode.when + (episode.duration != "" ? " · " + episode.duration : "");
+                color: root.state == "content" && root.focus-index == i
+                    ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+                font-size: Tokens.type-micro;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Podcasts")
+            : root.state == "content" ? @tr("OK · Play     ↑ ↓ · Browse     BACK · Podcasts")
+            : @tr("BACK · Podcasts");
+    }
+}

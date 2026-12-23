@@ -1,0 +1,54 @@
+// The Podcasts screen: type-ahead search over Apple's keyless iTunes index in
+// the shared search-and-grid shell. Rust owns editing, the debounced search,
+// episode fetching and the states; the shell owns D-pad focus. OK opens the
+// show's episode list.
+
+import { ResultCard, SearchShell } from "../components/search-shell.slint";
+
+export component PodcastsScreen inherits FocusScope {
+    in property <[ResultCard]> results;
+    // "loading" | "content" | "empty" | "short" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+    in-out property <string> query: "";
+
+    callback podcasts-key(string);
+    callback request();
+    callback retry();
+    callback open(string, string);
+    callback back();
+    callback note-key();
+
+    shell := SearchShell {
+        width: root.width;
+        height: root.height;
+        eyebrow: @tr("PODCASTS");
+        placeholder: @tr("Search podcasts");
+        prompt-text: @tr("Type to search podcasts");
+        empty-text: root.query == "" ? @tr("No podcasts available") : @tr("No podcasts match your search");
+        short-text: @tr("Keep typing to search");
+        loading-text: @tr("Searching podcasts…");
+        error-title: @tr("Couldn't search podcasts");
+        error-message: root.error;
+        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
+        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
+        hint-down: @tr("OK · Type     DOWN · Podcasts     BACK · Home");
+        hint-type: @tr("OK · Type     BACK · Home");
+        hint-grid: @tr("OK · Episodes     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");
+        results: root.results;
+        state: root.state;
+        clock-text: root.clock-text;
+        query <=> root.query;
+        key(key) => { root.podcasts-key(key); }
+        request => { root.request(); }
+        retry => { root.retry(); }
+        open(index) => {
+            if (index < root.results.length) {
+                root.open(root.results[index].title, root.results[index].key);
+            }
+        }
+        back => { root.back(); }
+        note-key => { root.note-key(); }
+    }
+}

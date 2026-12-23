@@ -1,0 +1,343 @@
+// Structural tokens: the single source for type, spacing, radii, sizes,
+// layout geometry and motion. Colors live in palette.slint as semantic roles
+// (`Palette.*`); this file declares none. A unit test rejects raw color values
+// here. See docs/TOKENS-2026-AUDIT.md for the token model and audit.
+
+export global Tokens {
+    // ---- Typography (Manrope) ----
+    out property <length> type-display: 38px;
+    out property <length> type-heading: 24px;
+    out property <length> type-title: 18px;
+    out property <length> type-body: 15px;
+    out property <length> type-label: 13px;
+    out property <length> type-caption: 12px;
+    out property <length> type-micro: 11px;
+    out property <length> type-clock: 22px;
+    out property <int> weight-regular: 400;
+    out property <int> weight-medium: 500;
+    out property <int> weight-bold: 700;
+    out property <int> weight-black: 800;
+
+    // ---- Spacing scale ----
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 24px;
+    out property <length> space-6: 32px;
+    out property <length> space-7: 48px;
+
+    // ---- Radii ----
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 10px;
+    out property <length> radius-lg: 14px;
+    out property <length> radius-xl: 20px;
+    out property <length> radius-pill: 999px;
+
+    // ---- Motion ----
+    out property <duration> focus-duration: 140ms;
+    out property <duration> reveal-duration: 220ms;
+
+    // ---- Focus treatment ----
+    // The software tier degrades to a border (no scale, no glow).
+    out property <float> focus-scale: 1.12;
+    out property <float> media-focus-scale: 1.1;
+    out property <float> hero-focus-scale: 1.02;
+    // ---- Component sizing ----
+    // Slint reports the Android TV window as 960x540 dp at density 2+.
+    out property <length> tile-width: 172px;
+    out property <length> tile-height: 97px;
+    out property <length> tile-gap: 14px;
+    out property <length> tile-pitch: 186px;
+    // Six-column app grid (reference grid.jpg): 6 * 132 + 5 * 14 = 862px.
+    out property <length> app-tile-width: 132px;
+    out property <length> app-tile-height: 74px;
+    out property <length> app-tile-gap: 14px;
+    // Seven-column variant: 7 * 112 + 6 * 10 = 844px inside the 864px body.
+    out property <length> app-tile-width-wide: 112px;
+    out property <length> app-tile-height-wide: 70px;
+    out property <length> app-tile-gap-wide: 10px;
+    out property <length> card-width: 128px;
+    out property <length> card-height: 72px;
+    out property <length> card-pitch-x: 139px;
+    out property <length> card-pitch-y: 104px;
+    out property <length> dock-width: 118px;
+    out property <length> dock-height: 66px;
+    out property <length> dock-gap: 12px;
+    out property <length> dock-pitch: 130px;
+    // Mini dock: compact tiles and a tighter pitch, same centered viewport.
+    out property <length> dock-width-mini: 84px;
+    out property <length> dock-height-mini: 44px;
+    out property <length> dock-gap-mini: 8px;
+    out property <length> dock-pitch-mini: 92px;
+    out property <length> dock-visible-width-mini: 898px;
+    // 7 dock tiles + 6 gaps: the centered visible width at 960dp.
+    out property <length> dock-visible-width: 898px;
+
+    // ---- Layout positions (dp) ----
+    out property <length> layout-section-header-y: 72px;
+    out property <length> layout-section-title-y: 88px;
+    out property <length> layout-favorite-dock-y: 100px;
+    out property <length> layout-favorite-dock-height: 88px;
+    out property <length> layout-channel-rail-y: 292px;
+    out property <length> layout-channel-rail-height: 112px;
+    out property <length> layout-channel-viewport: 600px;
+    out property <length> layout-widget-x: 672px;
+    out property <length> layout-widget-y-date: 76px;
+    out property <length> layout-widget-y-now: 196px;
+    out property <length> layout-widget-height: 108px;
+    out property <length> layout-featured-y: 196px;
+    out property <length> layout-featured-height: 88px;
+    out property <length> layout-featured-radius: 18px;
+    out property <length> layout-featured-width-pad: 96px;
+    out property <length> layout-dock-y: 418px;
+    out property <length> layout-dock-height-pad: 12px;
+    out property <length> layout-hint-bar-y-pad: 14px;
+    out property <length> layout-grid-top: 146px;
+    out property <length> layout-list-top: 146px;
+    out property <length> layout-list-width: 352px;
+    out property <length> layout-list-bottom-pad: 70px;
+    out property <length> layout-preview-x: 424px;
+    out property <length> layout-apps-body-top: 146px;
+    out property <length> layout-apps-viewport-pad: 210px;
+    out property <length> layout-apps-skeleton-height: 200px;
+    out property <length> layout-apps-container-y-pad: 14px;
+    out property <length> layout-apps-container-x-pad: 16px;
+    out property <length> layout-apps-container-height-pad: 28px;
+    out property <length> layout-keyboard-y: 102px;
+    out property <length> layout-keyboard-width: 861px;
+    out property <length> layout-keyboard-height: 184px;
+    out property <length> layout-results-y: 300px;
+    out property <length> layout-search-header-y: 24px;
+    out property <length> layout-search-header-width: 500px;
+    out property <length> layout-search-header-height: 16px;
+    out property <length> layout-query-y: 40px;
+    out property <length> layout-query-height: 52px;
+    out property <length> loading-text-width: 400px;
+    out property <length> loading-text-height: 24px;
+    out property <length> empty-text-width: 600px;
+    out property <length> empty-text-height: 24px;
+    out property <length> error-text-x: 24px;
+    out property <length> error-text-y-title: 24px;
+    out property <length> error-text-y-message: 54px;
+    out property <length> error-message-width: 480px;
+    out property <length> error-message-height: 18px;
+    out property <length> error-box-height-live: 172px;
+    out property <length> error-box-height-apps: 172px;
+    out property <length> empty-box-height: 148px;
+    out property <length> retry-button-width: 104px;
+    out property <length> retry-button-height: 38px;
+    out property <length> retry-button-x: 24px;
+    out property <length> retry-button-y: 92px;
+    out property <length> live-badge-x: 18px;
+    out property <length> live-badge-y: 18px;
+    out property <length> live-badge-width: 64px;
+    out property <length> live-badge-height: 26px;
+    out property <length> preview-title-x: 20px;
+    out property <length> preview-title-y-pad: 94px;
+    out property <length> preview-title-height: 34px;
+    out property <length> preview-title-width-pad: 40px;
+    out property <length> preview-group-x: 20px;
+    out property <length> preview-group-y-pad: 58px;
+    out property <length> preview-group-height: 20px;
+    out property <length> player-scrim-height: 84px;
+    out property <length> player-title-y: 26px;
+    out property <length> player-title-height: 24px;
+    out property <length> player-loading-width: 400px;
+    out property <length> player-error-y-title: 140px;
+    out property <length> player-error-y-message: 182px;
+    out property <length> hint-bar-bottom-pad: 18px;
+    out property <length> overlay-perf-y-pad: 16px;
+    out property <length> overlay-build-y-pad: 42px;
+    out property <length> ruler-y-pad: 26px;
+    out property <length> ruler-label-width: 80px;
+    out property <length> row-height: 48px;
+    out property <length> row-pitch: 56px;
+    out property <length> channel-column-width: 168px;
+    out property <length> block-y-offset: 6px;
+    out property <length> block-height-pad: 18px;
+    out property <length> row-band-height-pad: 8px;
+    out property <length> now-line-width: 2px;
+    out property <length> skeleton-row-height: 52px;
+    out property <length> text-width-pad-120: 120px;
+    out property <length> text-width-pad-200: 200px;
+    out property <length> guide-data-area-x-pad: 2px;
+    out property <length> key-cap-width: 78px;
+    out property <length> key-cap-height: 40px;
+    out property <length> key-pitch-x: 87px;
+    out property <length> key-pitch-y: 48px;
+    out property <length> keyboard-columns: 10px;
+    out property <length> result-columns: 6px;
+    out property <length> result-viewport: 168px;
+    out property <length> tile-padding: 10px;
+    out property <float> tile-scrim-y-ratio: 0.42;
+    out property <float> tile-scrim-height-ratio: 0.58;
+    out property <length> tile-text-y-pad: 38px;
+    out property <length> tile-text-x-pad: 20px;
+    out property <length> tile-text-height: 30px;
+    out property <length> tile-title-height: 17px;
+    out property <length> tile-sublabel-height: 13px;
+    out property <length> widget-padding: Tokens.space-4;
+    out property <length> widget-eyebrow-height: 14px;
+    out property <length> widget-value-height: 32px;
+    out property <length> widget-caption-height: 16px;
+    out property <length> clock-mark-width: 92px;
+    out property <length> clock-mark-height: 58px;
+    out property <length> clock-mark-y: 17px;
+    out property <length> top-bar-height: 64px;
+    out property <length> top-bar-brand-y: 22px;
+    out property <length> top-bar-brand-width: 150px;
+    out property <length> top-bar-brand-height: 32px;
+    out property <length> top-bar-brand-spacing: 9px;
+    out property <length> top-bar-wordmark-width: 90px;
+    out property <length> top-bar-wordmark-height: 32px;
+    out property <length> top-bar-letter-spacing: 0.4px;
+    out property <length> hint-bar-letter-spacing: 0.6px;
+    out property <length> state-row-height: 112px;
+    out property <length> state-message-width: 360px;
+    out property <length> state-retry-width: 96px;
+    out property <length> state-retry-height: 36px;
+    out property <float> backdrop-key-light-x-ratio: 0.46;
+    out property <float> backdrop-key-light-y-ratio: -0.55;
+    out property <float> backdrop-key-light-width-ratio: 0.85;
+    out property <float> backdrop-key-light-height-ratio: 1.25;
+    out property <float> backdrop-key-light-radius-ratio: 0.42;
+    out property <float> backdrop-warm-light-x-ratio: -0.14;
+    out property <float> backdrop-warm-light-y-ratio: 0.5;
+    out property <float> backdrop-warm-light-width-ratio: 0.52;
+    out property <float> backdrop-warm-light-height-ratio: 0.75;
+    out property <float> backdrop-warm-light-radius-ratio: 0.26;
+    out property <float> backdrop-vignette-y-ratio: 0.42;
+    out property <float> backdrop-vignette-height-ratio: 0.58;
+    out property <length> focus-halo-extra: 10px;
+    out property <length> focus-halo-radius-extra: 4px;
+    out property <length> focus-halo-border-width: 2px;
+
+    // ---- Featured panel ----
+    out property <length> featured-padding: 18px;
+    out property <length> featured-padding-top: 10px;
+    out property <length> featured-inner-width-pad: 36px;
+    out property <length> featured-inner-height: 76px;
+    out property <length> featured-title-font-size: 34px;
+    out property <length> featured-title-height: 42px;
+    out property <length> featured-subtitle-height: 18px;
+    out property <float> featured-scrim-y-ratio: 0.55;
+    out property <float> featured-scrim-height-ratio: 0.45;
+
+    // ---- Widget value size ----
+    out property <length> widget-value-size-now: 19px;
+
+    // ---- Shared screen chrome ----
+    out property <length> layout-header-y: 30px;
+    out property <length> layout-header-width: 620px;
+    out property <length> layout-header-width-wide: 640px;
+    out property <length> layout-header-height: 76px;
+    out property <length> layout-header-spacing: 2px;
+    out property <length> eyebrow-letter-spacing: 1.3px;
+
+    // ---- Empty / error card internals ----
+    out property <length> card-text-inset: 48px;
+    out property <length> card-title-height: 26px;
+    out property <length> card-body-y: 66px;
+    out property <length> card-body-height: 20px;
+    out property <length> card-message-height: 18px;
+
+    // ---- Live list and preview ----
+    out property <length> live-row-group-width: 140px;
+    out property <length> live-favorite-gutter: 16px;
+    out property <length> live-chip-y: 108px;
+    out property <length> live-chip-width: 112px;
+    out property <length> live-chip-height: 32px;
+    out property <length> live-chip-gap: 8px;
+    out property <length> live-action-x: 20px;
+    out property <length> live-action-width: 176px;
+    out property <length> live-action-height: 36px;
+    out property <length> live-action-gap: 8px;
+    out property <float> live-preview-scrim-y-ratio: 0.45;
+    out property <float> live-preview-scrim-height-ratio: 0.55;
+    out property <length> badge-letter-spacing: 1px;
+
+    // ---- Guide programme block ----
+    out property <length> block-glow-inset: 4px;
+    out property <length> block-glow-radius: 18px;
+    out property <length> block-progress-inset: 2px;
+    out property <length> block-progress-bottom: 7px;
+    out property <length> block-progress-height: 3px;
+    out property <length> block-title-y: 10px;
+    out property <length> block-title-height: 20px;
+    out property <length> block-time-y: 30px;
+    out property <length> block-time-height: 16px;
+    out property <length> block-time-min-width: 110px;
+
+    // ---- Player overlay ----
+    out property <length> player-title-width-pad: 100px;
+    out property <length> player-error-title-height: 34px;
+    out property <length> player-error-message-height: 20px;
+
+    // ---- Movie detail ----
+    out property <length> movie-detail-card-height: 360px;
+    out property <length> movie-detail-title-height: 36px;
+    out property <length> movie-detail-facts-y: 40px;
+    out property <length> movie-detail-facts-gap: 84px;
+    out property <length> movie-detail-genres-y: 66px;
+    out property <length> movie-detail-synopsis-y: 96px;
+    out property <length> movie-detail-synopsis-height: 150px;
+    out property <length> movie-detail-credits-y: 258px;
+    out property <length> movie-detail-watch-y: 284px;
+
+    // ---- Sports / Weather / Podcast detail / Settings ----
+    out property <length> layout-screen-title-y: 46px;
+    out property <length> layout-screen-title-height: 44px;
+    out property <length> layout-body-y: 112px;
+    out property <length> layout-body-bottom-pad: 72px;
+    out property <length> layout-chip-row-y: 48px;
+    out property <length> chip-width: 156px;
+    out property <length> chip-height: 52px;
+    out property <length> chip-gap: 12px;
+    out property <length> event-row-height: 48px;
+    out property <length> event-row-pitch: 58px;
+    out property <length> event-detail-width: 300px;
+    out property <length> event-time-width: 170px;
+    out property <length> weather-city-y: 40px;
+    out property <length> weather-city-height: 44px;
+    out property <length> weather-temp-y: 84px;
+    out property <length> weather-temp-height: 88px;
+    out property <length> weather-temp-size: 72px;
+    out property <length> weather-condition-x: 300px;
+    out property <length> weather-condition-y: 96px;
+    out property <length> weather-feels-y: 134px;
+    out property <length> weather-region-y: 160px;
+    out property <length> weather-stats-y: 184px;
+    out property <length> weather-forecast-y: 232px;
+    out property <length> weather-day-width: 148px;
+    out property <length> weather-day-height: 176px;
+    out property <length> weather-day-gap: 14px;
+    out property <length> weather-day-temp-size: 20px;
+    out property <length> podcast-row-height: 54px;
+    out property <length> podcast-row-pitch: 60px;
+    out property <length> podcast-row-meta-width: 200px;
+    out property <length> settings-theme-width: 248px;
+    out property <length> settings-theme-height: 108px;
+    out property <length> settings-theme-gap: 16px;
+    out property <length> settings-theme-pad: 16px;
+    out property <length> settings-section-y: 88px;
+    out property <length> settings-section-height: 18px;
+    out property <length> settings-system-label-y: 224px;
+    out property <length> settings-system-y: 248px;
+    out property <length> settings-row-width: 560px;
+    out property <length> settings-row-height: 56px;
+
+    // ---- Launcher settings ----
+    // Five AT4K behaviour rows under the screen title. Row pitch is 52px so
+    // the list ends above the hint bar on the 960x540 logical window.
+    out property <length> launcher-section-y: 88px;
+    out property <length> launcher-section-height: 18px;
+    out property <length> launcher-body-y: 112px;
+    out property <length> launcher-row-width: 760px;
+    out property <length> launcher-row-height: 44px;
+    out property <length> launcher-row-pitch: 52px;
+    out property <length> launcher-row-label-width: 480px;
+    out property <length> launcher-value-width: 140px;
+    out property <length> launcher-row-pad: 20px;
+    out property <length> launcher-description-height: 14px;
+}

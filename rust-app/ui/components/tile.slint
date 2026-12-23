@@ -1,0 +1,280 @@
+// Focusable surfaces: glass tiles, media cards and the glass widget card.
+//
+// Focus treatment follows the reference: tiles grow slightly and pick up a
+// solid white ring + soft white halo; the card keeps its text label.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { FocusHalo } from "focus.slint";
+
+// Dock / app-grid tile: a 16:9 smoked-glass card with a centered label.
+export component Tile inherits Rectangle {
+    in property <string> label;
+    in property <bool> focused;
+
+    accessible-role: button;
+    accessible-label: root.label;
+
+    width: Tokens.dock-width;
+    height: Tokens.dock-height;
+    background: transparent;
+
+    FocusHalo {
+        content-width: root.width;
+        content-height: root.height;
+        focused: root.focused;
+        halo-radius: Tokens.radius-lg;
+    }
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.focused ? parent.width * Tokens.focus-scale : parent.width;
+        height: root.focused ? parent.height * Tokens.focus-scale : parent.height;
+        animate width { duration: Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.focus-duration; easing: ease-out; }
+
+        border-radius: Tokens.radius-lg;
+        background: root.focused ? Palette.surface-raised : Palette.surface;
+        border-width: root.focused ? 2px : 1px;
+        border-color: root.focused ? Palette.focus-ring : Palette.outline;
+        animate background { duration: Tokens.focus-duration; }
+
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            padding-left: Tokens.tile-padding;
+            padding-right: Tokens.tile-padding;
+            alignment: center;
+            Text {
+                text: root.label;
+                color: root.focused ? Palette.on-surface : Palette.on-surface-dim;
+                font-size: Tokens.type-label;
+                font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Channel / result media card: 16:9 artwork slot with title + group overlay.
+export component MediaCard inherits Rectangle {
+    in property <string> label;
+    in property <string> sublabel;
+    in property <bool> focused;
+
+    accessible-role: button;
+    accessible-label: root.label;
+
+    width: Tokens.tile-width;
+    height: Tokens.tile-height;
+    background: transparent;
+
+    FocusHalo {
+        content-width: root.width;
+        content-height: root.height;
+        scale: Tokens.media-focus-scale;
+        focused: root.focused;
+        halo-radius: Tokens.radius-md;
+    }
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.focused ? parent.width * Tokens.media-focus-scale : parent.width;
+        height: root.focused ? parent.height * Tokens.media-focus-scale : parent.height;
+        animate width { duration: Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.focus-duration; easing: ease-out; }
+
+        border-radius: Tokens.radius-md;
+        background: @linear-gradient(120deg, Palette.artwork-from, Palette.artwork-to);
+        border-width: root.focused ? 2px : 1px;
+        border-color: root.focused ? Palette.focus-ring : Palette.outline;
+
+        // Bottom scrim so the two lines stay readable over artwork.
+        Rectangle {
+            x: 0;
+            y: parent.height * Tokens.tile-scrim-y-ratio;
+            width: parent.width;
+            height: parent.height * Tokens.tile-scrim-height-ratio;
+            border-radius: Tokens.radius-md;
+            background: @linear-gradient(180deg, Palette.scrim-transparent, Palette.scrim);
+        }
+
+        VerticalLayout {
+            x: Tokens.tile-padding;
+            y: parent.height - Tokens.tile-text-y-pad;
+            width: parent.width - Tokens.tile-text-x-pad;
+            height: Tokens.tile-text-height;
+            spacing: 1px;
+            Text {
+                text: root.label;
+                width: parent.width;
+                height: Tokens.tile-title-height;
+                color: Palette.on-surface;
+                font-size: Tokens.type-label;
+                font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+                overflow: elide;
+            }
+            if root.sublabel != "": Text {
+                text: root.sublabel;
+                width: parent.width;
+                height: Tokens.tile-sublabel-height;
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-micro;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// One Watch Next / featured top-shelf card (AT4K's top shelf). A channel with
+// optional continue-watching progress (0.0-1.0) shown on the card.
+export struct WatchNextItem {
+    name: string,
+    group: string,
+    url: string,
+    id: string,
+    progress: float,
+}
+
+// Watch Next / featured top-shelf card: artwork slot with title, group and a
+// continue-watching progress bar. Used on the home shelf (AT4K's top shelf).
+export component WatchNextCard inherits Rectangle {
+    in property <WatchNextItem> item;
+    in property <bool> focused;
+
+    accessible-role: button;
+    accessible-label: root.item.name;
+
+    width: Tokens.tile-width;
+    height: Tokens.tile-height;
+    background: transparent;
+
+    FocusHalo {
+        content-width: root.width;
+        content-height: root.height;
+        scale: Tokens.media-focus-scale;
+        focused: root.focused;
+        halo-radius: Tokens.radius-md;
+    }
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.focused ? parent.width * Tokens.media-focus-scale : parent.width;
+        height: root.focused ? parent.height * Tokens.media-focus-scale : parent.height;
+        animate width { duration: Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.focus-duration; easing: ease-out; }
+
+        border-radius: Tokens.radius-md;
+        background: @linear-gradient(120deg, Palette.artwork-from, Palette.artwork-to);
+        border-width: root.focused ? 2px : 1px;
+        border-color: root.focused ? Palette.focus-ring : Palette.outline;
+
+        // Bottom scrim so title and progress stay readable over artwork.
+        Rectangle {
+            x: 0;
+            y: parent.height * Tokens.tile-scrim-y-ratio;
+            width: parent.width;
+            height: parent.height * Tokens.tile-scrim-height-ratio;
+            border-radius: Tokens.radius-md;
+            background: @linear-gradient(180deg, Palette.scrim-transparent, Palette.scrim-strong);
+        }
+
+        // Continue-watching progress bar along the bottom edge.
+        if root.item.progress > 0.0: Rectangle {
+            x: Tokens.block-progress-inset;
+            y: parent.height - Tokens.block-progress-bottom;
+            width: parent.width - 2 * Tokens.block-progress-inset;
+            height: Tokens.block-progress-height;
+            border-radius: Tokens.radius-pill;
+            background: Palette.track;
+            Rectangle {
+                width: parent.width * max(0.0, min(1.0, root.item.progress));
+                height: parent.height;
+                border-radius: Tokens.radius-pill;
+                background: Palette.accent;
+            }
+        }
+
+        VerticalLayout {
+            x: Tokens.tile-padding;
+            y: parent.height - Tokens.tile-text-y-pad;
+            width: parent.width - Tokens.tile-text-x-pad;
+            height: Tokens.tile-text-height;
+            spacing: 1px;
+            Text {
+                text: root.item.name;
+                width: parent.width;
+                height: Tokens.tile-title-height;
+                color: Palette.on-surface;
+                font-size: Tokens.type-label;
+                font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.group;
+                width: parent.width;
+                height: Tokens.tile-sublabel-height;
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-micro;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Smoked-glass widget: small-caps eyebrow, big value, dim caption.
+export component WidgetCard inherits Rectangle {
+    in property <string> eyebrow;
+    in property <string> value;
+    in property <string> caption;
+    in property <length> value-size: 26px;
+
+    accessible-role: groupbox;
+    accessible-label: root.eyebrow;
+
+    background: Palette.surface;
+    border-radius: Tokens.radius-xl;
+    border-width: 1px;
+    border-color: Palette.outline;
+
+    VerticalLayout {
+        x: Tokens.widget-padding;
+        y: Tokens.widget-padding;
+        width: parent.width - 2 * Tokens.widget-padding;
+        height: parent.height - 2 * Tokens.widget-padding;
+        spacing: 4px;
+        Text {
+            text: root.eyebrow;
+            width: parent.width;
+            height: Tokens.widget-eyebrow-height;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: 1.3px;
+        }
+        Text {
+            text: root.value;
+            width: parent.width;
+            height: Tokens.widget-value-height;
+            color: Palette.on-surface;
+            font-size: root.value-size;
+            font-weight: Tokens.weight-black;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.caption;
+            width: parent.width;
+            height: Tokens.widget-caption-height;
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+    }
+}

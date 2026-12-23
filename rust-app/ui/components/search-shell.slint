@@ -1,0 +1,332 @@
+// Shared search-and-grid shell: eyebrow, query line, 10 x 4 on-screen
+// keyboard, 6-column result grid, and the four data states (plus a "prompt"
+// for an empty query and "short" for a one-character remote query).
+//
+// Search (playlist channels), Radio (Online Radios) and Movies (StreamX) all
+// render through this component; Rust owns query editing and the data fetch,
+// this component owns D-pad focus zones:
+//   0 = keyboard, 1 = result grid, 2 = retry pill (error state only).
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "backdrop.slint";
+import { MediaCard } from "tile.slint";
+import { RetryPill } from "state.slint";
+import { Keyboard } from "keyboard.slint";
+import { HintBar, ClockMark } from "chrome.slint";
+
+export struct ResultCard {
+    title: string,
+    subtitle: string,
+    // Opaque payload for the screen: stream URL, IMDb id, etc.
+    key: string,
+    // Optional discriminator ("movie"/"series" for StreamX; empty elsewhere).
+    tag: string,
+}
+
+export component SearchShell inherits FocusScope {
+    in property <string> eyebrow;
+    in property <string> placeholder;
+    in property <string> prompt-text;
+    in property <string> empty-text;
+    in property <string> short-text;
+    in property <string> loading-text;
+    in property <string> error-title;
+    in property <string> error-message;
+    in property <string> hint-retry;
+    in property <string> hint-error;
+    in property <string> hint-down;
+    in property <string> hint-type;
+    in property <string> hint-grid;
+    in property <[ResultCard]> results;
+    // "loading" | "content" | "empty" | "short" | "prompt" | "error".
+    in property <string> state: "loading";
+    in property <string> clock-text: "";
+    in-out property <string> query: "";
+
+    // Visible focus zone and grid cursor (readable by tests/wrappers).
+    out property <int> zone: 0;
+    out property <int> key-row: 0;
+    out property <int> key-col: 0;
+    out property <int> result-index: 0;
+
+    callback key(string);
+    callback request();
+    callback retry();
+    callback open(int);
+    callback back();
+    callback note-key();
+
+    private property <int> columns: 10;
+    private property <int> key-rows: 4;
+    private property <int> result-columns: 6;
+    private property <length> result-pitch-x: Tokens.app-tile-width + Tokens.app-tile-gap;
+    private property <length> result-pitch-y: Tokens.app-tile-height + Tokens.app-tile-gap;
+    private property <length> result-viewport: Tokens.result-viewport;
+    private property <length> result-scroll: 0px;
+
+    init => { root.focus(); root.request(); }
+
+    changed state => {
+        if (root.zone == 2 && root.state != "error") { root.zone = 0; }
+        if (root.zone == 1 && root.state != "content") { root.zone = 0; }
+    }
+
+    // Keep the cursor on a real card whenever results change.
+    changed results => {
+        if (root.zone == 1 && root.results.length == 0) {
+            root.zone = 0;
+        } else if (root.zone == 1) {
+            root.result-index = min(max(root.result-index, 0), root.results.length - 1);
+            root.fix-scroll();
+        }
+    }
+
+    function fix-scroll() {
+        root.result-scroll = max(0px, min(
+            max(0, Math.floor(root.result-index / root.result-columns) - 1) * root.result-pitch-y,
+            max(0px, Math.floor((root.results.length + root.result-columns - 1) / root.result-columns) * root.result-pitch-y - root.result-viewport)));
+    }
+
+    function type() {
+        root.key(kb.focused-key);
+    }
+
+    function card-subtitle(subtitle: string, tag: string) -> string {
+        root.kind-label(tag) == "" ? subtitle
+            : (subtitle == "" ? root.kind-label(tag) : root.kind-label(tag) + " · " + subtitle)
+    }
+
+    function kind-label(tag: string) -> string {
+        tag == "series" ? @tr("Series") : tag == "movie" ? @tr("Movie") : ""
+    }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (root.state == "error" && root.zone == 2) {
+            if (event.text == Key.Return) {
+                root.retry();
+            } else if (event.text == Key.UpArrow) {
+                root.zone = 0;
+                root.key-row = root.key-rows - 1;
+            }
+            accept
+        } else if (root.zone == 0) {
+            if (event.text == Key.LeftArrow) {
+                if (root.key-col > 0) { root.key-col = root.key-col - 1; }
+                accept
+            } else if (event.text == Key.RightArrow) {
+                if (root.key-col < root.columns - 1) { root.key-col = root.key-col + 1; }
+                accept
+            } else if (event.text == Key.UpArrow) {
+                if (root.key-row > 0) { root.key-row = root.key-row - 1; }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.key-row < root.key-rows - 1) {
+                    root.key-row = root.key-row + 1;
+                } else if (root.state == "error") {
+                    root.zone = 2;
+                } else if (root.state == "content" && root.results.length > 0) {
+                    root.zone = 1;
+                    root.result-index = min(root.result-index, root.results.length - 1);
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                root.type();
+                accept
+            } else {
+                reject
+            }
+        } else {
+            if (event.text == Key.LeftArrow) {
+                if (Math.mod(root.result-index, root.result-columns) > 0) {
+                    root.result-index = root.result-index - 1;
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.RightArrow) {
+                if (Math.mod(root.result-index, root.result-columns) < root.result-columns - 1
+                        && root.result-index + 1 < root.results.length) {
+                    root.result-index = root.result-index + 1;
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.UpArrow) {
+                if (root.result-index >= root.result-columns) {
+                    root.result-index = root.result-index - root.result-columns;
+                    root.fix-scroll();
+                } else {
+                    root.zone = 0;
+                }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.result-index + root.result-columns < root.results.length) {
+                    root.result-index = root.result-index + root.result-columns;
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                if (root.result-index < root.results.length) {
+                    root.open(root.result-index);
+                }
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-radio-top;
+        bottom: Palette.backdrop-radio-bottom;
+        glow-a: Palette.backdrop-radio-a;
+        glow-b: Palette.backdrop-radio-b;
+    }
+
+    // Header: eyebrow + the large query being typed.
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-search-header-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-search-header-height;
+        text: root.eyebrow;
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-query-y;
+        width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
+        height: Tokens.layout-query-height;
+        text: root.query == "" ? root.placeholder : root.query;
+        color: root.query == "" ? Palette.on-surface-faint : Palette.on-surface;
+        font-size: root.query == "" ? Tokens.type-title : Tokens.type-display;
+        font-weight: Tokens.weight-black;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    // Keyboard: the shared 10 x 4 layout.
+    kb := Keyboard {
+        x: Tokens.space-7;
+        y: Tokens.layout-keyboard-y;
+        active: root.zone == 0;
+        focus-row: root.key-row;
+        focus-col: root.key-col;
+    }
+
+    // Results: 6 columns of media cards under the keyboard.
+    Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.layout-results-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: root.result-viewport;
+
+        if root.state == "loading": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            accessible-role: progress-indicator;
+            accessible-label: root.loading-text;
+            Text {
+                x: 0;
+                y: 0;
+                width: Tokens.loading-text-width;
+                height: Tokens.loading-text-height;
+                text: root.loading-text;
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-body;
+            }
+        }
+
+        if root.state == "error": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: root.error-title;
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: root.error-title;
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-message;
+                width: Tokens.error-message-width;
+                height: Tokens.error-message-height;
+                text: root.error-message;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+            RetryPill {
+                x: Tokens.retry-button-x;
+                y: Tokens.retry-button-y;
+                focused: root.zone == 2;
+            }
+        }
+
+        if root.state == "prompt" || root.state == "short" || root.state == "empty": Text {
+            x: 0;
+            y: 0;
+            width: Tokens.empty-text-width;
+            height: Tokens.empty-text-height;
+            text: root.state == "prompt" ? root.prompt-text
+                : root.state == "short" ? root.short-text
+                : root.empty-text;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-body;
+        }
+
+        for card[i] in root.results: MediaCard {
+            width: Tokens.app-tile-width;
+            height: Tokens.app-tile-height;
+            x: Math.mod(i, root.result-columns) * root.result-pitch-x;
+            y: Math.floor(i / root.result-columns) * root.result-pitch-y - root.result-scroll;
+            visible: root.state == "content" && root.results.length > 0
+                && Math.floor(i / root.result-columns) * root.result-pitch-y - root.result-scroll > -root.result-pitch-y
+                && Math.floor(i / root.result-columns) * root.result-pitch-y - root.result-scroll < root.result-viewport;
+            label: card.title;
+            sublabel: root.card-subtitle(card.subtitle, card.tag);
+            focused: root.zone == 1 && root.result-index == i;
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" && root.zone == 2 ? root.hint-retry
+            : root.state == "error" ? root.hint-error
+            : root.zone == 0 ? (root.state == "content" && root.results.length > 0
+                ? root.hint-down
+                : root.hint-type)
+            : root.hint-grid;
+    }
+}

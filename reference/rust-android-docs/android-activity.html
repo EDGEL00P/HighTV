@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="generator" content="docs.rs 0.0.0 (665adc0786d53af5236092ff63b9f19f0d38ff8f 2026-12-18 )"><link rel="stylesheet" href="/-/static/v/0139449a31a524b9/vendored.css" media="all" />
+        <link rel="stylesheet" href="/-/static/v/0139449a31a524b9/style.css" media="all" />
+        <link rel="stylesheet" href="/-/static/v/0139449a31a524b9/font-awesome.css" media="all" />
+
+        <link rel="search" href="/-/static/v/0139449a31a524b9/opensearch.xml" type="application/opensearchdescription+xml" title="Docs.rs" />
+
+        <title>android-activity 0.6.2 - Docs.rs</title><script nonce="gOHHQkITALneuuic7iO0EG5UV0N9AESL2C0l+s6/Wy/K6rKT">(function() {
+    function applyTheme(theme) {
+        if (theme) {
+            document.documentElement.dataset.docsRsTheme = theme;
+        }
+    }
+
+    window.addEventListener("storage", ev => {
+        if (ev.key === "rustdoc-theme") {
+            applyTheme(ev.newValue);
+        }
+    });
+
+    // see ./storage-change-detection.html for details
+    window.addEventListener("message", ev => {
+        if (ev.data && ev.data.storage && ev.data.storage.key === "rustdoc-theme") {
+            applyTheme(ev.data.storage.value);
+        }
+    });
+
+    applyTheme(window.localStorage.getItem("rustdoc-theme"));
+})();</script><script defer type="text/javascript" nonce="gOHHQkITALneuuic7iO0EG5UV0N9AESL2C0l+s6/Wy/K6rKT" src="/-/static/v/0139449a31a524b9/menu.js"></script>
+    </head>
+
+    <body class="">
+<div class="nav-container">
+    <div class="container">
+        <div class="pure-menu pure-menu-horizontal" role="navigation" aria-label="Main navigation">
+            <form action="/releases/search"
+                  method="GET"
+                  id="nav-search-form"
+                  class="landing-search-form-nav  ">
+
+                
+                <a href="/" class="pure-menu-heading pure-menu-link docsrs-logo" aria-label="Docs.rs">
+                    <span title="Docs.rs"><span class="fa fa-solid fa-cubes " aria-hidden="true"></span></span>
+                    <span class="title">Docs.rs</span>
+                </a><ul class="pure-menu-list shrinkable">
+    <script id="crate-metadata" type="application/json">
+        
+        {
+            "name": "android-activity",
+            "version": "0.6.2"}
+    </script><li class="pure-menu-item">
+            <a href="/crate/android-activity/latest" class="pure-menu-link crate-name" title="Glue for building Rust applications on Android with NativeActivity or GameActivity">
+                <span class="fa fa-solid fa-cube " aria-hidden="true"></span>
+                <span class="title">android-activity-0.6.2</span>
+            </a>
+        </li>
+    
+    <li id="crate-warnings" class="pure-menu-item hidden" data-url="/-/partial/crate-warnings/android-activity/0.6.2/"></li>
+</ul><div class="spacer"></div>
+                
+                <div id="abnormalities" class="hidden"></div>
+
+                <ul class="pure-menu-list">
+                    <li class="pure-menu-item pure-menu-has-children">
+                        <a href="#" class="pure-menu-link" aria-label="docs.rs">docs.rs</a>
+                        <ul class="pure-menu-children aligned-icons"><li class="pure-menu-item"><a class="pure-menu-link" href="/about"><span class="fa fa-solid fa-circle-info " aria-hidden="true"></span> About docs.rs</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/badges"><span class="fa fa-brands fa-fonticons " aria-hidden="true"></span> Badges</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/builds"><span class="fa fa-solid fa-gears " aria-hidden="true"></span> Builds</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/metadata"><span class="fa fa-solid fa-table " aria-hidden="true"></span> Metadata</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/redirections"><span class="fa fa-solid fa-road " aria-hidden="true"></span> Shorthand URLs</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/download"><span class="fa fa-solid fa-download " aria-hidden="true"></span> Download</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/rustdoc-json"><span class="fa fa-solid fa-file-code " aria-hidden="true"></span> Rustdoc JSON</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/releases/queue"><span class="fa fa-solid fa-gears " aria-hidden="true"></span> Build queue</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="https://foundation.rust-lang.org/policies/privacy-policy/#docs.rs" target="_blank"><span class="fa fa-solid fa-shield-halved " aria-hidden="true"></span> Privacy policy</a></li>
+                        </ul>
+                    </li>
+                </ul>
+                <ul class="pure-menu-list"><li class="pure-menu-item pure-menu-has-children">
+                        <a href="#" class="pure-menu-link" aria-label="Rust">Rust</a>
+                        <ul class="pure-menu-children">
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://www.rust-lang.org/" target="_blank">Rust website</a></li>
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/book/" target="_blank">The Book</a></li>
+
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/std/" target="_blank">Standard Library API Reference</a></li>
+
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/rust-by-example/" target="_blank">Rust by Example</a></li>
+
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/cargo/guide/" target="_blank">The Cargo Guide</a></li>
+
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/nightly/clippy" target="_blank">Clippy Documentation</a></li>
+                        </ul>
+                    </li>
+                </ul>
+                
+                <div id="search-input-nav">
+                    <label for="nav-search">
+                        <span class="fa fa-solid fa-magnifying-glass " aria-hidden="true"></span>
+                    </label>
+
+                    
+                    
+                    <input id="nav-search" name="query" type="text" aria-label="Find crate by search query" tabindex="-1"
+                        placeholder="Find crate"
+                        >
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+
+<div id="alerts" class="hidden"></div>
+    
+    <div class="docsrs-package-container">
+        <div class="container">
+            <div class="description-container">
+                
+
+                
+                <h1 id="crate-title">
+                    android-activity 0.6.2
+                    <span id="clipboard" title="Copy crate name and version information"><span class="fa fa-regular fa-copy " aria-hidden="true"></span></span>
+                </h1>
+
+                
+                <div class="description">Glue for building Rust applications on Android with NativeActivity or GameActivity</div>
+
+
+                <div class="pure-menu pure-menu-horizontal">
+                    <ul class="pure-menu-list">
+                        
+                        <li class="pure-menu-item"><a href="/crate/android-activity/latest"
+                                class="pure-menu-link pure-menu-active">
+                                <span class="fa fa-solid fa-cube " aria-hidden="true"></span>
+                                <span class="title"> Crate</span>
+                            </a>
+                        </li>
+
+                        
+                        <li class="pure-menu-item">
+                            <a href="/crate/android-activity/latest/source/"
+                                class="pure-menu-link">
+                                <span class="fa fa-regular fa-folder-open " aria-hidden="true"></span>
+                                <span class="title"> Source</span>
+                            </a>
+                        </li>
+
+                        
+                        <li class="pure-menu-item">
+                            <a href="/crate/android-activity/latest/builds"
+                                class="pure-menu-link">
+                                <span class="fa fa-solid fa-gears " aria-hidden="true"></span>
+                                <span class="title"> Builds</span>
+                            </a>
+                        </li>
+
+                        
+                        <li class="pure-menu-item">
+                            <a href="/crate/android-activity/latest/features"
+                               class="pure-menu-link">
+                                <span class="fa fa-solid fa-flag " aria-hidden="true"></span>
+                                <span class="title">Feature flags</span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </div></div>
+    </div>
+<div class="container package-page-container">
+        <div class="pure-g">
+            <div class="pure-u-1 pure-u-sm-7-24 pure-u-md-5-24">
+                <div class="pure-menu package-menu">
+                    <ul class="pure-menu-list"><li class="pure-menu-heading">Size</li>
+                            <li class="pure-menu-item">
+                                <span class="documented-info">Source code size: 1.7 MB
+                                    <span class="size" tabindex=0><span class="fa fa-solid fa-circle-info " aria-hidden="true"></span><span class="info">This is the summed size of all the files inside the crates.io package for this release.</span>
+                                    </span>
+                                </span>
+                            </li><li class="pure-menu-heading">Ø build duration</li><li class="pure-menu-item">
+                                    <span class="documented-info">all releases: 49s
+                                        <span class="size" tabindex=0><span class="fa fa-solid fa-circle-info " aria-hidden="true"></span><span class="info">Average build duration of <b>successful</b> builds in releases after 2024-10-23.</span>
+                                        </span>
+                                    </span>
+                                </li><li class="pure-menu-heading">Links</li>
+                        <li class="pure-menu-item">
+                                <a href="https://github.com/rust-mobile/android-activity" class="pure-menu-link">
+                                    
+                                    <span class="fa fa-solid fa-code-branch " aria-hidden="true"></span>
+                                        
+                                            rust-mobile/android-activity
+                                        
+                                        <br>
+                                        <span class="fa fa-solid fa-star left-margin" aria-hidden="true"></span> 412
+                                        <span class="fa fa-solid fa-code-branch " aria-hidden="true"></span> 93
+                                        <span class="fa fa-solid fa-circle-exclamation " aria-hidden="true"></span> 17
+
+                                    </a>
+                            </li>
+                        <li class="pure-menu-item">
+                            <a href="https://crates.io/crates/android-activity" class="pure-menu-link"
+                                title="See android-activity on crates.io">
+                                <span class="fa fa-solid fa-cube " aria-hidden="true"></span> crates.io
+                            </a>
+                        </li>
+
+                        <li class="pure-menu-heading">Dependencies</li>
+                        <li class="pure-menu-item">
+                            <div class="pure-menu pure-menu-scrollable sub-menu">
+                                <ul class="pure-menu-list">
+                                    
+                                    <li class="pure-menu-item"><a href="/crate/android_system_properties/^0.1.5" class="pure-menu-link">
+                android_system_properties ^0.1.5
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/bitflags/^2.0" class="pure-menu-link">
+                bitflags ^2.0
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/jni/^0.22.4" class="pure-menu-link">
+                jni ^0.22.4
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/libc/^0.2.139" class="pure-menu-link">
+                libc ^0.2.139
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/log/^0.4" class="pure-menu-link">
+                log ^0.4
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/ndk/^0.9.0" class="pure-menu-link">
+                ndk ^0.9.0
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/ndk-context/^0.1.1" class="pure-menu-link">
+                ndk-context ^0.1.1
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/ndk-sys/^0.6.0" class="pure-menu-link">
+                ndk-sys ^0.6.0
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/num_enum/^0.7" class="pure-menu-link">
+                num_enum ^0.7
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/simd_cesu8/^1.0.1" class="pure-menu-link">
+                simd_cesu8 ^1.0.1
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                        <i>optional</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/thiserror/^2" class="pure-menu-link">
+                thiserror ^2
+                
+                    <i class="dependencies normal">normal</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/jni/^0.22.4" class="pure-menu-link">
+                jni ^0.22.4
+                
+                    <i class="dependencies dev">dev</i>
+                    
+                
+            </a>
+        </li><li class="pure-menu-item"><a href="/crate/cc/^1.0.42" class="pure-menu-link">
+                cc ^1.0.42
+                
+                    <i class="dependencies build">build</i>
+                    
+                
+            </a>
+        </li>
+                                </ul>
+                            </div>
+                        </li>
+
+                        <li class="pure-menu-heading">Versions</li>
+                        <li class="pure-menu-item">
+                            <div class="pure-menu pure-menu-scrollable sub-menu">
+                                <ul class="pure-menu-list">
+                                    
+                                    
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.6.2"
+                
+                rel="nofollow"
+                class="pure-menu-link warn"
+                 title="docs.rs failed to build android-activity-0.6.2"
+                
+            ><span class="fa fa-solid fa-triangle-exclamation " aria-hidden="true"></span><b>0.6.2</b> (2026-12-18)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.6.1"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.6.1</b> (2026-03-24)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.6.0"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.6.0</b> (2024-04-26)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.5.2"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.5.2</b> (2024-01-30)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.5.1"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.5.1</b> (2023-12-20)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.5.0"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.5.0</b> (2023-10-16)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.5.0-beta.1"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.5.0-beta.1</b> (2023-08-15)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.5.0-beta.0"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.5.0-beta.0</b> (2023-08-15)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.4.3"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.4.3</b> (2023-07-30)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.4.2"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.4.2</b> (2023-06-27)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.4.1"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.4.1</b> (2023-02-15)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.4.0"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.4.0</b> (2022-11-14)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.4.0-beta.1"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.4.0-beta.1</b> (2022-10-11)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.4.0-beta"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.4.0-beta</b> (2022-09-20)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.3.0"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.3.0</b> (2022-09-17)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.2.0"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.2.0</b> (2022-08-25)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.1.1"
+                
+                rel="nofollow"
+                class="pure-menu-link"
+                
+                
+            ><b>0.1.1</b> (2022-07-04)</a>
+        </li>
+        
+         
+        <li class="pure-menu-item">
+            <a
+                href="/crate/android-activity/0.1.0"
+                
+                rel="nofollow"
+                class="pure-menu-link warn"
+                 title="docs.rs failed to build android-activity-0.1.0"
+                
+            ><span class="fa fa-solid fa-triangle-exclamation " aria-hidden="true"></span><b>0.1.0</b> (2022-07-03)</a>
+        </li>
+                                </ul>
+                            </div>
+                        </li>
+
+                        
+                        <li class="pure-menu-heading">Owners</li>
+                        <li class="pure-menu-item"><a href="https://crates.io/users/rib">
+                                    <img src="https://avatars.githubusercontent.com/u/235361?v=4" alt="rib" class="owner">
+                                </a><a href="https://crates.io/users/MarijnS95">
+                                    <img src="https://avatars.githubusercontent.com/u/2325264?v=4" alt="MarijnS95" class="owner">
+                                </a><a href="https://crates.io/users/github:rust-mobile:android-activity-publishers">
+                                    <img src="https://avatars.githubusercontent.com/u/118470275?v=4" alt="github:rust-mobile:android-activity-publishers" class="owner">
+                                </a></li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="pure-u-1 pure-u-sm-17-24 pure-u-md-19-24 package-details" id="main">
+                
+                    <div class="warning">
+                        docs.rs failed to build android-activity-0.6.2
+                        <br>
+                        Please check the
+                        <a href="/crate/android-activity/latest/builds">build logs</a> for more information.
+                        <br>
+                        See <a href="/about/builds">Builds</a> for ideas on how to fix a failed build,
+                        or <a href="/about/metadata">Metadata</a> for how to configure docs.rs builds.
+                        <br>
+                        If you believe this is docs.rs' fault, <a href="https://github.com/rust-lang/docs.rs/issues/new/choose">open an issue</a>.
+                    </div><div class="info">
+                        Visit the last successful build:
+                        <a href="/crate/android-activity/0.6.1">
+                            android-activity-0.6.1
+                        </a>
+                    </div><h1><code>android-activity</code></h1>
+<p><a href="https://github.com/rust-mobile/android-activity/actions/workflows/ci.yml"><img src="https://github.com/rust-mobile/android-activity/actions/workflows/ci.yml/badge.svg" alt="ci" /></a>
+<a href="https://crates.io/crates/android-activity"><img src="https://img.shields.io/crates/v/android-activity.svg" alt="crates.io" /></a>
+<a href="https://docs.rs/android-activity"><img src="https://docs.rs/android-activity/badge.svg" alt="Docs" /></a>
+<a href="https://blog.rust-lang.org/2025/09/18/Rust-1.90.0/"><img src="https://img.shields.io/badge/rustc-1.90.0+-ab6000.svg" alt="MSRV" /></a></p>
+<h2>Overview</h2>
+<p><code>android-activity</code> provides a &quot;glue&quot; layer for building native Rust
+applications on Android, supporting multiple <a href="https://developer.android.com/reference/android/app/Activity"><code>Activity</code></a> base classes.
+It's comparable to <a href="https://developer.android.com/ndk/guides/concepts#naa"><code>android_native_app_glue.c</code></a>
+for C/C++ applications and is an alternative to the <a href="https://crates.io/crates/ndk-glue">ndk-glue</a> crate.</p>
+<p><code>android-activity</code> provides a way to load your crate as a <code>cdylib</code> library via
+the <code>onCreate</code> method of your Android <code>Activity</code> class; run an <code>android_main</code>
+function in a separate thread from the Java main thread and marshal events (such
+as lifecycle events and input events) between Java and your native thread.</p>
+<p>So far it supports <a href="https://developer.android.com/reference/android/app/NativeActivity"><code>NativeActivity</code></a> or <a href="https://developer.android.com/games/agdk/game-activity"><code>GameActivity</code></a> (from the
+<a href="https://developer.android.com/games/agdk/overview">Android Game Development Kit</a>) and there's also interest in supporting a first-party
+<code>RustActivity</code> base class that could be better tailored to the needs of Rust
+applications.</p>
+<h2>Quick Start</h2>
+<p><strong>Cargo.toml:</strong></p>
+<pre><code class="language-toml"><span class="syntax-source syntax-toml"><span class="syntax-punctuation syntax-definition syntax-table syntax-begin syntax-toml">[</span><span class="syntax-meta syntax-tag syntax-table syntax-toml"><span class="syntax-entity syntax-name syntax-table syntax-toml">dependencies</span></span><span class="syntax-punctuation syntax-definition syntax-table syntax-end syntax-toml">]</span>
+<span class="syntax-meta syntax-tag syntax-key syntax-toml"><span class="syntax-entity syntax-name syntax-tag syntax-toml">log</span></span> <span class="syntax-punctuation syntax-definition syntax-key-value syntax-toml">=</span> <span class="syntax-string syntax-quoted syntax-double syntax-basic syntax-toml"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-toml">&quot;</span>0.4<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-toml">&quot;</span></span>
+<span class="syntax-meta syntax-tag syntax-key syntax-toml"><span class="syntax-entity syntax-name syntax-tag syntax-toml">android_logger</span></span> <span class="syntax-punctuation syntax-definition syntax-key-value syntax-toml">=</span> <span class="syntax-string syntax-quoted syntax-double syntax-basic syntax-toml"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-toml">&quot;</span>0.13<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-toml">&quot;</span></span>
+<span class="syntax-meta syntax-tag syntax-key syntax-toml"><span class="syntax-entity syntax-name syntax-tag syntax-toml">android-activity</span></span> <span class="syntax-punctuation syntax-definition syntax-key-value syntax-toml">=</span> <span class="syntax-punctuation syntax-definition syntax-inline-table syntax-begin syntax-toml">{</span> <span class="syntax-meta syntax-tag syntax-key syntax-toml"><span class="syntax-entity syntax-name syntax-tag syntax-toml">version</span></span> <span class="syntax-punctuation syntax-definition syntax-key-value syntax-toml">=</span> <span class="syntax-string syntax-quoted syntax-double syntax-basic syntax-toml"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-toml">&quot;</span>0.6<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-toml">&quot;</span></span><span class="syntax-punctuation syntax-separator syntax-inline-table syntax-toml">,</span> <span class="syntax-meta syntax-tag syntax-key syntax-toml"><span class="syntax-entity syntax-name syntax-tag syntax-toml">features</span></span> <span class="syntax-punctuation syntax-definition syntax-key-value syntax-toml">=</span> <span class="syntax-punctuation syntax-definition syntax-array syntax-begin syntax-toml">[</span> <span class="syntax-string syntax-quoted syntax-double syntax-basic syntax-toml"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-toml">&quot;</span>native-activity<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-toml">&quot;</span></span> <span class="syntax-punctuation syntax-definition syntax-array syntax-end syntax-toml">]</span> <span class="syntax-punctuation syntax-definition syntax-inline-table syntax-end syntax-toml">}</span>
+
+<span class="syntax-punctuation syntax-definition syntax-table syntax-begin syntax-toml">[</span><span class="syntax-meta syntax-tag syntax-table syntax-toml"><span class="syntax-entity syntax-name syntax-table syntax-toml">lib</span></span><span class="syntax-punctuation syntax-definition syntax-table syntax-end syntax-toml">]</span>
+<span class="syntax-meta syntax-tag syntax-key syntax-toml"><span class="syntax-entity syntax-name syntax-tag syntax-toml">crate-type</span></span> <span class="syntax-punctuation syntax-definition syntax-key-value syntax-toml">=</span> <span class="syntax-punctuation syntax-definition syntax-array syntax-begin syntax-toml">[</span><span class="syntax-string syntax-quoted syntax-double syntax-basic syntax-toml"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-toml">&quot;</span>cdylib<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-toml">&quot;</span></span><span class="syntax-punctuation syntax-definition syntax-array syntax-end syntax-toml">]</span>
+</span></code></pre>
+<p><em>Note: that you will need to either specify the <strong>&quot;native-activity&quot;</strong> feature or
+<strong>&quot;game-activity&quot;</strong> feature to identify which <code>Activity</code> base class your
+application is based on</em></p>
+<p><strong>lib.rs:</strong></p>
+<pre><code class="language-rust"><span class="syntax-source syntax-rust"><span class="syntax-keyword syntax-other syntax-rust">use</span> <span class="syntax-meta syntax-path syntax-rust">std<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-path syntax-rust">sync<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>OnceLock<span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+<span class="syntax-keyword syntax-other syntax-rust">use</span> <span class="syntax-meta syntax-path syntax-rust">android_activity<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>AndroidApp<span class="syntax-punctuation syntax-separator syntax-rust">,</span> InputStatus<span class="syntax-punctuation syntax-separator syntax-rust">,</span> MainEvent<span class="syntax-punctuation syntax-separator syntax-rust">,</span> PollEvent</span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+
+<span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> - Called on a dedicated Activity main loop thread, spawned after `android_on_create` returns
+</span><span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> - May be called multiple times if your Activity is destroyed and recreated.
+</span><span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> - Note: this symbol has a &quot;Rust&quot; ABI (default), not &quot;C&quot; ABI.
+</span><span class="syntax-meta syntax-annotation syntax-rust"><span class="syntax-punctuation syntax-definition syntax-annotation syntax-rust">#</span><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">[</span><span class="syntax-variable syntax-annotation syntax-rust">unsafe</span><span class="syntax-meta syntax-annotation syntax-parameters syntax-rust"><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span></span></span><span class="syntax-meta syntax-annotation syntax-parameters syntax-rust"><span class="syntax-meta syntax-group syntax-rust">no_mangle</span></span><span class="syntax-meta syntax-annotation syntax-parameters syntax-rust"><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span></span><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">]</span></span>
+<span class="syntax-meta syntax-function syntax-rust"><span class="syntax-meta syntax-function syntax-rust"><span class="syntax-storage syntax-type syntax-function syntax-rust">fn</span> </span><span class="syntax-entity syntax-name syntax-function syntax-rust">android_main</span></span><span class="syntax-meta syntax-function syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-begin syntax-rust">(</span><span class="syntax-variable syntax-parameter syntax-rust">app</span><span class="syntax-punctuation syntax-separator syntax-rust">:</span> AndroidApp</span><span class="syntax-meta syntax-function syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-end syntax-rust">)</span></span></span></span><span class="syntax-meta syntax-function syntax-rust"> </span><span class="syntax-meta syntax-function syntax-rust"><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+
+    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> `android_main` is tied to your `Activity` lifecycle, not your application lifecycle
+</span>    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> and so it may be called multiple times if your Activity is destroyed and recreated.
+</span>    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span>
+</span>    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> Use a `OnceLock` or similar to ensure that you don&#39;t attempt to initialize global state
+</span>    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> multiple times.
+</span>    <span class="syntax-storage syntax-type syntax-rust">static</span> <span class="syntax-constant syntax-other syntax-rust">APP_ONCE</span><span class="syntax-punctuation syntax-separator syntax-rust">:</span> <span class="syntax-meta syntax-generic syntax-rust">OnceLock<span class="syntax-punctuation syntax-definition syntax-generic syntax-begin syntax-rust">&lt;</span><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span><span class="syntax-punctuation syntax-definition syntax-generic syntax-end syntax-rust">&gt;</span></span> <span class="syntax-keyword syntax-operator syntax-assignment syntax-rust">=</span> <span class="syntax-meta syntax-path syntax-rust">OnceLock<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>new<span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+    <span class="syntax-constant syntax-other syntax-rust">APP_ONCE</span><span class="syntax-punctuation syntax-accessor syntax-dot syntax-rust">.</span><span class="syntax-support syntax-function syntax-rust">get_or_init</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-begin syntax-rust">|</span></span></span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-end syntax-rust">|</span></span> </span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+        <span class="syntax-meta syntax-path syntax-rust">android_logger<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>init_once<span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-meta syntax-path syntax-rust">android_logger<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-path syntax-rust">Config<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>default<span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-accessor syntax-dot syntax-rust">.</span><span class="syntax-support syntax-function syntax-rust">with_min_level</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-meta syntax-path syntax-rust">log<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-path syntax-rust">Level<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>Info</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+    </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+
+    <span class="syntax-keyword syntax-control syntax-rust">loop</span> <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+        app<span class="syntax-punctuation syntax-accessor syntax-dot syntax-rust">.</span><span class="syntax-support syntax-function syntax-rust">poll_events</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-support syntax-type syntax-rust">Some</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-meta syntax-path syntax-rust">std<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-path syntax-rust">time<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-path syntax-rust">Duration<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>from_millis<span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-constant syntax-numeric syntax-integer syntax-decimal syntax-rust">500</span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span> <span class="syntax-comment syntax-block syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">/*</span> timeout <span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">*/</span></span><span class="syntax-punctuation syntax-separator syntax-rust">,</span> <span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-begin syntax-rust">|</span></span></span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-variable syntax-parameter syntax-rust">event</span><span class="syntax-punctuation syntax-section syntax-parameters syntax-end syntax-rust">|</span></span> </span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+            <span class="syntax-keyword syntax-control syntax-rust">match</span> event <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+                <span class="syntax-meta syntax-path syntax-rust">PollEvent<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>Wake <span class="syntax-keyword syntax-operator syntax-rust">=&gt;</span> <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span> <span class="syntax-meta syntax-path syntax-rust">log<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>info<span class="syntax-keyword syntax-operator syntax-logical syntax-rust">!</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-string syntax-quoted syntax-double syntax-rust"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-rust">&quot;</span>Early wake up<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-rust">&quot;</span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span> </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span><span class="syntax-punctuation syntax-separator syntax-rust">,</span>
+                <span class="syntax-meta syntax-path syntax-rust">PollEvent<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>Timeout <span class="syntax-keyword syntax-operator syntax-rust">=&gt;</span> <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span> <span class="syntax-meta syntax-path syntax-rust">log<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>info<span class="syntax-keyword syntax-operator syntax-logical syntax-rust">!</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-string syntax-quoted syntax-double syntax-rust"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-rust">&quot;</span>Hello, World!<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-rust">&quot;</span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span> </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span><span class="syntax-punctuation syntax-separator syntax-rust">,</span>
+                <span class="syntax-meta syntax-path syntax-rust">PollEvent<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>Main<span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span>main_event</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span> <span class="syntax-keyword syntax-operator syntax-rust">=&gt;</span> <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+                    <span class="syntax-meta syntax-path syntax-rust">log<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>info<span class="syntax-keyword syntax-operator syntax-logical syntax-rust">!</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-string syntax-quoted syntax-double syntax-rust"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-rust">&quot;</span>Main event: {:?}<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-rust">&quot;</span></span><span class="syntax-punctuation syntax-separator syntax-rust">,</span> main_event</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+                    <span class="syntax-keyword syntax-control syntax-rust">match</span> main_event <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+                        <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> Once you receive a `Destroy` event, your `AndroidApp` will no longer
+</span>                        <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> be associated with any `Activity` and it&#39;s methods will effectively be no-ops.
+</span>                        <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span>
+</span>                        <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> You should return from `android_main` and if your `Activity` gets recreated then
+</span>                        <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> a new `AndroidApp` will be passed to a new invocation of `android_main`.
+</span>                        <span class="syntax-meta syntax-path syntax-rust">MainEvent<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>Destroy <span class="syntax-keyword syntax-operator syntax-rust">=&gt;</span> <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span> <span class="syntax-keyword syntax-control syntax-rust">return</span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span> </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span>
+                        <span class="syntax-keyword syntax-operator syntax-rust">_</span> <span class="syntax-keyword syntax-operator syntax-rust">=&gt;</span> <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span></span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span>
+                    </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span>
+                </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span><span class="syntax-punctuation syntax-separator syntax-rust">,</span>
+                <span class="syntax-keyword syntax-operator syntax-rust">_</span> <span class="syntax-keyword syntax-operator syntax-rust">=&gt;</span> <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span></span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span>
+            </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span>
+
+            app<span class="syntax-punctuation syntax-accessor syntax-dot syntax-rust">.</span><span class="syntax-support syntax-function syntax-rust">input_events</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-begin syntax-rust">|</span></span></span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-variable syntax-parameter syntax-rust">event</span><span class="syntax-punctuation syntax-section syntax-parameters syntax-end syntax-rust">|</span></span> </span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+                <span class="syntax-meta syntax-path syntax-rust">log<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>info<span class="syntax-keyword syntax-operator syntax-logical syntax-rust">!</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-string syntax-quoted syntax-double syntax-rust"><span class="syntax-punctuation syntax-definition syntax-string syntax-begin syntax-rust">&quot;</span>Input Event: {event:?}<span class="syntax-punctuation syntax-definition syntax-string syntax-end syntax-rust">&quot;</span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+                <span class="syntax-meta syntax-path syntax-rust">InputStatus<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>Unhandled
+            </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+        </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+    </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span>
+</span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span></span>
+</span></code></pre>
+<pre><code class="language-sh"><span class="syntax-source syntax-shell syntax-bash"><span class="syntax-meta syntax-function-call syntax-shell"><span class="syntax-variable syntax-function syntax-shell">rustup</span></span><span class="syntax-meta syntax-function-call syntax-arguments syntax-shell"> target add aarch64-linux-android</span>
+<span class="syntax-meta syntax-function-call syntax-shell"><span class="syntax-variable syntax-function syntax-shell">cargo</span></span><span class="syntax-meta syntax-function-call syntax-arguments syntax-shell"> install cargo-apk</span>
+<span class="syntax-meta syntax-function-call syntax-shell"><span class="syntax-variable syntax-function syntax-shell">cargo</span></span><span class="syntax-meta syntax-function-call syntax-arguments syntax-shell"> apk run</span>
+<span class="syntax-meta syntax-function-call syntax-shell"><span class="syntax-variable syntax-function syntax-shell">adb</span></span><span class="syntax-meta syntax-function-call syntax-arguments syntax-shell"> logcat example:V <span class="syntax-keyword syntax-operator syntax-regexp syntax-quantifier syntax-shell">*</span>:S</span>
+</span></code></pre>
+<p><em>Note: although <code>cargo apk</code> is convenient for this quick start example, it's
+generally recommended that you should use a more-standard, Gradle-based build
+system for your Android application and use something like <code>cargo ndk</code> for
+building your Rust code into a <code>cdylib</code> that is then packaged via Gradle.</em></p>
+<h2>Full Examples</h2>
+<p>See <a href="https://github.com/rust-mobile/rust-android-examples">this collection of
+examples</a> (based on both
+<code>GameActivity</code> and <code>NativeActivity</code>).</p>
+<p>Each example is a standalone Android Studio project that can serve as a
+convenient template for starting a new project.</p>
+<p>For the examples based on middleware frameworks (Winit or Egui) they also
+aim to demonstrate how it's possible to write portable code that will run on
+Android and other systems.</p>
+<h2>Optional <code>android_on_create</code> entry point</h2>
+<p><code>android-activity</code> also supports an optional <code>android_on_create</code> entry point
+that gets called from the <code>Activity.onCreate()</code> callback before <code>android_main()</code>
+is called.</p>
+<p><code>android_on_create</code> is called from the Java main / UI thread before the
+<code>android_main</code> thread is spawned.</p>
+<p>Considering that many Android SDK APIs (such as <code>android.view.View</code>) must be
+accessed from the main thread, <code>android_on_create</code> can be a good place to do any
+setup work that needs to be done on the Java main thread.</p>
+<p>For example:</p>
+<pre><code class="language-rust"><span class="syntax-source syntax-rust"><span class="syntax-keyword syntax-other syntax-rust">use</span> <span class="syntax-meta syntax-path syntax-rust">std<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-path syntax-rust">sync<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>OnceLock<span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+<span class="syntax-keyword syntax-other syntax-rust">use</span> <span class="syntax-meta syntax-path syntax-rust">jni<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>JavaVM<span class="syntax-punctuation syntax-separator syntax-rust">,</span> <span class="syntax-meta syntax-path syntax-rust">objects<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>JObject</span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+
+<span class="syntax-meta syntax-annotation syntax-rust"><span class="syntax-punctuation syntax-definition syntax-annotation syntax-rust">#</span><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">[</span><span class="syntax-variable syntax-annotation syntax-rust">unsafe</span><span class="syntax-meta syntax-annotation syntax-parameters syntax-rust"><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span></span></span><span class="syntax-meta syntax-annotation syntax-parameters syntax-rust"><span class="syntax-meta syntax-group syntax-rust">no_mangle</span></span><span class="syntax-meta syntax-annotation syntax-parameters syntax-rust"><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span></span><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">]</span></span>
+<span class="syntax-meta syntax-function syntax-rust"><span class="syntax-meta syntax-function syntax-rust"><span class="syntax-storage syntax-type syntax-function syntax-rust">fn</span> </span><span class="syntax-entity syntax-name syntax-function syntax-rust">android_on_create</span></span><span class="syntax-meta syntax-function syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-begin syntax-rust">(</span><span class="syntax-variable syntax-parameter syntax-rust">state</span><span class="syntax-punctuation syntax-separator syntax-rust">:</span> <span class="syntax-keyword syntax-operator syntax-rust">&amp;</span><span class="syntax-meta syntax-path syntax-rust">android_activity<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>OnCreateState</span><span class="syntax-meta syntax-function syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-end syntax-rust">)</span></span></span></span><span class="syntax-meta syntax-function syntax-rust"> </span><span class="syntax-meta syntax-function syntax-rust"><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+
+    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> `android_on_create` is tied to your `Activity` lifecycle, not your application lifecycle
+</span>    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> and so it may be called multiple times if your activity is destroyed and recreated.
+</span>    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span>
+</span>    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> Use a `OnceLock` or similar to ensure that you don&#39;t attempt to initialize global state
+</span>    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> multiple times.
+</span>    <span class="syntax-storage syntax-type syntax-rust">static</span> <span class="syntax-constant syntax-other syntax-rust">APP_ONCE</span><span class="syntax-punctuation syntax-separator syntax-rust">:</span> <span class="syntax-meta syntax-generic syntax-rust">OnceLock<span class="syntax-punctuation syntax-definition syntax-generic syntax-begin syntax-rust">&lt;</span><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span><span class="syntax-punctuation syntax-definition syntax-generic syntax-end syntax-rust">&gt;</span></span> <span class="syntax-keyword syntax-operator syntax-assignment syntax-rust">=</span> <span class="syntax-meta syntax-path syntax-rust">OnceLock<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>new<span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+    <span class="syntax-constant syntax-other syntax-rust">APP_ONCE</span><span class="syntax-punctuation syntax-accessor syntax-dot syntax-rust">.</span><span class="syntax-support syntax-function syntax-rust">get_or_init</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-begin syntax-rust">|</span></span></span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-function syntax-parameters syntax-rust"><span class="syntax-punctuation syntax-section syntax-parameters syntax-end syntax-rust">|</span></span> </span><span class="syntax-meta syntax-function syntax-closure syntax-rust"><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span>
+        <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> Initialize logging...
+</span>    </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+    <span class="syntax-storage syntax-type syntax-rust">let</span> vm <span class="syntax-keyword syntax-operator syntax-assignment syntax-rust">=</span> <span class="syntax-storage syntax-modifier syntax-rust">unsafe</span> <span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-rust">{</span> <span class="syntax-meta syntax-path syntax-rust">JavaVM<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>from_raw<span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span>state<span class="syntax-punctuation syntax-accessor syntax-dot syntax-rust">.</span><span class="syntax-support syntax-function syntax-rust">vm_as_ptr</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span><span class="syntax-punctuation syntax-accessor syntax-dot syntax-rust">.</span><span class="syntax-support syntax-function syntax-rust">cast</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span> </span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span><span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+    <span class="syntax-storage syntax-type syntax-rust">let</span> activity <span class="syntax-keyword syntax-operator syntax-assignment syntax-rust">=</span> state<span class="syntax-punctuation syntax-accessor syntax-dot syntax-rust">.</span><span class="syntax-support syntax-function syntax-rust">activity_as_ptr</span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-begin syntax-rust">(</span></span><span class="syntax-meta syntax-group syntax-rust"><span class="syntax-punctuation syntax-section syntax-group syntax-end syntax-rust">)</span></span> <span class="syntax-keyword syntax-operator syntax-rust">as</span> <span class="syntax-meta syntax-path syntax-rust">jni<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span><span class="syntax-meta syntax-path syntax-rust">sys<span class="syntax-punctuation syntax-accessor syntax-rust">::</span></span>jobject<span class="syntax-punctuation syntax-terminator syntax-rust">;</span>
+    <span class="syntax-comment syntax-line syntax-double-slash syntax-rust"><span class="syntax-punctuation syntax-definition syntax-comment syntax-rust">//</span> Do some other setup work on the Java main thread before `android_main` starts running
+</span></span><span class="syntax-meta syntax-block syntax-rust"><span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-rust">}</span></span></span>
+</span></code></pre>
+<p><em>(Note: there is also an <code>AndroidApp::run_on_java_main_thread()</code> method that
+gives another way to run code on the Java main thread for some use cases)</em></p>
+<h2>Should I use NativeActivity or GameActivity?</h2>
+<p>To learn more about the <code>NativeActivity</code> class that's shipped with Android see
+<a href="https://developer.android.com/ndk/guides/concepts#naa">here</a>.</p>
+<p>To learn more about the <code>GameActivity</code> class that's part of the <a href="https://developer.android.com/games/agdk/overview">Android Game
+Developer's Kit</a> and also see a comparison with <code>NativeActivity</code> see
+<a href="https://developer.android.com/games/agdk/game-activity">here</a></p>
+<p>Generally speaking, if unsure, <code>NativeActivity</code> may be more convenient to start
+with since you may not need to compile/link any Java or Kotlin code, but
+GameActivity is likely to be the better longer-term choice, due to being based
+on <code>AppCompatActivity</code> and having built in support for input methods (such as
+onscreen keyboards).</p>
+<h3>NativeActivity</h3>
+<ul>
+<li>Good for: Simple apps, quick prototyping, limited text input support</li>
+<li>Setup: Just add the feature flag</li>
+<li>Limitations: No built-in input method support (can only receive physical key
+events from soft keyboards that typically only allows basic ascii input)</li>
+</ul>
+<p>The unique advantage of the <code>NativeActivity</code> class is that it's shipped as part
+of the Android OS and so you can use it without needing to compile or link any
+Java or Kotlin code.</p>
+<p><code>NativeActivity</code> is technically the only way to build a native Android
+application purely in Rust without any Java or Kotlin code at all.</p>
+<p>The most significant limitation of <code>NativeActivity</code> is that it doesn't have
+built-in support for input methods (such as onscreen keyboards) and so it's
+often not a good choice for applications that need to support text input.</p>
+<p>Since some soft keyboards will deliver physical key events for basic ascii input
+then <code>NativeActivity</code> can enable basic text input for prototyping but this is
+unlikely to be sufficient for production applications.</p>
+<p>For advanced use cases, it would be possible to provide custom <code>InputConnection</code>
+support in conjunction with <code>NativeActivity</code> but this isn't something that
+<code>android-activity</code> provides out of the box currently.</p>
+<h3>GameActivity</h3>
+<ul>
+<li>Good for: Apps needing text input, modern AndroidX features</li>
+<li>Setup requirements:
+<ul>
+<li>Add gradle dependency: <code>androidx.games:games-activity:4.4.0</code></li>
+<li>Enable the <code>game-activity</code> feature in Cargo.toml</li>
+<li><strong>Important</strong>: Do NOT enable prefab support <a href="#don&#x27;t-compile-and-link-the-upstream-gameactivity-prefab-c-glue-layer">details here</a></li>
+</ul>
+</li>
+<li>Provides: IME support, AppCompatActivity features</li>
+</ul>
+<p><code>GameActivity</code> has built in support for input methods via the <code>GameTextInput</code>
+library and so is a better choice for applications that need to support text
+input.</p>
+<p><code>GameActivity</code> allows you to update the <code>ImeOptions</code> and actions associated with
+the soft keyboard as well as receive IME span updates for tracking the user's
+text input state.</p>
+<p><code>GameActivity</code> is based on the <a href="https://developer.android.com/reference/androidx/appcompat/app/AppCompatActivity"><code>AppCompatActivity</code></a> class, which is a standard
+Jetpack / AndroidX class that offers a lot of built-in functionality to help
+with compatibility across different Android versions and devices.</p>
+<h3>Game Activity Library Version</h3>
+<p><code>android-activity</code> currently supports the <a href="https://developer.android.com/jetpack/androidx/releases/games"><code>GameActivity</code> 4.4.0 Jetpack
+library</a> and is
+backwards compatible with the previous <code>4.0.0</code> stable release. We can't
+guarantee that the next 4.x stable release will be compatible, but it's fairly
+likely that it will be.</p>
+<p>Your Android package should depend on <code>androidx.games:games-activity:4.4.0</code> from
+Google's Maven repository.</p>
+<p>Read the upstream <a href="https://developer.android.com/games/agdk/game-activity/get-started">GameActivity getting
+started</a>
+guide for more details on how to add the GameActivity library to your project.</p>
+<h4>Don't compile and link the upstream GameActivity 'prefab' (C++ glue) layer</h4>
+<p><strong>Important</strong>: Do <em>not</em> follow upstream instructions to enable native prefab
+support for <code>GameActivity</code> that will compile and link the upstream C++ glue
+layer as part of your build. The upstream glue layer is not directly compatible
+with <code>android-activity</code> which provides its own native glue layer that integrates
+with Rust.</p>
+<p>I.e. you do <em>not</em> need to enable prefabs via your <code>build.gradle</code> file:</p>
+<pre><code class="language-gradle"><span class="syntax-source syntax-groovy">buildFeatures <span class="syntax-meta syntax-block syntax-groovy"><span class="syntax-punctuation syntax-section syntax-block syntax-begin syntax-groovy">{</span>
+  prefab <span class="syntax-constant syntax-language syntax-groovy">true</span>
+<span class="syntax-punctuation syntax-section syntax-block syntax-end syntax-groovy">}</span></span>
+</span></code></pre>
+<p>and do <em>not</em> add a snippet like this to your <code>CMakeLists.txt</code> file:</p>
+<pre><code class="language-cmake"><span class="syntax-text syntax-plain">find_package(game-activity REQUIRED CONFIG)
+target_link_libraries(${PROJECT_NAME} PUBLIC log android
+game-activity::game-activity_static)
+</span></code></pre>
+<h3>Planning to Implement an Activity Subclass</h3>
+<p>It's not possible to subclass an Activity from Rust / JNI code alone.</p>
+<p>Keep in mind that Android's design directs many events via the <code>Activity</code> class
+which can only be processed by overloading some associated <code>Activity</code> method, so
+if you want to handle those events then you will need to implement an <code>Activity</code>
+subclass and overload the relevant methods.</p>
+<p>Most moderately complex applications will eventually need to define their own
+<code>Activity</code> subclass (either subclassing <code>NativeActivity</code> or <code>GameActivity</code>)
+which will require compiling at least a small amount of Java or Kotlin code.</p>
+<p><em>At the end of the day, Android's application programming model is fundamentally
+based around a Java VM running Java/Kotlin code that can optionally call into
+native code (not the other way around).</em></p>
+<h2>Design Summary / Motivation behind android-activity</h2>
+<p>Prior to working on <code>android-activity</code>, the existing glue crates available for
+building standalone Rust applications on Android were found to have a number of
+technical limitations that this crate aimed to solve:</p>
+<ol>
+<li>
+<p><strong>Support alternative Activity classes</strong>: Prior glue crates were based on
+<code>NativeActivity</code> and their API precluded supporting alternatives. In
+particular there was an interest in the <a href="https://developer.android.com/games/agdk/game-activity"><code>GameActivity</code></a> class in conjunction
+with its <a href="https://developer.android.com/games/agdk/add-support-for-text-input"><code>GameTextInput</code></a> library that can facilitate onscreen keyboard
+support. This also allows building applications based on the standard
+<a href="https://developer.android.com/reference/androidx/appcompat/app/AppCompatActivity"><code>AppCompatActivity</code></a> base class which isn't possible with <code>NativeActivity</code>.
+Finally there was interest in paving the way towards supporting a first-party
+<code>RustActivity</code> that could be best tailored towards the needs of Rust
+applications on Android.</p>
+</li>
+<li>
+<p><strong>Encapsulate IPC + synchronization between the native thread and the JVM thread</strong>:
+For example with <code>ndk-glue</code> the application itself needs to avoid
+race conditions between the native and Java thread by following a locking
+convention) and it wasn't clear how this would extend to support other
+requests (like state saving) that also require synchronization.</p>
+</li>
+<li>
+<p><strong>Avoid static global state</strong>: Keeping in mind the possibility of supporting
+applications with multiple native activities there was interest in having an
+API that didn't rely on global statics to track top-level state. Instead of
+having global getters for state then <code>android-activity</code> passes an explicit
+<code>app: AndroidApp</code> argument to the entry point that encapsulates the state
+connected with a single <code>Activity</code>.</p>
+<p>It's possible to write an application with <code>android-activity</code> that can
+gracefully handle repeated create -&gt; run -&gt; destroy cycles of the <code>Activity</code>
+due to its avoidance of global state. Theoretically you could even run
+multiple <code>Activity</code> instances at the same (though since <code>NativeActivity</code> and
+<code>GameActivity</code> were designed for fullscreen games, that only need a single
+Activity, this is not a common use case).</p>
+</li>
+</ol>
+<h2>MSRV</h2>
+<p>The library and Android test app require Rust 1.90.0 or newer. The test
+app uses <code>jbindgen</code> to generate JNI bindings at build time.</p>
+<p>We aim to (at least) support stable releases of Rust from the last three months.
+Rust has a 6 week release cycle which means we will support the last three
+stable releases. For example, when Rust 1.69 is released we would limit our
+<code>rust-version</code> to 1.67.</p>
+<p>We will only bump the <code>rust-version</code> at the point where we either depend on a
+new features or a dependency has increased its MSRV, and we won't be greedy. In
+other words we will only set the MSRV to the lowest version that's <em>needed</em>.</p>
+<p>MSRV updates are not considered to be inherently semver breaking (unless a new
+feature is exposed in the public API) and so a <code>rust-version</code> change may happen
+in patch releases.</p>
+<h2>Game Activity Library Versioning Policy</h2>
+<p>Any single release of <code>android-activity</code> will support a specific version of the
+Game Activity Jetpack / AndroidX library (documented above).</p>
+<p>The required version of the Game Activity library does not form part of our Rust
+semver contract, since it doesn't affect the public Rust API of
+<code>android-activity</code>.</p>
+<p>This means that a new patch release of <code>android-activity</code> may update the
+required version of <code>GameActivity</code>, which may require users to update how they
+package their application.</p>
+<p>This is similar to how MSRV updates work, where new toolchain requirements can
+affect how you build your application but that change is orthogonal to the
+public API of the crate.</p>
+
+
+                </div>
+        </div>
+    </div></body>
+</html>

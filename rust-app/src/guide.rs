@@ -1,0 +1,359 @@
+//! The TV guide's data: match playlist channels to an XMLTV guide, keep the
+//! programmes near now, and lay them out on one shared time axis.
+//!
+//! The engine (`hightv_core::xmltv`) owns the parsing, matching and time
+//! parsing. This module turns its output into flat, absolutely positioned
+//! blocks: Slint never needs a nested model, and every layout decision here
+//! is testable on the host.
+
+use std::collections::HashMap;
+
+use hightv_core::xmltv;
+
+use crate::home;
+
+/// The visible window: 7 half-hour slots, starting half an hour before now
+/// (so the now-line is never pinned to the left edge).
+pub const SLOTS: i64 = 7;
+pub const SLOT_SECONDS: i64 = 1800;
+pub const WINDOW_SECONDS: i64 = SLOTS * SLOT_SECONDS;
+/// Horizontal px per slot (the old Compose guide's 210dp).
+pub const SLOT_WIDTH: f32 = 210.0;
+pub const PX_PER_SECOND: f32 = SLOT_WIDTH / SLOT_SECONDS as f32;
+/// Programmes are kept this far ahead so blocks straddling the window edge
+/// keep their full titles and times.
+pub const HORIZON_SECONDS: i64 = 6 * 3600;
+/// The gap between neighbouring programme blocks.
+const BLOCK_GAP: f32 = 3.0;
+const MIN_BLOCK_WIDTH: f32 = 8.0;
+
+/// One playlist channel as the guide matcher needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelEntry {
+    pub name: String,
+    pub url: String,
+    /// `tvg-id`: the guide's own channel id, when the playlist has one.
+    pub id: String,
+    /// `tvg-shift` in seconds: the guide's offset for this channel.
+    pub shift: i64,
+}
+
+/// One programme of a row, in guide time (shift already applied).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramSpan {
+    pub start: i64,
+    pub stop: i64,
+    pub title: String,
+}
+
+/// A channel row: the channel and every programme kept for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowData {
+    pub name: String,
+    pub url: String,
+    pub programs: Vec<ProgramSpan>,
+}
+
+/// One rendered programme block. `row`/`position` identify it inside the row
+/// so the UI can compare them with the focus indices.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Block {
+    pub row: usize,
+    pub position: usize,
+    pub start: i64,
+    pub stop: i64,
+    pub x: f32,
+    pub width: f32,
+    pub title: String,
+    pub time_label: String,
+    pub live: bool,
+    /// How far through a live programme we are, 0.0..1.0 (0 when not live).
+    pub progress: f32,
+}
+
+/// A rendered channel row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowInfo {
+    pub name: String,
+    pub url: String,
+    pub program_count: usize,
+}
+
+/// Everything the Guide screen renders for one moment in time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GuideLayout {
+    pub rows: Vec<RowInfo>,
+    pub blocks: Vec<Block>,
+    pub axis: Vec<String>,
+    pub now_x: f32,
+    pub subtitle: String,
+}
+
+/// `tvg-shift` is a guide offset in hours: "+1", "-2", "0.5".
+pub fn shift_seconds(value: &str) -> i64 {
+    let value = value.trim();
+    let value = value.strip_prefix('+').unwrap_or(value);
+    (value.parse::<f64>().unwrap_or(0.0) * 3600.0) as i64
+}
+
+/// The start of the visible window: half an hour before now, on the grid.
+pub fn window_start(now: i64) -> i64 {
+    (now / SLOT_SECONDS) * SLOT_SECONDS - SLOT_SECONDS
+}
+
+/// Match the playlist against the guide and keep the programmes of the
+/// linked channels. Rows come back in playlist order; channels the guide
+/// cannot be matched to are left out.
+pub fn build(channels: &[ChannelEntry], guide_xml: &str, now: i64) -> Vec<RowData> {
+    let guide_channels = xmltv::parse_channels(guide_xml);
+    let entries: Vec<(String, String, String)> = channels
+        .iter()
+        .map(|channel| (channel.url.clone(), channel.name.clone(), channel.id.clone()))
+        .collect();
+    let links = xmltv::resolve(&entries, &guide_channels);
+    if links.is_empty() {
+        return Vec::new();
+    }
+    let mut wanted: Vec<String> = links.iter().map(|(_, id)| id.clone()).collect();
+    wanted.sort();
+    wanted.dedup();
+    let programs = xmltv::parse(guide_xml, &wanted, now, HORIZON_SECONDS);
+
+    // The id is matched case-insensitively (guide ids are free-form).
+    let mut by_id: HashMap<String, Vec<&xmltv::Program>> = HashMap::new();
+    for program in &programs {
+        by_id
+            .entry(program.channel.to_ascii_lowercase())
+            .or_default()
+            .push(program);
+    }
+    let link_of: HashMap<&str, &str> = links
+        .iter()
+        .map(|(url, id)| (url.as_str(), id.as_str()))
+        .collect();
+
+    let mut rows = Vec::new();
+    for channel in channels {
+        let Some(id) = link_of.get(channel.url.as_str()) else {
+            continue;
+        };
+        let Some(list) = by_id.get(&id.to_ascii_lowercase()) else {
+            continue;
+        };
+        let programs: Vec<ProgramSpan> = list
+            .iter()
+            .map(|program| ProgramSpan {
+                start: program.start + channel.shift,
+                stop: program.stop + channel.shift,
+                title: program.title.clone(),
+            })
+            .collect();
+        if programs.is_empty() {
+            continue;
+        }
+        rows.push(RowData {
+            name: channel.name.clone(),
+            url: channel.url.clone(),
+            programs,
+        });
+    }
+    rows
+}
+
+/// Lay the rows out over the window around `now`. Only programmes that
+/// intersect the window become blocks; their x/width are px from the left of
+/// the timeline, clipped to the window's edges.
+pub fn layout(rows: &[RowData], now: i64, utc_offset: i64) -> GuideLayout {
+    let start = window_start(now);
+    let end = start + WINDOW_SECONDS;
+    let mut blocks = Vec::new();
+    let mut infos = Vec::new();
+    for row in rows {
+        let first = blocks.len();
+        for program in &row.programs {
+            let from = program.start.max(start);
+            let to = program.stop.min(end);
+            if to <= from {
+                continue;
+            }
+            let live = now >= program.start && now < program.stop;
+            let progress = if live {
+                let span = (program.stop - program.start).max(1) as f32;
+                (((now - program.start) as f32) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            blocks.push(Block {
+                row: infos.len(),
+                position: blocks.len() - first,
+                start: program.start,
+                stop: program.stop,
+                x: (from - start) as f32 * PX_PER_SECOND,
+                width: (((to - from) as f32 * PX_PER_SECOND) - BLOCK_GAP).max(MIN_BLOCK_WIDTH),
+                title: program.title.clone(),
+                time_label: format!(
+                    "{} – {}",
+                    home::time_text(program.start, utc_offset),
+                    home::time_text(program.stop, utc_offset)
+                ),
+                live,
+                progress,
+            });
+        }
+        if blocks.len() > first {
+            infos.push(RowInfo {
+                name: row.name.clone(),
+                url: row.url.clone(),
+                program_count: blocks.len() - first,
+            });
+        }
+    }
+    let axis = (0..SLOTS)
+        .map(|slot| home::time_text(start + slot * SLOT_SECONDS, utc_offset))
+        .collect();
+    GuideLayout {
+        subtitle: format!("{} channels · {} programmes", infos.len(), blocks.len()),
+        rows: infos,
+        blocks,
+        axis,
+        now_x: ((now - start) as f32 * PX_PER_SECOND).clamp(0.0, WINDOW_SECONDS as f32 * PX_PER_SECOND),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GUIDE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="one.tv"><display-name>One</display-name></channel>
+  <channel id="two.tv"><display-name>Two</display-name></channel>
+  <programme start="20261222170000 +0000" stop="20261222180000 +0000" channel="one.tv">
+    <title>Early Show</title>
+  </programme>
+  <programme start="20261222180000 +0000" stop="20261222190000 +0000" channel="one.tv">
+    <title>Evening News</title>
+  </programme>
+  <programme start="20261222190000 +0000" stop="20261222200000 +0000" channel="one.tv">
+    <title>Film Night</title>
+  </programme>
+  <programme start="20261222183000 +0000" stop="20261222190000 +0000" channel="two.tv">
+    <title>Match of the Day</title>
+  </programme>
+  <programme start="20261223080000 +0000" stop="20261223090000 +0000" channel="two.tv">
+    <title>Tomorrow</title>
+  </programme>
+</tv>"#;
+
+    fn at(text: &str) -> i64 {
+        xmltv::parse_time(text).unwrap()
+    }
+
+    fn entry(name: &str, url: &str, id: &str, shift: i64) -> ChannelEntry {
+        ChannelEntry {
+            name: name.into(),
+            url: url.into(),
+            id: id.into(),
+            shift,
+        }
+    }
+
+    #[test]
+    fn shifts_parse_as_hours() {
+        assert_eq!(shift_seconds(""), 0);
+        assert_eq!(shift_seconds("+1"), 3600);
+        assert_eq!(shift_seconds("-2"), -7200);
+        assert_eq!(shift_seconds("0.5"), 1800);
+        assert_eq!(shift_seconds("junk"), 0);
+    }
+
+    #[test]
+    fn build_links_playlist_channels_to_the_guide() {
+        let channels = vec![
+            entry("One", "u1", "one.tv", 0),
+            entry("Two HD", "u2", "", 3600),
+            entry("Unlinked", "u3", "nope.tv", 0),
+        ];
+        let now = at("20261222181500 +0000");
+        let rows = build(&channels, GUIDE, now);
+        assert_eq!(rows.len(), 2, "the unlinked channel is left out");
+        assert_eq!(rows[0].url, "u1");
+        assert_eq!(rows[1].url, "u2", "matched by display name, not tvg-id");
+        // u2's guide is shifted an hour forward by tvg-shift.
+        let first = &rows[1].programs[0];
+        assert_eq!(first.start, at("20261222193000 +0000"));
+        assert_eq!(first.stop, at("20261222200000 +0000"));
+    }
+
+    #[test]
+    fn build_without_a_match_is_empty() {
+        let channels = vec![entry("Nobody", "u", "nobody.tv", 0)];
+        assert!(build(&channels, GUIDE, at("20261222181500 +0000")).is_empty());
+        assert!(build(&[], GUIDE, at("20261222181500 +0000")).is_empty());
+    }
+
+    #[test]
+    fn layout_clips_to_the_window_and_positions_blocks() {
+        let now = at("20261222181500 +0000"); // window 17:30 - 21:00
+        let rows = build(
+            &[entry("One", "u1", "one.tv", 0)],
+            GUIDE,
+            now,
+        );
+        let layout = layout(&rows, now, 0);
+        assert_eq!(layout.rows.len(), 1);
+        assert_eq!(layout.rows[0].program_count, 3);
+        let blocks = &layout.blocks;
+        // 17:00-18:00 is clipped to 17:30: x = 0, width = 30 min - gap.
+        assert_eq!(blocks[0].start, at("20261222170000 +0000"));
+        assert_eq!(blocks[0].x, 0.0);
+        assert!((blocks[0].width - (SLOT_WIDTH - BLOCK_GAP)).abs() < 0.01);
+        // 18:00-19:00 starts half an hour in: x = one slot.
+        assert!((blocks[1].x - SLOT_WIDTH).abs() < 0.01);
+        assert!((blocks[1].width - (2.0 * SLOT_WIDTH - BLOCK_GAP)).abs() < 0.01);
+        assert_eq!(blocks[1].position, 1);
+        assert_eq!(blocks[1].row, 0);
+        assert!(blocks[1].time_label.starts_with("18:00"));
+        // now is 18:15, so the 18:00 show is live.
+        assert!(blocks[1].live);
+        assert!(!blocks[2].live);
+        // 18:15 is 25% through the live 18:00-19:00 show; not-live blocks 0.
+        assert!((blocks[1].progress - 0.25).abs() < 0.001);
+        assert_eq!(blocks[0].progress, 0.0);
+        assert_eq!(blocks[2].progress, 0.0);
+        // The now-line is 45 minutes into the window.
+        assert!((layout.now_x - (45.0 * 60.0 * PX_PER_SECOND)).abs() < 0.01);
+        // The axis starts at the window's first slot.
+        assert_eq!(layout.axis.len(), SLOTS as usize);
+        assert_eq!(layout.axis[0], "17:30");
+        assert_eq!(layout.axis[1], "18:00");
+        assert_eq!(layout.subtitle, "1 channels · 3 programmes");
+    }
+
+    #[test]
+    fn layout_shifts_labels_with_the_local_offset() {
+        let now = at("20261222181500 +0000");
+        let rows = build(&[entry("One", "u1", "one.tv", 0)], GUIDE, now);
+        let layout = layout(&rows, now, 3600);
+        assert_eq!(layout.axis[0], "18:30");
+        assert_eq!(layout.axis[1], "19:00");
+        assert!(layout.blocks[1].time_label.starts_with("19:00"));
+    }
+
+    #[test]
+    fn layout_skips_rows_with_nothing_in_the_window() {
+        let now = at("20261222181500 +0000");
+        let rows = vec![RowData {
+            name: "Late".into(),
+            url: "u".into(),
+            programs: vec![ProgramSpan {
+                start: at("20261223080000 +0000"),
+                stop: at("20261223090000 +0000"),
+                title: "Tomorrow".into(),
+            }],
+        }];
+        let layout = layout(&rows, now, 0);
+        assert!(layout.rows.is_empty());
+        assert!(layout.blocks.is_empty());
+    }
+}

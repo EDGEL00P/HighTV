@@ -1,0 +1,229 @@
+// One title's metadata (StreamX detail): title, facts line, genres, cast,
+// synopsis and where-to-watch, with loading / content / empty / error states.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct MovieDetailInfo {
+    title: string,
+    kind: string,
+    year: string,
+    runtime: string,
+    rating: string,
+    genres: string,
+    director: string,
+    cast: string,
+    synopsis: string,
+    where-to-watch: string,
+}
+
+export component MovieDetailScreen inherits FocusScope {
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <MovieDetailInfo> detail;
+    in property <string> clock-text: "";
+
+    callback retry();
+    callback back();
+    callback note-key();
+
+    init => { root.focus(); }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (event.text == Key.Return && root.state == "error") {
+            root.retry();
+            accept
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-radio-top;
+        bottom: Palette.backdrop-radio-bottom;
+        glow-a: Palette.backdrop-radio-a;
+        glow-b: Palette.backdrop-radio-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-header-y;
+        width: Tokens.layout-header-width-wide;
+        height: Tokens.type-micro;
+        text: @tr("TITLE DETAILS");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+
+    if root.state == "loading": Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-section-title-y;
+        width: Tokens.loading-text-width;
+        height: Tokens.loading-text-height;
+        text: @tr("Loading details…");
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "empty": Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-section-title-y;
+        width: Tokens.empty-text-width;
+        height: Tokens.empty-text-height;
+        text: @tr("No details for this title");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "error": Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.layout-section-title-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.movie-detail-card-height;
+        border-radius: Tokens.radius-xl;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.outline;
+        accessible-role: groupbox;
+        accessible-label: @tr("Couldn't load title details");
+        Text {
+            x: Tokens.error-text-x;
+            y: Tokens.error-text-y-title;
+            width: parent.width - Tokens.card-text-inset;
+            height: Tokens.card-title-height;
+            text: @tr("Couldn't load title details");
+            color: Palette.on-surface;
+            font-size: Tokens.type-title;
+            font-weight: Tokens.weight-bold;
+        }
+        Text {
+            x: Tokens.error-text-x;
+            y: Tokens.error-text-y-message;
+            width: parent.width - Tokens.card-text-inset;
+            height: Tokens.card-message-height;
+            text: root.error;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+        RetryPill {
+            x: Tokens.retry-button-x;
+            y: Tokens.retry-button-y;
+            focused: true;
+        }
+    }
+
+    if root.state == "content": Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.layout-section-title-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.movie-detail-card-height;
+        background: transparent;
+        accessible-role: groupbox;
+        accessible-label: root.detail.title;
+
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: Tokens.movie-detail-title-height;
+            text: root.detail.title;
+            color: Palette.on-surface;
+            font-size: Tokens.type-heading;
+            font-weight: Tokens.weight-black;
+            overflow: elide;
+        }
+        Text {
+            x: 0;
+            y: Tokens.movie-detail-facts-y;
+            width: parent.width;
+            height: Tokens.card-body-height;
+            text: root.detail.kind == "series" ? @tr("Series") : @tr("Movie");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-label;
+            font-weight: Tokens.weight-bold;
+        }
+        Text {
+            x: Tokens.movie-detail-facts-gap;
+            y: Tokens.movie-detail-facts-y;
+            width: parent.width - Tokens.movie-detail-facts-gap;
+            height: Tokens.card-body-height;
+            text: root.detail.year + (root.detail.runtime != "" ? "  ·  " + root.detail.runtime : "")
+                + (root.detail.rating != "" ? "  ·  IMDb " + root.detail.rating : "");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-label;
+            overflow: elide;
+        }
+        if root.detail.genres != "": Text {
+            x: 0;
+            y: Tokens.movie-detail-genres-y;
+            width: parent.width;
+            height: Tokens.card-body-height;
+            text: root.detail.genres;
+            color: Palette.accent;
+            font-size: Tokens.type-label;
+            font-weight: Tokens.weight-bold;
+            overflow: elide;
+        }
+        if root.detail.synopsis != "": Text {
+            x: 0;
+            y: Tokens.movie-detail-synopsis-y;
+            width: parent.width;
+            height: Tokens.movie-detail-synopsis-height;
+            text: root.detail.synopsis;
+            color: Palette.on-surface;
+            font-size: Tokens.type-body;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        if root.detail.director != "" || root.detail.cast != "": Text {
+            x: 0;
+            y: Tokens.movie-detail-credits-y;
+            width: parent.width;
+            height: Tokens.card-body-height;
+            text: (root.detail.director != "" ? @tr("Directed by ") + root.detail.director : "")
+                + (root.detail.director != "" && root.detail.cast != "" ? "  ·  " : "")
+                + (root.detail.cast != "" ? @tr("Starring ") + root.detail.cast : "");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+        if root.detail.where-to-watch != "": Text {
+            x: 0;
+            y: Tokens.movie-detail-watch-y;
+            width: parent.width;
+            height: Tokens.card-body-height;
+            text: @tr("Where to watch: ") + root.detail.where-to-watch;
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Movies") : @tr("BACK · Movies");
+    }
+}

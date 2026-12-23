@@ -1,0 +1,55 @@
+// The Search screen: local filtering over the loaded playlist channels, in
+// the shared search-and-grid shell. Rust owns query editing and filtering;
+// the shell owns the keyboard, focus zones and the four states.
+
+import { ResultCard, SearchShell } from "../components/search-shell.slint";
+
+export component SearchScreen inherits FocusScope {
+    in property <[ResultCard]> results;
+    // Playlist channels state ("loading" | "content" | "empty" | "error").
+    in property <string> channels-state: "loading";
+    in property <string> channels-error;
+    in property <string> clock-text: "";
+    in-out property <string> query: "";
+
+    callback search-key(string);
+    callback retry();
+    callback open(string, string);
+    callback back();
+    callback note-key();
+
+    shell := SearchShell {
+        width: root.width;
+        height: root.height;
+        eyebrow: @tr("SEARCH");
+        placeholder: @tr("Type to search channels");
+        prompt-text: @tr("Type to search channels");
+        empty-text: @tr("No matches");
+        short-text: @tr("No matches");
+        loading-text: @tr("Loading channels…");
+        error-title: @tr("Couldn't load channels");
+        error-message: root.channels-error;
+        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
+        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
+        hint-down: @tr("OK · Type     DOWN · Results     BACK · Home");
+        hint-type: @tr("OK · Type     BACK · Home");
+        hint-grid: @tr("OK · Open     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");
+        results: root.results;
+        state: root.channels-state == "loading" ? "loading"
+            : root.channels-state == "error" ? "error"
+            : root.results.length == 0 ? (root.query == "" ? "prompt" : "empty")
+            : "content";
+        clock-text: root.clock-text;
+        query <=> root.query;
+        key(key) => { root.search-key(key); }
+        request => { }
+        retry => { root.retry(); }
+        open(index) => {
+            if (index < root.results.length) {
+                root.open(root.results[index].title, root.results[index].key);
+            }
+        }
+        back => { root.back(); }
+        note-key => { root.note-key(); }
+    }
+}

@@ -1,0 +1,36 @@
+// Media primitives: progress, loading placeholders.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+
+// A determinate progress bar (live position, resume, ...).
+export component ProgressBar inherits Rectangle {
+    // 0.0 to 1.0; values outside are clamped, never drawn outside the track.
+    in property <float> value: 0.0;
+    in property <color> fill: Palette.accent;
+
+    accessible-role: progress-indicator;
+    accessible-value: root.value;
+    accessible-value-minimum: 0.0;
+    accessible-value-maximum: 1.0;
+
+    height: 4px;
+    border-radius: 99px;
+    background: Palette.track;
+
+    Rectangle {
+        width: parent.width * max(0.0, min(1.0, root.value));
+        height: parent.height;
+        border-radius: 99px;
+        background: root.fill;
+    }
+}
+
+// Loading placeholder: a soft gradient block, static on purpose. A pulsing
+// skeleton would animate every frame while the row is empty.
+export component Skeleton inherits Rectangle {
+    in property <length> skeleton-radius: Tokens.radius-md;
+
+    background: @linear-gradient(110deg, Palette.skeleton-soft, Palette.skeleton-strong, Palette.skeleton-soft);
+    border-radius: root.skeleton-radius;
+}

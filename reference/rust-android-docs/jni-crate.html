@@ -1,0 +1,366 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Safe JNI Bindings in Rust"><title>jni - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="/-/rustdoc.static/${f}">`).join(""))</script><link rel="stylesheet" href="/-/rustdoc.static/normalize-9960930a.css"><link rel="stylesheet" href="/-/static/v/0139449a31a524b9/vendored.css" media="all" /><link rel="stylesheet" href="/-/rustdoc.static/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="/-/rustdoc.static/" data-current-crate="jni" data-themes="" data-resource-suffix="-20261213-1.102.0-nightly-a27f10be2" data-rustdoc-version="1.102.0-nightly (a27f10be2 2026-12-13)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="/-/rustdoc.static/storage-41dd4d93.js"></script><script defer src="../crates-20261213-1.102.0-nightly-a27f10be2.js"></script><script defer src="/-/rustdoc.static/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="/-/rustdoc.static/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="/-/rustdoc.static/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="/-/rustdoc.static/favicon-044be391.svg"><link rel="stylesheet" href="/-/static/v/0139449a31a524b9/rustdoc-2025-08-20.css" media="all" /><link rel="stylesheet" href="/-/static/v/0139449a31a524b9/font-awesome.css" media="all" />
+
+<link rel="search" href="/-/static/v/0139449a31a524b9/opensearch.xml" type="application/opensearchdescription+xml" title="Docs.rs" />
+
+<script type="text/javascript">(function() {
+    function applyTheme(theme) {
+        if (theme) {
+            document.documentElement.dataset.docsRsTheme = theme;
+        }
+    }
+
+    window.addEventListener("storage", ev => {
+        if (ev.key === "rustdoc-theme") {
+            applyTheme(ev.newValue);
+        }
+    });
+
+    // see ./storage-change-detection.html for details
+    window.addEventListener("message", ev => {
+        if (ev.data && ev.data.storage && ev.data.storage.key === "rustdoc-theme") {
+            applyTheme(ev.data.storage.value);
+        }
+    });
+
+    applyTheme(window.localStorage.getItem("rustdoc-theme"));
+})();</script></head><body class="rustdoc-page">
+<div class="nav-container">
+    <div class="container">
+        <div class="pure-menu pure-menu-horizontal" role="navigation" aria-label="Main navigation">
+            <form action="/releases/search"
+                  method="GET"
+                  id="nav-search-form"
+                  class="landing-search-form-nav  ">
+
+                
+                <a href="/" class="pure-menu-heading pure-menu-link docsrs-logo" aria-label="Docs.rs">
+                    <span title="Docs.rs"><span class="fa fa-solid fa-cubes " aria-hidden="true"></span></span>
+                    <span class="title">Docs.rs</span>
+                </a><ul class="pure-menu-list shrinkable">
+    <script id="crate-metadata" type="application/json">
+        
+        {
+            "name": "jni",
+            "version": "0.22.5",
+            "permalink": "/jni/0.22.5/jni/"
+        }
+    </script><li class="pure-menu-item pure-menu-has-children crate-dropdown"><a href="/crate/jni/latest" class="pure-menu-link crate-name" title="Rust bindings to the JNI">
+                <span class="fa fa-solid fa-cube " aria-hidden="true"></span>
+                <span class="title">jni-0.22.5</span>
+            </a><div class="pure-menu-children package-details-menu" id="crate-details-menu" data-url="/crate/jni/latest/menus/details/jni/">
+                <span class="rotate"><span class="fa fa-solid fa-spinner " aria-hidden="true"></span></span>
+            </div>
+        </li><li class="pure-menu-item pure-menu-has-children">
+                <a href="#" class="pure-menu-link" aria-label="Platform">
+                    <span class="fa fa-solid fa-gears " aria-hidden="true"></span>
+                    <span class="title">Platform</span>
+                </a>
+
+                
+                <ul class="pure-menu-children" id="platforms" data-url="/crate/jni/latest/menus/platforms/jni/"><li class="pure-menu-item">
+            <a href="/crate/jni/latest/target-redirect/jni/" class="pure-menu-link" data-fragment="retain" rel="nofollow">x86_64-unknown-linux-gnu</a>
+        </li></ul>
+            </li><li class="pure-menu-item">
+                <a href="/crate/jni/latest/features" title="Browse available feature flags of jni-0.22.5" class="pure-menu-link">
+                    <span class="fa fa-solid fa-flag " aria-hidden="true"></span>
+                    <span class="title">Feature flags</span>
+                </a>
+            </li>
+        
+    
+    <li id="crate-warnings" class="pure-menu-item hidden" data-url="/-/partial/crate-warnings/jni/0.22.5/"></li>
+</ul><div class="spacer"></div>
+                
+                <div id="abnormalities" class="hidden"></div>
+
+                <ul class="pure-menu-list">
+                    <li class="pure-menu-item pure-menu-has-children">
+                        <a href="#" class="pure-menu-link" aria-label="docs.rs">docs.rs</a>
+                        <ul class="pure-menu-children aligned-icons"><li class="pure-menu-item"><a class="pure-menu-link" href="/about"><span class="fa fa-solid fa-circle-info " aria-hidden="true"></span> About docs.rs</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/badges"><span class="fa fa-brands fa-fonticons " aria-hidden="true"></span> Badges</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/builds"><span class="fa fa-solid fa-gears " aria-hidden="true"></span> Builds</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/metadata"><span class="fa fa-solid fa-table " aria-hidden="true"></span> Metadata</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/redirections"><span class="fa fa-solid fa-road " aria-hidden="true"></span> Shorthand URLs</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/download"><span class="fa fa-solid fa-download " aria-hidden="true"></span> Download</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/about/rustdoc-json"><span class="fa fa-solid fa-file-code " aria-hidden="true"></span> Rustdoc JSON</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="/releases/queue"><span class="fa fa-solid fa-gears " aria-hidden="true"></span> Build queue</a></li><li class="pure-menu-item"><a class="pure-menu-link" href="https://foundation.rust-lang.org/policies/privacy-policy/#docs.rs" target="_blank"><span class="fa fa-solid fa-shield-halved " aria-hidden="true"></span> Privacy policy</a></li>
+                        </ul>
+                    </li>
+                </ul>
+                <ul class="pure-menu-list"><li class="pure-menu-item pure-menu-has-children">
+                        <a href="#" class="pure-menu-link" aria-label="Rust">Rust</a>
+                        <ul class="pure-menu-children">
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://www.rust-lang.org/" target="_blank">Rust website</a></li>
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/book/" target="_blank">The Book</a></li>
+
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/std/" target="_blank">Standard Library API Reference</a></li>
+
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/rust-by-example/" target="_blank">Rust by Example</a></li>
+
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/cargo/guide/" target="_blank">The Cargo Guide</a></li>
+
+                            <li class="pure-menu-item"><a class="pure-menu-link" href="https://doc.rust-lang.org/nightly/clippy" target="_blank">Clippy Documentation</a></li>
+                        </ul>
+                    </li>
+                </ul>
+                
+                <div id="search-input-nav">
+                    <label for="nav-search">
+                        <span class="fa fa-solid fa-magnifying-glass " aria-hidden="true"></span>
+                    </label>
+
+                    
+                    
+                    <input id="nav-search" name="query" type="text" aria-label="Find crate by search query" tabindex="-1"
+                        placeholder="Find crate"
+                        >
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+
+<div id="alerts" class="hidden"></div><div class="rustdoc mod crate container-rustdoc" id="rustdoc_body_wrapper" tabindex="-1"><script async src="/-/static/v/0139449a31a524b9/menu.js"></script>
+
+<iframe src="/-/storage-change-detection.html" width="0" height="0" style="display: none"></iframe><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Crate jni</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../jni/index.html">jni</a><span class="version">0.22.5</span></h2></div><div class="sidebar-elems"><ul class="block"><li><a id="all-types" href="all.html">All Items</a></li></ul><section id="rustdoc-toc"><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#safe-jni-bindings-in-rust" title="Safe JNI Bindings in Rust">Safe JNI Bindings in Rust</a><ul><li><a href="#getting-started-by-implementing-a-native-method" title="Getting Started by implementing a native method">Getting Started by implementing a native method</a></li><li><a href="#launching-jvm-from-rust" title="Launching JVM from Rust">Launching JVM from Rust</a></li><li><a href="#see-also" title="See Also">See Also</a></li></ul></li></ul><h3><a href="#reexports">Crate Items</a></h3><ul class="block"><li><a href="#reexports" title="Re-exports">Re-exports</a></li><li><a href="#modules" title="Modules">Modules</a></li><li><a href="#macros-1" title="Macros">Macros</a></li><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li><li><a href="#types" title="Type Aliases">Type Aliases</a></li><li><a href="#attributes" title="Attribute Macros">Attribute Macros</a></li></ul></section><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1>Crate <span>jni</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/jni/lib.rs.html#1-495">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><h2 id="safe-jni-bindings-in-rust"><a class="doc-anchor" href="#safe-jni-bindings-in-rust">§</a>Safe JNI Bindings in Rust</h2>
+<p>This crate provides a (mostly) safe way to interface with Java and Kotlin
+using the Java Native Interface (JNI).</p>
+<h3 id="getting-started-by-implementing-a-native-method"><a class="doc-anchor" href="#getting-started-by-implementing-a-native-method">§</a>Getting Started by implementing a native method</h3>
+<p>Lets write some Java code that defines a native method and then implement it
+in Rust.</p>
+<h4 id="the-java-side"><a class="doc-anchor" href="#the-java-side">§</a>The Java side</h4>
+<p>First, you need a Java class definition. <code>HelloWorld.java</code>:</p>
+<div class="example-wrap"><pre class="language-java"><code>class HelloWorld {
+    // This declares that the static `hello` method will be provided
+    // by a native library.
+    private static native String hello(String input);
+
+    static {
+        // This actually loads the shared object that we&#39;ll be creating.
+        // The actual location of the .so or .dll may differ based on your
+        // platform.
+        System.loadLibrary(&quot;mylib&quot;);
+    }
+
+    // The rest is just regular ol&#39; Java!
+    public static void main(String[] args) {
+        String output = HelloWorld.hello(&quot;World&quot;);
+        System.out.println(output);
+    }
+}</code></pre></div>
+<p>Compile this to a class file with <code>javac HelloWorld.java</code>.</p>
+<p>Trying to run it now will give us the error <code>Exception in thread "main" java.lang.UnsatisfiedLinkError: no mylib in java.library.path</code> since we
+haven’t written our native code yet.</p>
+<h4 id="the-rust-side"><a class="doc-anchor" href="#the-rust-side">§</a>The Rust side</h4>
+<p>There are two approaches to implementing a native method in Rust.</p>
+<p>In either case you first need to implement an <code>extern "system"</code> function
+that accepts the appropriate arguments and has a matching return type.</p>
+<p>And then to make the implementation visible to the JVM you can either:</p>
+<ol>
+<li>Export the function from a shared library with a mangled name that the
+JVM can look up.</li>
+<li>You can use the JNI API to explicitly register the implementation with
+the JVM at runtime using <a href="struct.Env.html#method.register_native_methods" title="method jni::Env::register_native_methods"><code>Env::register_native_methods</code></a> (in this case
+the function name doesn’t need to be mangled or exported from a shared
+library)</li>
+</ol>
+<p>The arguments and return type for a native method implementation are
+documented in the JNI specification under “Design” -&gt; “Native Method
+Arguments”</p>
+<p><a href="https://docs.oracle.com/en/java/javase/11/docs/specs/jni/design.html#native-method-arguments">https://docs.oracle.com/en/java/javase/11/docs/specs/jni/design.html#native-method-arguments</a></p>
+<p>which can be summarized as:</p>
+<ul>
+<li>The first argument is always an implicit JNI environment pointer that
+represents the current thread’s attachment to the Java VM
+<ul>
+<li>Use <a href="struct.EnvUnowned.html" title="struct jni::EnvUnowned"><code>jni::EnvUnowned</code></a> to capture this</li>
+</ul>
+</li>
+<li>Next, if the native method is static, the second argument is a reference
+to the class that owns the method.
+<ul>
+<li>Use <a href="objects/struct.JClass.html" title="struct jni::objects::JClass"><code>jni::objects::JClass</code></a> in this case</li>
+<li>Alternatively, use <a href="https://docs.rs/jni-sys/0.4.1/x86_64-unknown-linux-gnu/jni_sys/type.jclass.html" title="type jni_sys::jclass"><code>jni::sys::jclass</code></a> if you want to work with the
+raw JNI type.</li>
+</ul>
+</li>
+<li>Else, if the native method is non-static, the second argument is a <code>this</code>
+object reference
+<ul>
+<li>Use <a href="objects/struct.JObject.html" title="struct jni::objects::JObject"><code>jni::objects::JObject</code></a> or a more specific reference type like
+<a href="objects/struct.JString.html" title="struct jni::objects::JString"><code>jni::objects::JString</code></a> in this case</li>
+<li>Alternatively, use <a href="https://docs.rs/jni-sys/0.4.1/x86_64-unknown-linux-gnu/jni_sys/type.jobject.html" title="type jni_sys::jobject"><code>jni::sys::jobject</code></a> if you want to work with the
+raw JNI type.</li>
+</ul>
+</li>
+<li>The rest of the arguments are the Java arguments passed to the method:
+<ul>
+<li>Java primitive types are passed as their corresponding JNI types (e.g.
+<a href="https://docs.rs/jni-sys/0.4.1/x86_64-unknown-linux-gnu/jni_sys/type.jint.html" title="type jni_sys::jint"><code>jni::sys::jint</code></a> for <code>int</code>)</li>
+<li>Java object types are passed as their corresponding JNI reference
+types (e.g. <code>jni::objects::JString</code> for <code>java.lang.String</code>)</li>
+<li>Alternatively you can use the raw <a href="https://docs.rs/jni-sys/0.4.1/x86_64-unknown-linux-gnu/jni_sys/type.jobject.html" title="type jni_sys::jobject"><code>jni::sys::jobject</code></a> type for Java
+object arguments if you want to work with the raw JNI types.</li>
+</ul>
+</li>
+<li>The return type is the Java return type mapped in the same way as the
+arguments</li>
+</ul>
+<h5 id="exporting-a-native-method-from-a-shared-library"><a class="doc-anchor" href="#exporting-a-native-method-from-a-shared-library">§</a>Exporting a native method from a shared library</h5>
+<p>Create your crate with <code>cargo new mylib</code>. This will create a directory
+<code>mylib</code> that has everything needed to build a basic crate with <code>cargo</code>. We
+need to make a couple of changes to <code>Cargo.toml</code> before we do anything else.</p>
+<ul>
+<li>Under <code>[dependencies]</code>, add <code>jni = "0.22"</code></li>
+<li>Add a new <code>[lib]</code> section and under it, <code>crate-type = ["cdylib"]</code>.</li>
+</ul>
+<p>Now, if you run <code>cargo build</code> from inside the crate directory, you should
+see a <code>libmylib.so</code> (if you’re on Linux) or a <code>libmylib.dylib</code> (if you are
+on macOS) in the <code>target/debug</code> directory.</p>
+<p>The last thing we need to do is implement our native method.</p>
+<p>As an illustration, we’ll avoid using any of the helper macros (like
+<a href="attr.jni_mangle.html" title="attr jni::jni_mangle"><code>jni::jni_mangle</code></a> or <a href="macro.native_method.html" title="macro jni::native_method"><code>jni::native_method</code></a>) so it’s clear how the
+underlying API works.</p>
+<p>Add this to your crate’s <code>src/lib.rs</code>:</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="comment">// As we are going to implement a native method in Rust, the JVM is going
+// to pass us a `jni_sys::JNIEnv` pointer that implicitly represents
+// an attachment of the current thread to the Java VM.
+//
+// `EnvUnowned` is an FFI-safe type that lets us capture the pointer and also
+// associate the caller's JNI stack frame with a lifetime.
+//
+// IMPORTANT: The first thing a native method must do is to upgrade this into
+// an `Env`, which has a side effect of ensuring the `jni-rs` crate is initialized
+// before any other JNI calls are made.
+</span><span class="kw">use </span>jni::EnvUnowned;
+
+<span class="comment">// This is the JNI environment interface we'll call the majority of our methods on.
+</span><span class="kw">use </span>jni::Env;
+
+<span class="comment">// These objects are what you should use as arguments to your native
+// function. They carry extra lifetime information to prevent them escaping
+// this context and getting used after being GC'd.
+</span><span class="kw">use </span>jni::objects::{JClass, JString};
+
+<span class="comment">// This type represents an owned, JNI-compatible string.
+</span><span class="kw">use </span>jni::strings::JNIString;
+
+<span class="comment">// This keeps Rust from "mangling" the name and making it unique for this crate.
+</span><span class="attr">#[<span class="kw">unsafe</span>(no_mangle)]
+</span><span class="kw">pub extern </span><span class="string">"system" </span><span class="kw">fn </span>Java_HelloWorld_hello&lt;<span class="lifetime">'caller</span>&gt;(
+    <span class="comment">// This captures the raw `jni_sys::JNIEnv` pointer and associates it with the
+    // caller's JNI stack frame lifetime.
+    </span><span class="kw-2">mut </span>unowned_env: EnvUnowned&lt;<span class="lifetime">'caller</span>&gt;,
+    <span class="comment">// This is the class that owns our static method. It's not going to be used,
+    // but still must be present to match the expected signature of a static
+    // native method.
+    //
+    // If we were implementing a non-static native method then this would be
+    // a `this: JObject&lt;'caller&gt;`, serving as a reference to the instance.
+    </span>class: JClass&lt;<span class="lifetime">'caller</span>&gt;,
+    input: JString&lt;<span class="lifetime">'caller</span>&gt;)
+    -&gt; JString&lt;<span class="lifetime">'caller</span>&gt;
+{
+    <span class="comment">// Before we can access JNI, jni-rs needs to know that the thread is
+    // attached to the Java VM.
+    //
+    // Within a native method we can assume the JVM attaches the thread
+    // before calling our implementation, and this is represented
+    // by the EnvUnowned type.
+    //
+    // We use `with_env` to upgrade the EnvUnowned to a Env, which gives us
+    // access to the full JNI API.
+    //
+    // IMPORTANT: Don't use `jni-rs` in any other way within a native method
+    // until you call `unowned_env.with_env` or `AttachGuard::from_unowned`.
+    //
+    // Internally `with_env()` creates a hidden `AttachGuard`` to track the thread
+    // attachment explicitly and this will also wrap the given closure with
+    // `catch_unwind` to ensure that your code can't panic and unwind across
+    // FFI boundaries.
+    </span><span class="kw">let </span>outcome = unowned_env.with_env(|env| -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">_</span>, jni::errors::Error&gt; {
+        <span class="comment">// First, we have to get the string out of Java. Check out the `strings`
+        // module for more info on how this works.
+        </span><span class="kw">let </span>input: String = input.to_string();
+        <span class="comment">// Then we have to create a new Java string to return. Again, more info
+        // in the `strings` module.
+        </span>JString::from_str(env, <span class="macro">format!</span>(<span class="string">"Hello, {}!"</span>, input))
+    });
+
+   <span class="comment">// Finally, we have to resolve the `EnvOutcome` into a concrete return value.
+   //
+   // Our code above may have failed with a JNI error, or some other
+   // application-specific error, or it may have panicked. None of these things
+   // can pass over the FFI boundary back into the JVM.
+   //
+   // Mapping of errors and panics is done according to the selected
+   // `ErrorPolicy` trait implementation which is able to use JNI for throwing
+   // Java exceptions if necessary.
+   //
+   // This design lets you encapsulate your own approach to forwarding errors
+   // and panics to Java code and then easily reuse it across multiple native
+   // methods.
+   //
+   // In this case we use a built-in policy that throws a Java
+   // `RuntimeException` with a message containing the error/panic details.
+    </span>outcome.resolve::&lt;jni::errors::ThrowRuntimeExAndDefault&gt;()
+}</code></pre></div>
+<p>The <code>Java_HelloWorld_hello</code> function name was mangled according to the JNI
+Specification, under “Design” -&gt; “Resolving Native Method Names”</p>
+<p><a href="https://docs.oracle.com/en/java/javase/11/docs/specs/jni/design.html#resolving-native-method-names">https://docs.oracle.com/en/java/javase/11/docs/specs/jni/design.html#resolving-native-method-names</a></p>
+<p>To avoid having to manually mangle the function name, the
+<a href="attr.jni_mangle.html" title="attr jni::jni_mangle"><code>jni::jni_mangle</code></a>, <a href="macro.native_method.html" title="macro jni::native_method"><code>jni::native_method</code></a> and <a href="macro.bind_java_type.html" title="macro jni::bind_java_type"><code>jni::bind_java_type</code></a>
+macros can all handle this for you.</p>
+<h4 id="final-steps"><a class="doc-anchor" href="#final-steps">§</a>Final steps</h4>
+<p>That’s it! Build your crate and try to run your Java class again.</p>
+<p>… Same error as before you say? Well that’s because JVM is looking for
+<code>mylib</code> in all the wrong places. To tell it where to look you can pass this
+argument to <code>java</code>: <code>-Djava.library.path=/path/to/mylib/target/debug</code>. Now,
+you should get the expected output <code>Hello, World!</code> from your Java class.</p>
+<p>For reference you can find this example in the
+<a href="https://github.com/jni-rs/jni-rs/tree/master/crates/jni/mylib-example"><code>mylib-example</code></a> directory of this repository:</p>
+<h3 id="launching-jvm-from-rust"><a class="doc-anchor" href="#launching-jvm-from-rust">§</a>Launching JVM from Rust</h3>
+<p>It is possible to launch a JVM from a native process using the <a href="https://docs.oracle.com/en/java/javase/21/docs/specs/jni/invocation.html">Invocation
+API</a>, provided by <a href="vm/struct.JavaVM.html" title="struct jni::vm::JavaVM"><code>JavaVM</code></a>.</p>
+<h3 id="see-also"><a class="doc-anchor" href="#see-also">§</a>See Also</h3><h4 id="examples"><a class="doc-anchor" href="#examples">§</a>Examples</h4>
+<ul>
+<li>The <a href="https://github.com/jni-rs/jni-rs/tree/master/crates/jni/examples">examples directory</a> in this repository contains a
+variety of examples that illustrate the utility macros provided by this
+crate.</li>
+<li><a href="https://github.com/jni-rs/jni-rs/tree/master/crates/jni/mylib-example">Example mylib project</a> (as illustrated above)</li>
+<li>Our <a href="https://github.com/jni-rs/jni-rs/tree/master/crates/jni/tests">integration tests</a> and <a href="https://github.com/jni-rs/jni-rs/tree/master/crates/jni/benches">benchmarks</a></li>
+</ul>
+<h4 id="macros"><a class="doc-anchor" href="#macros">§</a>Macros</h4>
+<ul>
+<li><a href="macro.jni_str.html" title="macro jni::jni_str"><code>jni_str!</code></a> for compile-time encoding of JNI strings</li>
+<li><a href="macro.jni_sig.html" title="macro jni::jni_sig"><code>jni_sig!</code></a> for compile-time encoding of JNI type signatures</li>
+<li><a href="macro.bind_java_type.html" title="macro jni::bind_java_type"><code>bind_java_type</code></a> for generating full Rust bindings for Java types</li>
+<li><a href="macro.native_method.html" title="macro jni::native_method"><code>native_method</code></a> for individual native method bindings</li>
+<li><a href="attr.jni_mangle.html" title="attr jni::jni_mangle"><code>jni_mangle</code></a> for mangling native method names</li>
+</ul>
+<h4 id="jni-documentation"><a class="doc-anchor" href="#jni-documentation">§</a>JNI Documentation</h4>
+<ul>
+<li><a href="https://docs.oracle.com/en/java/javase/21/docs/specs/jni/index.html">Java Native Interface Specification</a></li>
+<li><a href="https://developer.android.com/training/articles/perf-jni">JNI tips</a> — general tips on JNI development and some
+Android-specific</li>
+</ul>
+<h4 id="open-source-users"><a class="doc-anchor" href="#open-source-users">§</a>Open-Source Users</h4>
+<ul>
+<li>The Servo browser engine Android <a href="https://github.com/servo/servo/tree/main/ports/servoshell/egl/android">port</a></li>
+<li>The Exonum framework <a href="https://github.com/exonum/exonum-java-binding/tree/master/exonum-java-binding/core/rust">Java Binding</a></li>
+</ul>
+<h4 id="other-projects-simplifying-java-and-rust-communication"><a class="doc-anchor" href="#other-projects-simplifying-java-and-rust-communication">§</a>Other Projects Simplifying Java and Rust Communication</h4>
+<ul>
+<li>Consider <a href="https://github.com/jnr/jnr-ffi/">JNR</a> if you just need to use a native library with
+C interface</li>
+<li>Watch OpenJDK <a href="https://jdk.java.net/panama/">Project Panama</a> which aims to enable using
+native libraries with no JNI code</li>
+<li>Consider <a href="http://www.graalvm.org/docs/why-graal/#for-java-programs">GraalVM</a> — a recently released VM that gives
+zero-cost interoperability between various languages (including Java and
+<a href="https://www.graalvm.org/latest/reference-manual/llvm/Compiling/#running-rust">Rust</a> compiled into LLVM-bitcode)</li>
+<li>See a <a href="https://github.com/questdb/rust-maven-plugin/">plugin</a> for invoking
+cargo from Java Maven builds</li>
+</ul>
+</div></details><h2 id="reexports" class="section-header">Re-exports<a href="#reexports" class="anchor">§</a></h2><dl class="item-table reexports"><dt id="reexport.sys"><code>pub use <a class="mod" href="https://docs.rs/jni-sys/0.4.1/x86_64-unknown-linux-gnu/jni_sys/index.html" title="mod jni_sys">jni_sys</a> as sys;</code></dt></dl><h2 id="modules" class="section-header">Modules<a href="#modules" class="anchor">§</a></h2><dl class="item-table"><dt><a class="mod" href="descriptors/index.html" title="mod jni::descriptors">descriptors</a></dt><dd>Descriptors for classes and method IDs.</dd><dt><a class="mod" href="elements/index.html" title="mod jni::elements">elements</a></dt><dd>Helpers for accessing array elements</dd><dt><a class="mod" href="errors/index.html" title="mod jni::errors">errors</a></dt><dd>Error types and utilities.</dd><dt><a class="mod" href="exceptions/index.html" title="mod jni::exceptions">exceptions</a></dt><dd>Reference type implementations and API bindings for various <code>java.lang</code> Exceptions</dd><dt><a class="mod" href="ids/index.html" title="mod jni::ids">ids</a></dt><dd>JNI identifiers for methods and fields</dd><dt><a class="mod" href="objects/index.html" title="mod jni::objects">objects</a></dt><dd>Reference type implementations and API bindings for various <code>java.lang</code> Objects</dd><dt><a class="mod" href="refs/index.html" title="mod jni::refs">refs</a></dt><dd>Base support for reference types and auto-release wrappers like <a href="refs/struct.Auto.html" title="struct jni::refs::Auto"><code>refs::Auto</code></a> and <a href="refs/struct.Global.html" title="struct jni::refs::Global"><code>refs::Global</code></a>.</dd><dt><a class="mod" href="signature/index.html" title="mod jni::signature">signature</a></dt><dd>Parser for java type signatures.</dd><dt><a class="mod" href="strings/index.html" title="mod jni::strings">strings</a></dt><dd>Handling of strings in Java’s <a href="https://en.wikipedia.org/wiki/UTF-8#Modified_UTF-8">modified UTF-8</a> encoding, including
+conversion to and from Rust strings (which use standard UTF-8).</dd><dt><a class="mod" href="vm/index.html" title="mod jni::vm">vm</a></dt><dd>Java VM interface.</dd></dl><h2 id="macros-1" class="section-header">Macros<a href="#macros-1" class="anchor">§</a></h2><dl class="item-table"><dt><a class="macro" href="macro.bind_java_type.html" title="macro jni::bind_java_type">bind_<wbr>java_<wbr>type</a></dt><dd>Binds a Java class to a Rust type with constructors, methods, fields, and native methods.</dd><dt><a class="macro" href="macro.jni_cstr.html" title="macro jni::jni_cstr">jni_<wbr>cstr</a></dt><dd>Converts UTF-8 string literals to a MUTF-8 encoded CStr literal.</dd><dt><a class="macro" href="macro.jni_sig.html" title="macro jni::jni_sig">jni_sig</a></dt><dd>Parses a JNI method or field signature at compile time.</dd><dt><a class="macro" href="macro.jni_sig_cstr.html" title="macro jni::jni_sig_cstr">jni_<wbr>sig_<wbr>cstr</a></dt><dd>Parses a JNI method or field signature at compile time and returns a CStr literal.</dd><dt><a class="macro" href="macro.jni_sig_jstr.html" title="macro jni::jni_sig_jstr">jni_<wbr>sig_<wbr>jstr</a></dt><dd>Parses a JNI method or field signature at compile time and returns a <code>&amp;'static JNIStr</code>.</dd><dt><a class="macro" href="macro.jni_sig_str.html" title="macro jni::jni_sig_str">jni_<wbr>sig_<wbr>str</a></dt><dd>Parses a JNI method or field signature at compile time and returns a <code>&amp;str</code> literal.</dd><dt><a class="macro" href="macro.jni_str.html" title="macro jni::jni_str">jni_str</a></dt><dd>Converts UTF-8 string literals to a MUTF-8 encoded <code>&amp;'static JNIStr</code>.</dd><dt><a class="macro" href="macro.native_method.html" title="macro jni::native_method">native_<wbr>method</a></dt><dd>Create a compile-time type-checked <code>NativeMethod</code> for registering native methods with the JVM.</dd></dl><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.Env.html" title="struct jni::Env">Env</a></dt><dd>A non-transparent wrapper around a raw <a href="https://docs.rs/jni-sys/0.4.1/x86_64-unknown-linux-gnu/jni_sys/type.JNIEnv.html" title="type jni_sys::JNIEnv"><code>sys::JNIEnv</code></a> pointer that provides
+safe access to the Java Native Interface (JNI) functions.</dd><dt><a class="struct" href="struct.EnvOutcome.html" title="struct jni::EnvOutcome">EnvOutcome</a></dt><dd>An opaque wrapper around an <a href="enum.Outcome.html" title="enum jni::Outcome"><code>Outcome&lt;T, Error&gt;</code></a> that supports mapping
+errors within native methods (via <a href="errors/trait.ErrorPolicy.html" title="trait jni::errors::ErrorPolicy"><code>ErrorPolicy</code></a>), with access to an
+<a href="struct.Env.html" title="struct jni::Env"><code>Env</code></a> reference.</dd><dt><a class="struct" href="struct.EnvUnowned.html" title="struct jni::EnvUnowned">EnvUnowned</a></dt><dd>Represents an external (unowned) JNI stack frame and thread attachment that
+was passed to a native method call.</dd><dt><a class="struct" href="struct.JNIVersion.html" title="struct jni::JNIVersion">JNIVersion</a></dt><dd>JNI Version</dd><dt><a class="struct" href="struct.MonitorGuard.html" title="struct jni::MonitorGuard">Monitor<wbr>Guard</a></dt><dd>Guard for a lock on a java object. This gets returned from the <code>lock_obj</code>
+method.</dd><dt><a class="struct" href="struct.NativeMethod.html" title="struct jni::NativeMethod">Native<wbr>Method</a></dt><dd>Native method descriptor for use with <a href="struct.Env.html#method.register_native_methods" title="method jni::Env::register_native_methods"><code>Env::register_native_methods</code></a>.</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.JValue.html" title="enum jni::JValue">JValue</a></dt><dd>A Java borrowed local reference or primitive value.</dd><dt><a class="enum" href="enum.JValueOwned.html" title="enum jni::JValueOwned">JValue<wbr>Owned</a></dt><dd>A Java owned local reference or primitive value.</dd><dt><a class="enum" href="enum.Outcome.html" title="enum jni::Outcome">Outcome</a></dt><dd>The outcome of an operation that may succeed, fail with an error, or panic.</dd></dl><h2 id="types" class="section-header">Type Aliases<a href="#types" class="anchor">§</a></h2><dl class="item-table"><dt class="deprecated"><a class="type" href="type.JNIEnv.html" title="type jni::JNIEnv">JNIEnv</a><wbr><span class="stab deprecated" title="">Deprecated</span></dt><dd>An FFI safe alias for <code>EnvUnowned</code> for (safer) compatibility with
+existing code.</dd></dl><h2 id="attributes" class="section-header">Attribute Macros<a href="#attributes" class="anchor">§</a></h2><dl class="item-table"><dt><a class="attr" href="attr.jni_mangle.html" title="attr jni::jni_mangle">jni_<wbr>mangle</a></dt><dd>Export a Rust function with a JNI-compatible, mangled method name.</dd></dl><script type="text/json" id="notable-traits-data">{"IntoIter<T>":"<h3>Notable traits for <code><a class=\"struct\" href=\"https://doc.rust-lang.org/nightly/core/result/struct.IntoIter.html\" title=\"struct core::result::IntoIter\">IntoIter</a>&lt;T&gt;</code></h3><pre><code><div class=\"where\">impl&lt;T&gt; <a class=\"trait\" href=\"https://doc.rust-lang.org/nightly/core/iter/traits/iterator/trait.Iterator.html\" title=\"trait core::iter::traits::iterator::Iterator\">Iterator</a> for <a class=\"struct\" href=\"https://doc.rust-lang.org/nightly/core/result/struct.IntoIter.html\" title=\"struct core::result::IntoIter\">IntoIter</a>&lt;T&gt;</div><div class=\"where\">    type <a href=\"https://doc.rust-lang.org/nightly/core/iter/traits/iterator/trait.Iterator.html#associatedtype.Item\" class=\"associatedtype\">Item</a> = T;</div></code></pre>","Iter<'_, T>":"<h3>Notable traits for <code><a class=\"struct\" href=\"https://doc.rust-lang.org/nightly/core/result/struct.Iter.html\" title=\"struct core::result::Iter\">Iter</a>&lt;'a, T&gt;</code></h3><pre><code><div class=\"where\">impl&lt;'a, T&gt; <a class=\"trait\" href=\"https://doc.rust-lang.org/nightly/core/iter/traits/iterator/trait.Iterator.html\" title=\"trait core::iter::traits::iterator::Iterator\">Iterator</a> for <a class=\"struct\" href=\"https://doc.rust-lang.org/nightly/core/result/struct.Iter.html\" title=\"struct core::result::Iter\">Iter</a>&lt;'a, T&gt;</div><div class=\"where\">    type <a href=\"https://doc.rust-lang.org/nightly/core/iter/traits/iterator/trait.Iterator.html#associatedtype.Item\" class=\"associatedtype\">Item</a> = <a class=\"primitive\" href=\"https://doc.rust-lang.org/nightly/std/primitive.reference.html\">&amp;'a T</a>;</div></code></pre>","IterMut<'_, T>":"<h3>Notable traits for <code><a class=\"struct\" href=\"https://doc.rust-lang.org/nightly/core/result/struct.IterMut.html\" title=\"struct core::result::IterMut\">IterMut</a>&lt;'a, T&gt;</code></h3><pre><code><div class=\"where\">impl&lt;'a, T&gt; <a class=\"trait\" href=\"https://doc.rust-lang.org/nightly/core/iter/traits/iterator/trait.Iterator.html\" title=\"trait core::iter::traits::iterator::Iterator\">Iterator</a> for <a class=\"struct\" href=\"https://doc.rust-lang.org/nightly/core/result/struct.IterMut.html\" title=\"struct core::result::IterMut\">IterMut</a>&lt;'a, T&gt;</div><div class=\"where\">    type <a href=\"https://doc.rust-lang.org/nightly/core/iter/traits/iterator/trait.Iterator.html#associatedtype.Item\" class=\"associatedtype\">Item</a> = <a class=\"primitive\" href=\"https://doc.rust-lang.org/nightly/std/primitive.reference.html\">&amp;'a mut T</a>;</div></code></pre>"}</script></section></div></main></div></body></html>

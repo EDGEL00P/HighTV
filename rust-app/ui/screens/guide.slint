@@ -1,0 +1,468 @@
+// The TV Guide: channel names down the left, programmes on one shared time
+// axis, a now-line over the grid.
+//
+// Rust owns the data: XMLTV is matched to the playlist and every block is
+// laid out with absolute x/width by the engine (see src/guide.rs). This file
+// renders the flat models, owns D-pad focus, and asks Rust to keep the focused
+// block in view horizontally.
+//
+// Reference guide.jpg / sportsguide.jpg: smoked-glass timeline over a dark
+// backdrop, flat grey programme tiles, orange glow border on the focused
+// block, orange now-line and live progress bar.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { Skeleton } from "../components/media.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct GuideRow {
+    name: string,
+    url: string,
+    program-count: int,
+}
+
+export struct GuideProgram {
+    row: int,
+    position: int,
+    x: length,
+    width: length,
+    title: string,
+    time-label: string,
+    live: bool,
+    progress: float,
+}
+
+// One programme block: the title, its times when there is room, the live
+// progress bar and the orange focus glow. Width comes from the programme's
+// duration, set by the parent.
+component ProgramBlock inherits Rectangle {
+    in property <GuideProgram> program;
+    in property <bool> focused;
+
+    accessible-role: button;
+    accessible-label: root.program.title;
+    accessible-item-selected: root.focused;
+
+    background: transparent;
+
+    // Orange focus glow: layered rectangles, never drop-shadow (the GPU
+    // offscreen layer costs +34 MB PSS on the 2019 box).
+    if root.focused: Rectangle {
+        x: -Tokens.block-glow-inset;
+        y: -Tokens.block-glow-inset;
+        width: parent.width + 2 * Tokens.block-glow-inset;
+        height: parent.height + 2 * Tokens.block-glow-inset;
+        border-radius: Tokens.block-glow-radius;
+        background: Palette.accent-halo-fill;
+        border-width: 2px;
+        border-color: Palette.accent-halo-rim;
+    }
+
+    card := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: Tokens.radius-md;
+        background: root.focused ? Palette.surface-raised
+            : (root.program.live ? Palette.surface : Palette.surface-sunken);
+        border-width: root.focused ? 2px : 1px;
+        border-color: root.focused ? Palette.accent
+            : (root.program.live ? Palette.accent-deep : Palette.outline);
+        animate background { duration: Tokens.focus-duration; }
+
+        // Live progress bar along the bottom edge.
+        if root.program.live: Rectangle {
+            x: Tokens.block-progress-inset;
+            y: parent.height - Tokens.block-progress-bottom;
+            width: parent.width - 2 * Tokens.block-progress-inset;
+            height: Tokens.block-progress-height;
+            border-radius: Tokens.radius-pill;
+            background: Palette.track;
+            Rectangle {
+                width: parent.width * max(0.0, min(1.0, root.program.progress));
+                height: parent.height;
+                border-radius: Tokens.radius-pill;
+                background: Palette.accent;
+            }
+        }
+
+        Text {
+            x: Tokens.space-3;
+            y: Tokens.block-title-y;
+            width: max(0px, parent.width - Tokens.space-3 - Tokens.space-2);
+            height: Tokens.block-title-height;
+            text: root.program.title;
+            color: Palette.on-surface;
+            font-size: Tokens.type-label;
+            font-weight: root.focused ? Tokens.weight-bold : Tokens.weight-medium;
+            overflow: elide;
+        }
+        if root.width > Tokens.block-time-min-width: Text {
+            x: Tokens.space-3;
+            y: Tokens.block-time-y;
+            width: max(0px, parent.width - Tokens.space-3 - Tokens.space-2);
+            height: Tokens.block-time-height;
+            text: root.program.time-label;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            overflow: elide;
+        }
+    }
+}
+
+export component GuideScreen inherits FocusScope {
+    in property <[GuideRow]> rows;
+    in property <[GuideProgram]> programs;
+    // One label per half-hour slot, formatted by Rust.
+    in property <[string]> axis;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    // Empty-state explanation: no guide link, no matches, channels loading.
+    in property <string> hint;
+    in property <string> subtitle;
+    in property <string> clock-text: "";
+    // The now-line's x on the timeline, and how far the timeline is scrolled.
+    in property <length> now-x;
+    in property <length> column-scroll;
+    // Pixels per half-hour slot, sourced from Rust (`guide::SLOT_WIDTH`).
+    in property <length> guide-slot-width: 0px;
+
+    in-out property <int> focus-row: 0;
+    in-out property <int> focus-col: 0;
+    in-out property <length> row-scroll: 0px;
+
+    callback back();
+    callback retry();
+    // Asks Rust to load the guide (fired on every visit; Rust decides if it
+    // already has current data).
+    callback request();
+    // The focused block changed: row, position, and the visible timeline width.
+    callback focus-moved(int, int, length);
+    callback open(string, string);
+
+    private property <length> grid-left: Tokens.space-7;
+    private property <length> channel-column: Tokens.channel-column-width;
+    private property <length> row-height: Tokens.row-height;
+    private property <length> grid-top: Tokens.layout-grid-top;
+    private property <length> viewport: root.height - root.grid-top - Tokens.row-height;
+    private property <length> column-viewport: root.width - root.grid-left - root.channel-column - Tokens.space-7;
+
+    init => { root.focus(); root.request(); }
+
+    // The focused row stays roughly centered vertically.
+    function fix-scroll() {
+        root.row-scroll = max(0px, min(
+            (root.focus-row - 2) * root.row-height,
+            max(0px, root.rows.length * root.row-height - root.viewport)));
+    }
+
+    function move-to(row: int, col: int) {
+        root.focus-row = max(0, min(row, root.rows.length - 1));
+        root.focus-col = max(0, min(col, max(root.rows[root.focus-row].program-count - 1, 0)));
+        root.fix-scroll();
+        root.focus-moved(root.focus-row, root.focus-col, root.column-viewport);
+    }
+
+    // Keep focus on a real programme block whenever rows or state change.
+    function clamp-focus() {
+        if (root.state != "content" || root.rows.length == 0) {
+            root.focus-row = 0;
+            root.focus-col = 0;
+            root.row-scroll = 0px;
+            return;
+        }
+        root.focus-row = min(max(root.focus-row, 0), root.rows.length - 1);
+        root.focus-col = min(max(root.focus-col, 0), max(root.rows[root.focus-row].program-count - 1, 0));
+        root.fix-scroll();
+    }
+
+    changed rows => { root.clamp-focus(); }
+    changed state => { root.clamp-focus(); }
+
+    callback note-key();
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (event.text == Key.UpArrow) {
+            if (root.state == "content" && root.focus-row > 0) {
+                root.move-to(root.focus-row - 1, root.focus-col);
+            }
+            accept
+        } else if (event.text == Key.DownArrow) {
+            if (root.state == "content" && root.focus-row < root.rows.length - 1) {
+                root.move-to(root.focus-row + 1, root.focus-col);
+            }
+            accept
+        } else if (event.text == Key.LeftArrow) {
+            if (root.state == "content" && root.focus-col > 0) {
+                root.move-to(root.focus-row, root.focus-col - 1);
+            }
+            accept
+        } else if (event.text == Key.RightArrow) {
+            if (root.state == "content" && root.focus-row < root.rows.length
+                    && root.focus-col < root.rows[root.focus-row].program-count - 1) {
+                root.move-to(root.focus-row, root.focus-col + 1);
+            }
+            accept
+        } else if (event.text == Key.Return) {
+            if (root.state == "error") {
+                root.retry();
+            } else if (root.state == "content" && root.focus-row < root.rows.length) {
+                root.open(root.rows[root.focus-row].name, root.rows[root.focus-row].url);
+            }
+            accept
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-guide-top;
+        bottom: Palette.backdrop-guide-bottom;
+        glow-a: Palette.backdrop-guide-a;
+        glow-b: Palette.backdrop-guide-b;
+    }
+
+    // Header.
+    VerticalLayout {
+        x: root.grid-left;
+        y: Tokens.layout-header-y;
+        width: Tokens.layout-header-width-wide;
+        height: Tokens.layout-header-height;
+        spacing: Tokens.layout-header-spacing;
+        Text {
+            text: @tr("TV Guide");
+            color: Palette.on-surface;
+            font-size: Tokens.type-display;
+            font-weight: Tokens.weight-black;
+        }
+        Text {
+            text: root.subtitle;
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-body;
+            overflow: elide;
+        }
+    }
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    // Time ruler: shifts with the blocks so labels stay over their slots.
+    Rectangle {
+        x: root.grid-left + root.channel-column;
+        y: root.grid-top - Tokens.ruler-y-pad;
+        width: root.column-viewport;
+        height: 20px;
+        for label[i] in root.axis: Text {
+            x: i * root.guide-slot-width - root.column-scroll;
+            y: 0;
+            width: Tokens.ruler-label-width;
+            height: 20px;
+            text: label;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            visible: self.x > -root.guide-slot-width / 2 && self.x < root.column-viewport;
+        }
+    }
+
+    // Channel column: fixed while the timeline scrolls under it.
+    Rectangle {
+        x: root.grid-left;
+        y: root.grid-top;
+        width: root.channel-column - Tokens.space-3;
+        height: root.viewport;
+
+        if root.state == "content": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            for row[i] in root.rows: Rectangle {
+                y: i * root.row-height - root.row-scroll;
+                width: parent.width;
+                height: root.row-height - Tokens.row-band-height-pad;
+                border-radius: Tokens.radius-md;
+                background: i == root.focus-row ? Palette.surface-raised : Palette.surface-sunken;
+                border-width: 1px;
+                border-color: i == root.focus-row ? Palette.outline-strong : Palette.outline;
+                visible: i * root.row-height - root.row-scroll > -root.row-height
+                    && i * root.row-height - root.row-scroll < root.viewport;
+
+                accessible-role: list-item;
+                accessible-label: row.name;
+                accessible-item-selected: i == root.focus-row;
+
+                Text {
+                    x: Tokens.space-3;
+                    y: 0;
+                    width: parent.width - Tokens.space-3 - Tokens.space-2;
+                    height: parent.height;
+                    text: row.name;
+                    color: i == root.focus-row ? Palette.on-surface : Palette.on-surface-dim;
+                    font-size: Tokens.type-label;
+                    font-weight: i == root.focus-row ? Tokens.weight-black : Tokens.weight-bold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    // Timeline: the focused row's band, the programme blocks, the now-line.
+    Rectangle {
+        x: root.grid-left + root.channel-column;
+        y: root.grid-top;
+        width: root.column-viewport;
+        height: root.viewport;
+
+        if root.state == "content": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+
+            // The focused row's band, under its blocks.
+            Rectangle {
+                x: 0;
+                y: root.focus-row * root.row-height - root.row-scroll;
+                width: parent.width;
+                height: root.row-height - Tokens.row-band-height-pad;
+                background: Palette.surface-sunken;
+                border-radius: Tokens.radius-md;
+                visible: self.y > -root.row-height && self.y < root.viewport;
+            }
+
+            for program in root.programs: ProgramBlock {
+                program: program;
+                focused: program.row == root.focus-row && program.position == root.focus-col;
+                x: program.x - root.column-scroll;
+                y: program.row * root.row-height - root.row-scroll + Tokens.block-y-offset;
+                width: program.width;
+                height: root.row-height - Tokens.block-height-pad;
+                // Geometry hiding instead of clip: no extra GPU layer.
+                visible: program.row * root.row-height - root.row-scroll > -root.row-height
+                    && program.row * root.row-height - root.row-scroll < root.viewport
+                    && program.x - root.column-scroll + program.width > 0px
+                    && program.x - root.column-scroll < root.column-viewport;
+            }
+        }
+
+        // The now-line, over the blocks.
+        if root.state == "content": Rectangle {
+            x: root.now-x - root.column-scroll;
+            width: Tokens.now-line-width;
+            height: root.viewport;
+            background: Palette.accent;
+            visible: self.x > -2px && self.x < root.column-viewport;
+        }
+    }
+
+    // Data states, exactly one at a time. They share the grid area.
+    if root.state == "loading": Rectangle {
+        accessible-role: progress-indicator;
+        accessible-label: @tr("Loading guide");
+        x: root.grid-left;
+        y: root.grid-top;
+        width: root.width - 2 * root.grid-left;
+        height: root.viewport;
+            for i in [0, 1, 2, 3, 4, 5]: Skeleton {
+            x: 0;
+            y: i * root.row-height;
+            width: parent.width;
+            height: Tokens.row-height;
+            skeleton-radius: Tokens.radius-md;
+        }
+    }
+
+    if root.state == "empty": Rectangle {
+        x: root.grid-left;
+        y: root.grid-top;
+        width: root.width - 2 * root.grid-left;
+        height: root.viewport;
+        border-radius: Tokens.radius-xl;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.outline;
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            alignment: center;
+            spacing: Tokens.space-2;
+            Text {
+                text: @tr("No guide data");
+                color: Palette.on-surface;
+                font-size: Tokens.type-heading;
+                font-weight: Tokens.weight-bold;
+                horizontal-alignment: center;
+                width: parent.width - Tokens.text-width-pad-120;
+                height: 32px;
+            }
+            Text {
+                text: root.hint;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                horizontal-alignment: center;
+                width: parent.width - Tokens.text-width-pad-120;
+                height: 20px;
+                overflow: elide;
+            }
+        }
+    }
+
+    if root.state == "error": Rectangle {
+        x: root.grid-left;
+        y: root.grid-top;
+        width: root.width - 2 * root.grid-left;
+        height: root.viewport;
+        border-radius: Tokens.radius-xl;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.outline;
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            alignment: center;
+            spacing: Tokens.space-3;
+            Text {
+                text: @tr("Couldn't load the guide");
+                color: Palette.on-surface;
+                font-size: Tokens.type-heading;
+                font-weight: Tokens.weight-bold;
+                horizontal-alignment: center;
+                width: parent.width - Tokens.text-width-pad-120;
+                height: 32px;
+            }
+            Text {
+                text: root.error;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                horizontal-alignment: center;
+                width: parent.width - Tokens.text-width-pad-200;
+                height: 20px;
+                overflow: elide;
+            }
+            RetryPill { focused: true; }
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
+            : root.state == "content" ? @tr("OK · Watch     ← → ↑ ↓ · Move     BACK · Home")
+            : @tr("BACK · Home");
+    }
+}

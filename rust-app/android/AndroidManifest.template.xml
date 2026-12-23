@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Hand-owned manifest template (cargo-apk2 `manifest_override`). The build
+  script renders it to `target/android/AndroidManifest.xml`, replacing
+  `@VERSION_NAME@` with the Cargo.toml package version and `@VERSION_CODE@`
+  with cargo-apk2's formula `(1 << 24) | (major << 16) | (minor << 8) | patch`.
+  It reproduces what cargo-apk2 generated for this app, plus:
+  - android:enableOnBackInvokedCallback="false" so the BACK button is delivered
+    to the NativeActivity as a key event (Slint maps it to Key.Back) instead of
+    Android 13+ predictive back finishing the activity. Verified needed on
+    Android 36: without it, BACK from a sub-screen exited to the stock launcher.
+  - android:label="HighTV" (the generated default was the library name).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.hightv.tv"
+    android:versionCode="@VERSION_CODE@"
+    android:versionName="@VERSION_NAME@">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- TV contract: leanback-capable, no touchscreen required. The LAUNCHER
+         category otherwise implies touchscreen/faketouch features. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+
+    <!-- Android 11+ package visibility: the Apps screen queries Leanback
+         launcher entries via PackageManager.queryIntentActivities. Without
+         these <queries> only auto-visible packages (self + some system apps)
+         are returned. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="HighTV"
+        android:banner="@drawable/tv_banner"
+        android:allowBackup="false"
+        android:debuggable="false"
+        android:usesCleartextTraffic="false"
+        android:enableOnBackInvokedCallback="false">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:banner="@drawable/tv_banner"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboardHidden|orientation|screenSize">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="hightv_app" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- Full home-screen replacement: selectable as the default HOME app
+                 from Android TV / Google TV settings. HOME + DEFAULT are what
+                 the system's home resolver matches; LAUNCHER keeps HighTV listed
+                 in the Apps grid. Back on Home is consumed in home.slint so the
+                 activity is never finished by the remote. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <!-- MediaSession Now Playing card for the Rust libmpv player. -->
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+    </application>
+</manifest>

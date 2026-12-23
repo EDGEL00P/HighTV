@@ -1,0 +1,43 @@
+// Full-window cinematic backdrop: a dark gradient with two soft colour fields
+// and a bottom vignette. No blur layer (keeps the GPU cost flat).
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+
+export component Backdrop inherits Rectangle {
+    in property <color> top: Palette.backdrop-home-top;
+    in property <color> bottom: Palette.backdrop-home-bottom;
+    in property <color> glow-a: Palette.backdrop-home-a;
+    in property <color> glow-b: Palette.backdrop-home-b;
+
+    background: @linear-gradient(160deg, root.top, root.bottom);
+
+    // Out-of-focus key light, upper right.
+    Rectangle {
+        x: parent.width * Tokens.backdrop-key-light-x-ratio;
+        y: parent.height * Tokens.backdrop-key-light-y-ratio;
+        width: parent.width * Tokens.backdrop-key-light-width-ratio;
+        height: parent.height * Tokens.backdrop-key-light-height-ratio;
+        border-radius: parent.width * Tokens.backdrop-key-light-radius-ratio;
+        background: root.glow-a;
+    }
+
+    // Warm secondary light, lower left.
+    Rectangle {
+        x: parent.width * Tokens.backdrop-warm-light-x-ratio;
+        y: parent.height * Tokens.backdrop-warm-light-y-ratio;
+        width: parent.width * Tokens.backdrop-warm-light-width-ratio;
+        height: parent.height * Tokens.backdrop-warm-light-height-ratio;
+        border-radius: parent.width * Tokens.backdrop-warm-light-radius-ratio;
+        background: root.glow-b;
+    }
+
+    // Bottom vignette so captions and the dock stay readable.
+    Rectangle {
+        x: 0;
+        y: parent.height * Tokens.backdrop-vignette-y-ratio;
+        width: parent.width;
+        height: parent.height * Tokens.backdrop-vignette-height-ratio;
+        background: @linear-gradient(180deg, Palette.scrim-transparent, Palette.scrim);
+    }
+}

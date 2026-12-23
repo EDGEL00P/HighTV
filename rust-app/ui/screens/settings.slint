@@ -1,0 +1,315 @@
+// The Settings screen: in-app theme picker (Cinematic / OLED Black / High
+// Contrast, applied immediately and persisted in redb) plus the system TV
+// settings launcher row. Rust owns the theme list, selection, persistence
+// and the four states; this file owns D-pad focus:
+//   zone 0 = theme cards, zone 1 = system row, zone 2 = error retry.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct ThemeOption {
+    id: string,
+    label: string,
+    description: string,
+}
+
+export component SettingsScreen inherits FocusScope {
+    in property <[ThemeOption]> themes;
+    in property <string> selected-id;
+    in property <int> selected-index: 0;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "content";
+    in property <string> error;
+    in property <string> clock-text: "";
+
+    in-out property <int> zone: 0;
+    in-out property <int> focus-index: 0;
+
+    callback select(string);
+    callback retry();
+    callback open-system();
+    callback back();
+    callback note-key();
+
+    init => {
+        root.focus();
+        // Open with focus on the active theme.
+        root.focus-index = min(max(root.selected-index, 0), max(root.themes.length - 1, 0));
+    }
+
+    function clamp-focus() {
+        root.focus-index = min(max(root.focus-index, 0), max(root.themes.length - 1, 0));
+        if (root.state == "error") { root.zone = 2; }
+        else if (root.state != "content" || root.themes.length == 0) { root.zone = 0; }
+        else if (root.zone == 2) { root.zone = 0; }
+    }
+
+    changed themes => { root.clamp-focus(); }
+    changed state => { root.clamp-focus(); }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (root.state == "error") {
+            if (event.text == Key.Return) { root.retry(); }
+            accept
+        } else if (root.state != "content") {
+            reject
+        } else if (root.zone == 0) {
+            if (event.text == Key.LeftArrow) {
+                if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; }
+                accept
+            } else if (event.text == Key.RightArrow) {
+                if (root.focus-index < root.themes.length - 1) { root.focus-index = root.focus-index + 1; }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                root.zone = 1;
+                accept
+            } else if (event.text == Key.Return) {
+                if (root.focus-index < root.themes.length) {
+                    root.select(root.themes[root.focus-index].id);
+                }
+                accept
+            } else {
+                reject
+            }
+        } else {
+            if (event.text == Key.UpArrow) {
+                root.zone = 0;
+                accept
+            } else if (event.text == Key.Return) {
+                root.open-system();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-apps-top;
+        bottom: Palette.backdrop-apps-bottom;
+        glow-a: Palette.backdrop-apps-a;
+        glow-b: Palette.backdrop-apps-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-search-header-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-search-header-height;
+        text: @tr("SETTINGS");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-screen-title-y;
+        width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
+        height: Tokens.layout-screen-title-height;
+        text: @tr("Appearance");
+        color: Palette.on-surface;
+        font-size: Tokens.type-heading;
+        font-weight: Tokens.weight-black;
+        vertical-alignment: center;
+    }
+
+    if root.state == "loading": Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: Tokens.loading-text-width;
+        height: Tokens.loading-text-height;
+        text: @tr("Loading settings…");
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "empty": Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: Tokens.empty-text-width;
+        height: Tokens.empty-text-height;
+        text: @tr("No themes available");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "error": Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.movie-detail-card-height;
+        border-radius: Tokens.radius-xl;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.outline;
+        accessible-role: groupbox;
+        accessible-label: @tr("Couldn't save the theme");
+        Text {
+            x: Tokens.error-text-x;
+            y: Tokens.error-text-y-title;
+            width: parent.width - Tokens.card-text-inset;
+            height: Tokens.card-title-height;
+            text: @tr("Couldn't save the theme");
+            color: Palette.on-surface;
+            font-size: Tokens.type-title;
+            font-weight: Tokens.weight-bold;
+        }
+        Text {
+            x: Tokens.error-text-x;
+            y: Tokens.error-text-y-message;
+            width: parent.width - Tokens.card-text-inset;
+            height: Tokens.card-message-height;
+            text: root.error;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+        RetryPill {
+            x: Tokens.retry-button-x;
+            y: Tokens.retry-button-y;
+            focused: root.zone == 2;
+        }
+    }
+
+    if root.state == "content": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.settings-section-y;
+            width: 300px;
+            height: Tokens.settings-section-height;
+            text: @tr("THEME");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+
+        for theme[i] in root.themes: Rectangle {
+            x: Tokens.space-7 + i * (Tokens.settings-theme-width + Tokens.settings-theme-gap);
+            y: Tokens.layout-body-y;
+            width: Tokens.settings-theme-width;
+            height: Tokens.settings-theme-height;
+            border-radius: Tokens.radius-xl;
+            background: root.zone == 0 && root.focus-index == i
+                ? Palette.inverse-surface : Palette.surface;
+            border-width: root.zone == 0 && root.focus-index == i ? 2px
+                : root.selected-id == theme.id ? 2px : 1px;
+            border-color: root.zone == 0 && root.focus-index == i ? Palette.focus-ring
+                : root.selected-id == theme.id ? Palette.accent : Palette.outline;
+            accessible-role: button;
+            accessible-label: theme.label + ", " + theme.description
+                + (root.selected-id == theme.id ? ", " + @tr("selected") : "");
+            accessible-item-selected: root.selected-id == theme.id;
+            animate background { duration: Tokens.focus-duration; }
+
+            Text {
+                x: Tokens.settings-theme-pad;
+                y: Tokens.settings-theme-pad;
+                width: parent.width - 2 * Tokens.settings-theme-pad;
+                height: 22px;
+                text: theme.label;
+                color: root.zone == 0 && root.focus-index == i
+                    ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-black;
+                overflow: elide;
+            }
+            Text {
+                x: Tokens.settings-theme-pad;
+                y: 46px;
+                width: parent.width - 2 * Tokens.settings-theme-pad;
+                height: 36px;
+                text: theme.description;
+                color: root.zone == 0 && root.focus-index == i
+                    ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                vertical-alignment: top;
+                overflow: elide;
+            }
+            if root.selected-id == theme.id: Text {
+                x: Tokens.settings-theme-pad;
+                y: 82px;
+                width: parent.width - 2 * Tokens.settings-theme-pad;
+                height: 16px;
+                text: @tr("ACTIVE");
+                color: root.zone == 0 && root.focus-index == i
+                    ? Palette.on-inverse-surface : Palette.accent;
+                font-size: Tokens.type-micro;
+                font-weight: Tokens.weight-bold;
+                letter-spacing: Tokens.eyebrow-letter-spacing;
+            }
+        }
+
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.settings-system-label-y;
+            width: 300px;
+            height: Tokens.settings-section-height;
+            text: @tr("SYSTEM");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+
+        Rectangle {
+            x: Tokens.space-7;
+            y: Tokens.settings-system-y;
+            width: Tokens.settings-row-width;
+            height: Tokens.settings-row-height;
+            border-radius: Tokens.radius-pill;
+            background: root.zone == 1 ? Palette.inverse-surface : Palette.surface-sunken;
+            border-width: root.zone == 1 ? 2px : 1px;
+            border-color: root.zone == 1 ? Palette.focus-ring : Palette.outline;
+            accessible-role: button;
+            accessible-label: @tr("Android TV settings");
+            animate background { duration: Tokens.focus-duration; }
+
+            Text {
+                x: Tokens.space-5;
+                y: 0;
+                width: parent.width - 2 * Tokens.space-5;
+                height: parent.height;
+                text: @tr("Android TV settings");
+                color: root.zone == 1 ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-body;
+                font-weight: root.zone == 1 ? Tokens.weight-black : Tokens.weight-bold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
+            : root.state != "content" ? @tr("BACK · Home")
+            : root.zone == 1 ? @tr("OK · Open     ↑ · Theme     BACK · Home")
+            : @tr("OK · Apply     ← → · Theme     ↓ · System     BACK · Home");
+    }
+}

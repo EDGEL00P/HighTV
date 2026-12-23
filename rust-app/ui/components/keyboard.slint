@@ -1,0 +1,68 @@
+// Shared on-screen keyboard: 10 x 4 keys (A-Z, 0-9, DEL, CLR, space, hyphen).
+// The screen owns zone/focus state; this component renders the keys and
+// exposes the key under the current cursor. OK is handled by the screen
+// (it decides what typing a key means), so both Search and Radio reuse it.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+
+component KeyCap inherits Rectangle {
+    in property <string> label;
+    in property <bool> focused;
+
+    accessible-role: button;
+    accessible-label: root.label == " " ? @tr("Space") : root.label;
+
+    width: Tokens.key-cap-width;
+    height: Tokens.key-cap-height;
+    border-radius: Tokens.radius-md;
+    background: root.focused ? Palette.inverse-surface : Palette.surface-sunken;
+    border-width: root.focused ? 0px : 1px;
+    border-color: Palette.outline;
+    animate background { duration: Tokens.focus-duration; }
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface-dim;
+        font-size: Tokens.type-label;
+        font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Keyboard inherits Rectangle {
+    // True while the keyboard owns D-pad focus (keys show the white pill).
+    in property <bool> active;
+    in property <int> columns: 10;
+    in property <int> focus-row: 0;
+    in property <int> focus-col: 0;
+    out property <string> focused-key: root.keys[root.focus-row * root.columns + root.focus-col];
+
+    width: Tokens.layout-keyboard-width;
+    height: Tokens.layout-keyboard-height;
+    background: transparent;
+
+    private property <int> key-rows: 4;
+    private property <length> key-pitch-x: Tokens.key-pitch-x;
+    private property <length> key-pitch-y: Tokens.key-pitch-y;
+    private property <[string]> keys: [
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J",
+        "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T",
+        "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3",
+        "4", "5", "6", "7", "8", "9", "DEL", "CLR", " ", "-"
+    ];
+
+    for key[row-col] in root.keys: KeyCap {
+        x: Math.mod(row-col, root.columns) * root.key-pitch-x;
+        y: Math.floor(row-col / root.columns) * root.key-pitch-y;
+        label: key;
+        focused: root.active
+            && root.focus-row == Math.floor(row-col / root.columns)
+            && root.focus-col == Math.mod(row-col, root.columns);
+    }
+}

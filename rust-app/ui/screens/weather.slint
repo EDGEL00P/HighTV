@@ -1,0 +1,296 @@
+// The Weather screen: current conditions + 5-day forecast for the device's
+// location (ipwho.is via ipwho + Open-Meteo forecast). Rust owns geolocation,
+// the fetch and the four states; this file renders and owns Back / Retry.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct WeatherDay {
+    label: string,
+    condition: string,
+    high: string,
+    low: string,
+}
+
+export component WeatherScreen inherits FocusScope {
+    in property <string> city;
+    in property <string> region;
+    in property <string> temp;
+    in property <string> condition;
+    in property <string> feels;
+    in property <string> humidity;
+    in property <string> wind;
+    in property <[WeatherDay]> forecast;
+    // "loading" | "empty" | "error" | "content".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+
+    callback request();
+    callback retry();
+    callback back();
+    callback note-key();
+
+    init => { root.focus(); root.request(); }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (root.state == "error") {
+            if (event.text == Key.Return) { root.retry(); }
+            accept
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-home-top;
+        bottom: Palette.backdrop-home-bottom;
+        glow-a: Palette.backdrop-home-a;
+        glow-b: Palette.backdrop-home-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-search-header-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-search-header-height;
+        text: @tr("WEATHER");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+
+    if root.state == "loading": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        accessible-role: progress-indicator;
+        accessible-label: @tr("Loading weather…");
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-screen-title-y;
+            width: Tokens.loading-text-width;
+            height: Tokens.layout-screen-title-height;
+            text: @tr("Loading weather…");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-heading;
+            font-weight: Tokens.weight-bold;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.state == "empty": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-body-y;
+            width: Tokens.empty-text-width;
+            height: Tokens.empty-text-height;
+            text: @tr("No forecast available");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-body;
+        }
+    }
+
+    if root.state == "error": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        Rectangle {
+            x: Tokens.space-7;
+            y: Tokens.layout-body-y;
+            width: parent.width - 2 * Tokens.space-7;
+            height: Tokens.movie-detail-card-height;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("Couldn't load weather");
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("Couldn't load the forecast");
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-message;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-message-height;
+                text: root.error;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+            RetryPill {
+                x: Tokens.retry-button-x;
+                y: Tokens.retry-button-y;
+                focused: true;
+            }
+        }
+    }
+
+    if root.state == "content": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        accessible-role: groupbox;
+        accessible-label: @tr("Weather forecast");
+
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-screen-title-y;
+            width: parent.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
+            height: Tokens.layout-screen-title-height;
+            text: root.city + (root.region != "" ? " · " + root.region : "");
+            color: Palette.on-surface;
+            font-size: Tokens.type-heading;
+            font-weight: Tokens.weight-black;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.weather-temp-y;
+            width: Tokens.weather-condition-x;
+            height: Tokens.weather-temp-height;
+            text: root.temp;
+            color: Palette.on-surface;
+            font-size: Tokens.weather-temp-size;
+            font-weight: Tokens.weight-black;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: Tokens.weather-condition-x;
+            y: Tokens.weather-condition-y;
+            width: parent.width - Tokens.weather-condition-x - Tokens.space-7;
+            height: 36px;
+            text: root.condition;
+            color: Palette.on-surface;
+            font-size: Tokens.type-heading;
+            font-weight: Tokens.weight-bold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: Tokens.weather-condition-x;
+            y: Tokens.weather-feels-y;
+            width: parent.width - Tokens.weather-condition-x - Tokens.space-7;
+            height: 20px;
+            text: root.feels;
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-label;
+            overflow: elide;
+        }
+
+        Text {
+            x: Tokens.weather-condition-x;
+            y: Tokens.weather-region-y;
+            width: parent.width - Tokens.weather-condition-x - Tokens.space-7;
+            height: 18px;
+            text: root.humidity + "     " + root.wind;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+
+        for day[i] in root.forecast: Rectangle {
+            x: Tokens.space-7 + i * (Tokens.weather-day-width + Tokens.weather-day-gap);
+            y: Tokens.weather-forecast-y;
+            width: Tokens.weather-day-width;
+            height: Tokens.weather-day-height;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: day.label + ", " + day.condition + ", high " + day.high + ", low " + day.low;
+
+            Text {
+                x: Tokens.settings-theme-pad;
+                y: Tokens.settings-theme-pad;
+                width: parent.width - 2 * Tokens.settings-theme-pad;
+                height: 18px;
+                text: day.label;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-micro;
+                font-weight: Tokens.weight-bold;
+                letter-spacing: Tokens.eyebrow-letter-spacing;
+                overflow: elide;
+            }
+            Text {
+                x: Tokens.settings-theme-pad;
+                y: 46px;
+                width: parent.width - 2 * Tokens.settings-theme-pad;
+                height: 48px;
+                text: day.condition;
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-label;
+                vertical-alignment: top;
+                overflow: elide;
+            }
+            Text {
+                x: Tokens.settings-theme-pad;
+                y: 108px;
+                width: parent.width - 2 * Tokens.settings-theme-pad;
+                height: 28px;
+                text: day.high;
+                color: Palette.on-surface;
+                font-size: Tokens.weather-day-temp-size;
+                font-weight: Tokens.weight-black;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: Tokens.settings-theme-pad;
+                y: 138px;
+                width: parent.width - 2 * Tokens.settings-theme-pad;
+                height: 20px;
+                text: day.low;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-label;
+                overflow: elide;
+            }
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
+            : @tr("BACK · Home");
+    }
+}

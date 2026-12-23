@@ -1,0 +1,356 @@
+// The Sports screen: a day selector (Today / Tomorrow / next days) over the
+// day's fixtures from TheSportsDB (keyless demo key). Rust owns the calendar
+// math, the fetch and the four states; this file owns D-pad focus:
+//   zone 0 = day chips, zone 1 = event list (browse), zone 2 = error retry.
+// Events are informational rows: focus browses them, there is no play action.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct SportsDay {
+    label: string,
+    // Display date (e.g. "23 Dec") and the ISO date sent to TheSportsDB.
+    date: string,
+    iso: string,
+}
+
+export struct SportsEvent {
+    name: string,
+    detail: string,
+    when: string,
+}
+
+export component SportsScreen inherits FocusScope {
+    in property <[SportsDay]> days;
+    in property <[SportsEvent]> events;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+
+    in-out property <int> selected-day: 0;
+    in-out property <int> zone: 0;
+    in-out property <int> focus-index: 0;
+    in-out property <length> scroll: 0px;
+
+    callback request();
+    callback pick(string);
+    callback retry();
+    callback back();
+    callback note-key();
+
+    private property <length> list-top: Tokens.layout-body-y;
+    private property <length> viewport: root.height - root.list-top - Tokens.layout-body-bottom-pad;
+
+    init => {
+        root.focus();
+        if (root.days.length > 0) {
+            root.pick(root.days[min(max(root.selected-day, 0), root.days.length - 1)].iso);
+        } else {
+            root.request();
+        }
+    }
+
+    function fix-scroll() {
+        root.scroll = max(0px, min(
+            (root.focus-index - 4) * Tokens.event-row-pitch,
+            max(0px, root.events.length * Tokens.event-row-pitch - root.viewport)));
+    }
+
+    function clamp-focus() {
+        root.selected-day = min(max(root.selected-day, 0), max(root.days.length - 1, 0));
+        root.focus-index = min(max(root.focus-index, 0), max(root.events.length - 1, 0));
+        if (root.zone == 1 && (root.state != "content" || root.events.length == 0)) {
+            root.zone = 0;
+        }
+        if (root.zone == 2 && root.state != "error") {
+            root.zone = 0;
+        }
+        root.fix-scroll();
+    }
+
+    changed days => { root.clamp-focus(); }
+    changed events => { root.clamp-focus(); }
+    changed state => { root.clamp-focus(); }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (root.zone == 2) {
+            if (event.text == Key.Return) {
+                root.retry();
+            } else if (event.text == Key.UpArrow) {
+                root.zone = 0;
+            }
+            accept
+        } else if (root.zone == 0) {
+            if (event.text == Key.LeftArrow) {
+                if (root.selected-day > 0) {
+                    root.selected-day = root.selected-day - 1;
+                    root.pick(root.days[root.selected-day].iso);
+                }
+                accept
+            } else if (event.text == Key.RightArrow) {
+                if (root.selected-day < root.days.length - 1) {
+                    root.selected-day = root.selected-day + 1;
+                    root.pick(root.days[root.selected-day].iso);
+                }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.state == "error") {
+                    root.zone = 2;
+                } else if (root.state == "content" && root.events.length > 0) {
+                    root.zone = 1;
+                    root.focus-index = 0;
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                if (root.selected-day < root.days.length) {
+                    root.pick(root.days[root.selected-day].iso);
+                }
+                accept
+            } else {
+                reject
+            }
+        } else {
+            if (event.text == Key.UpArrow) {
+                if (root.focus-index > 0) {
+                    root.focus-index = root.focus-index - 1;
+                    root.fix-scroll();
+                } else {
+                    root.zone = 0;
+                }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.focus-index < root.events.length - 1) {
+                    root.focus-index = root.focus-index + 1;
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-guide-top;
+        bottom: Palette.backdrop-guide-bottom;
+        glow-a: Palette.backdrop-guide-a;
+        glow-b: Palette.backdrop-guide-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-search-header-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-search-header-height;
+        text: @tr("SPORTS");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+
+    // Day chips: Today / Tomorrow / +2 / +3, supplied by Rust.
+    for day[i] in root.days: Rectangle {
+        x: Tokens.space-7 + i * (Tokens.chip-width + Tokens.chip-gap);
+        y: Tokens.layout-chip-row-y;
+        width: Tokens.chip-width;
+        height: Tokens.chip-height;
+        border-radius: Tokens.radius-lg;
+        background: root.zone == 0 && root.selected-day == i
+            ? Palette.inverse-surface : Palette.surface-sunken;
+        border-width: root.selected-day == i ? 2px : 1px;
+        border-color: root.zone == 0 && root.selected-day == i ? Palette.focus-ring
+            : root.selected-day == i ? Palette.accent : Palette.outline;
+        accessible-role: button;
+        accessible-label: day.label + ", " + day.date;
+        accessible-item-selected: root.selected-day == i;
+        animate background { duration: Tokens.focus-duration; }
+
+        Text {
+            x: Tokens.space-3;
+            y: 6px;
+            width: parent.width - 2 * Tokens.space-3;
+            height: 24px;
+            text: day.label;
+            color: root.zone == 0 && root.selected-day == i
+                ? Palette.on-inverse-surface : Palette.on-surface;
+            font-size: Tokens.type-label;
+            font-weight: Tokens.weight-black;
+            overflow: elide;
+        }
+        Text {
+            x: Tokens.space-3;
+            y: 28px;
+            width: parent.width - 2 * Tokens.space-3;
+            height: 18px;
+            text: day.date;
+            color: root.zone == 0 && root.selected-day == i
+                ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            overflow: elide;
+        }
+    }
+
+    Rectangle {
+        x: Tokens.space-7;
+        y: root.list-top;
+        width: root.width - 2 * Tokens.space-7;
+        height: root.viewport;
+
+        if root.state == "loading": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            accessible-role: progress-indicator;
+            accessible-label: @tr("Loading sports events…");
+            Text {
+                x: 0;
+                y: 0;
+                width: Tokens.loading-text-width;
+                height: Tokens.loading-text-height;
+                text: @tr("Loading sports events…");
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-body;
+            }
+        }
+
+        if root.state == "empty": Text {
+            x: 0;
+            y: 0;
+            width: Tokens.empty-text-width;
+            height: Tokens.empty-text-height;
+            text: @tr("No events scheduled for this day");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-body;
+        }
+
+        if root.state == "error": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: Tokens.movie-detail-card-height;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("Couldn't load sports events");
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("Couldn't load sports events");
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-message;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-message-height;
+                text: root.error;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+            RetryPill {
+                x: Tokens.retry-button-x;
+                y: Tokens.retry-button-y;
+                focused: root.zone == 2;
+            }
+        }
+
+        for item[i] in root.events: Rectangle {
+            x: 0;
+            y: i * Tokens.event-row-pitch - root.scroll;
+            width: parent.width;
+            height: Tokens.event-row-height;
+            visible: root.state == "content"
+                && i * Tokens.event-row-pitch - root.scroll > -Tokens.event-row-pitch
+                && i * Tokens.event-row-pitch - root.scroll < root.viewport;
+            border-radius: Tokens.radius-pill;
+            background: root.zone == 1 && root.focus-index == i
+                ? Palette.inverse-surface : Palette.surface-sunken;
+            border-width: root.zone == 1 && root.focus-index == i ? 0px : 1px;
+            border-color: Palette.outline;
+            accessible-role: list-item;
+            accessible-label: item.name + ", " + item.detail + ", " + item.when;
+            accessible-item-selected: root.zone == 1 && root.focus-index == i;
+            animate background { duration: Tokens.focus-duration; }
+
+            Text {
+                x: Tokens.space-4;
+                y: 0;
+                width: parent.width - 2 * Tokens.space-4 - Tokens.event-detail-width - Tokens.event-time-width;
+                height: parent.height;
+                text: item.name;
+                color: root.zone == 1 && root.focus-index == i
+                    ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-label;
+                font-weight: root.zone == 1 && root.focus-index == i
+                    ? Tokens.weight-black : Tokens.weight-bold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: parent.width - Tokens.event-time-width - Tokens.event-detail-width - Tokens.space-4;
+                y: 0;
+                width: Tokens.event-detail-width;
+                height: parent.height;
+                text: item.detail;
+                color: root.zone == 1 && root.focus-index == i
+                    ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+                font-size: Tokens.type-micro;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: parent.width - Tokens.event-time-width - Tokens.space-4;
+                y: 0;
+                width: Tokens.event-time-width;
+                height: parent.height;
+                text: item.when;
+                color: root.zone == 1 && root.focus-index == i
+                    ? Palette.on-inverse-surface-dim : Palette.on-surface-dim;
+                font-size: Tokens.type-caption;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.zone == 2 ? @tr("OK · Retry     ↑ · Days     BACK · Home")
+            : root.zone == 1 ? @tr("↑ ↓ · Browse     BACK · Home")
+            : root.state == "content" ? @tr("← → · Day     ↓ · Events     BACK · Home")
+            : root.state == "error" ? @tr("← → · Day     ↓ · Retry     BACK · Home")
+            : @tr("← → · Day     BACK · Home");
+    }
+}

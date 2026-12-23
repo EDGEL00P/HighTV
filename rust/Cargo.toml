@@ -1,0 +1,19 @@
+[package]
+name = "hightv-core"
+version = "0.1.0"
+edition = "2021"
+description = "The HighTV launcher engine: IPTV playlist parsing and channel search."
+
+[lib]
+name = "hightv_core"
+crate-type = ["rlib"]
+
+[dependencies]
+serde_json = "1.0.157"
+percent-encoding = "2.3.2"
+
+[profile.release]
+lto = true
+strip = true
+opt-level = "z"
+panic = "abort"

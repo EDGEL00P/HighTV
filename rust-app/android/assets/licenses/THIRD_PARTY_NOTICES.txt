@@ -1,0 +1,26 @@
+HighTV third-party notices (native media libraries)
+
+This application bundles libmpv and FFmpeg shared libraries extracted
+unmodified from mpv-android release builds.
+
+  libmpv    mpv v0.41.0-1049-g0b7ed670f (https://mpv.io, https://github.com/mpv-android/mpv-android)
+  FFmpeg    FFmpeg N-126627-g094a2f8a2a (https://ffmpeg.org), built with --enable-gpl --enable-version3
+  Also bundled: libavcodec, libavformat, libavutil, libswresample, libswscale,
+  libavfilter, libavdevice, libplacebo (inside libmpv), libc++_shared (LLVM).
+
+These libraries are free software: you can redistribute them and/or modify
+them under the terms of the GNU General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version.
+
+They are distributed in the hope that they will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+A copy of the GNU General Public License version 3 is provided in
+assets/licenses/GPL-3.0.txt. The corresponding source code is available from
+the upstream projects at the revisions identified above; for a copy, contact
+the distributor of this application.
+
+Other Rust crates and Slint are licensed under their respective MIT/Apache-2.0
+terms; see Cargo.lock and https://slint.dev for details.

@@ -1,0 +1,155 @@
+// The four states every data section must ship: loading, empty, error,
+// content. Content is the caller's own layout; these are the other three.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Skeleton } from "media.slint";
+
+// Loading: the shape of the cards that are coming, so the layout never jumps.
+export component SkeletonRow inherits Rectangle {
+    height: Tokens.state-row-height;
+
+    accessible-role: groupbox;
+    accessible-label: @tr("Loading channels");
+
+    HorizontalLayout {
+        spacing: Tokens.tile-gap;
+        for i in [0, 1, 2]: Skeleton {
+            width: Tokens.tile-width;
+            height: Tokens.tile-height;
+            skeleton-radius: Tokens.radius-md;
+        }
+    }
+}
+
+// Empty: valid response, nothing in it.
+export component EmptyRow inherits Rectangle {
+    height: Tokens.state-row-height;
+
+    // Copy is overridable so rows other than channels (favorites, watch
+    // next) can describe their own empty state.
+    in property <string> message: @tr("No channels yet");
+    in property <string> hint: @tr("Supported: M3U and Xtream playlists");
+
+    accessible-role: groupbox;
+    accessible-label: @tr("No channels");
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: Tokens.radius-xl;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.outline;
+
+        VerticalLayout {
+            alignment: center;
+            padding-left: Tokens.space-5;
+            padding-right: Tokens.space-5;
+            spacing: Tokens.space-1;
+            Text {
+                text: root.message;
+                color: Palette.on-surface;
+                font-size: Tokens.type-body;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                text: root.hint;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+            }
+        }
+    }
+}
+
+// One retry pill used by every screen's error state. Focus is always visible:
+// a solid white pill with an orange ring (the shared focus treatment).
+export component RetryPill inherits Rectangle {
+    in property <bool> focused;
+
+    width: Tokens.retry-button-width;
+    height: Tokens.retry-button-height;
+    border-radius: Tokens.radius-pill;
+    background: root.focused ? Palette.inverse-surface : Palette.surface-raised;
+    border-width: 2px;
+    border-color: root.focused ? Palette.focus-ring-accent : Palette.outline;
+    animate background { duration: Tokens.focus-duration; }
+    accessible-role: button;
+    accessible-label: @tr("Retry");
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        text: @tr("Retry");
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+        font-size: Tokens.type-label;
+        font-weight: Tokens.weight-black;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Error: what failed, why, and one retry reachable with OK. Focus is a solid
+// white pill with dark text (the shared list/menu focus treatment).
+export component ErrorRow inherits Rectangle {
+    in property <string> message;
+    in property <bool> retry-focused;
+
+    height: Tokens.state-row-height;
+
+    accessible-role: groupbox;
+    accessible-label: @tr("Could not load channels");
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: Tokens.radius-xl;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.outline;
+
+        HorizontalLayout {
+            padding-left: Tokens.space-5;
+            padding-right: Tokens.space-4;
+            spacing: Tokens.space-4;
+            alignment: center;
+            VerticalLayout {
+                spacing: Tokens.space-1;
+                Text {
+                    text: @tr("Couldn't load channels");
+                    color: Palette.on-surface;
+                    font-size: Tokens.type-body;
+                    font-weight: Tokens.weight-bold;
+                }
+                Text {
+                    text: root.message;
+                    color: Palette.on-surface-faint;
+                    font-size: Tokens.type-caption;
+                    width: Tokens.state-message-width;
+                    overflow: elide;
+                }
+            }
+            Rectangle {
+                width: Tokens.state-retry-width;
+                height: Tokens.state-retry-height;
+                border-radius: Tokens.radius-pill;
+                background: root.retry-focused ? Palette.inverse-surface : Palette.control-idle;
+                border-width: root.retry-focused ? 0px : 1px;
+                border-color: Palette.outline-strong;
+                animate background { duration: Tokens.focus-duration; }
+                accessible-role: button;
+                accessible-label: @tr("Retry");
+                Text {
+                    text: @tr("Retry");
+                    color: root.retry-focused ? Palette.on-inverse-surface : Palette.on-surface;
+                    font-size: Tokens.type-label;
+                    font-weight: Tokens.weight-bold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

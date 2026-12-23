@@ -1,0 +1,53 @@
+// The Movies screen: StreamX search-and-browse (keyless metadata) in the
+// shared search-and-grid shell. Empty query browses the top catalogue; typing
+// searches movies and series in Rust. OK opens the detail screen.
+
+import { ResultCard, SearchShell } from "../components/search-shell.slint";
+
+export component MoviesScreen inherits FocusScope {
+    in property <[ResultCard]> results;
+    // "loading" | "content" | "empty" | "short" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+    in-out property <string> query: "";
+
+    callback movies-key(string);
+    callback request();
+    callback retry();
+    callback open(string, string);
+    callback back();
+    callback note-key();
+
+    shell := SearchShell {
+        width: root.width;
+        height: root.height;
+        eyebrow: @tr("MOVIES & TV");
+        placeholder: @tr("Search movies and series");
+        prompt-text: @tr("Search movies and series");
+        empty-text: root.query == "" ? @tr("No titles available") : @tr("No titles match your search");
+        short-text: @tr("Keep typing to search");
+        loading-text: @tr("Loading titles…");
+        error-title: @tr("Couldn't search titles");
+        error-message: root.error;
+        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
+        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
+        hint-down: @tr("OK · Type     DOWN · Titles     BACK · Home");
+        hint-type: @tr("OK · Type     BACK · Home");
+        hint-grid: @tr("OK · Details     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");
+        results: root.results;
+        state: root.state;
+        clock-text: root.clock-text;
+        query <=> root.query;
+        key(key) => { root.movies-key(key); }
+        request => { root.request(); }
+        retry => { root.retry(); }
+        open(index) => {
+            if (index < root.results.length) {
+                root.open(root.results[index].tag, root.results[index].key);
+            }
+        }
+        back => { root.back(); }
+        note-key => { root.note-key(); }
+    }
+}

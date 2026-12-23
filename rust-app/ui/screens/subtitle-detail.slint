@@ -1,0 +1,246 @@
+// One title's subtitle files from MySubs: a D-pad list of languages and
+// formats (informational rows; focus browses them). Rust owns the four
+// states; this file renders and focuses.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct SubtitleRow {
+    language: string,
+    detail: string,
+}
+
+export component SubtitleDetailScreen inherits FocusScope {
+    in property <string> show-title;
+    in property <[SubtitleRow]> subtitles;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+
+    in-out property <int> focus-index: 0;
+    in-out property <length> scroll: 0px;
+
+    callback back();
+    callback retry();
+    callback note-key();
+
+    private property <length> list-top: Tokens.layout-body-y;
+    private property <length> viewport: root.height - root.list-top - Tokens.layout-body-bottom-pad;
+
+    init => { root.focus(); }
+
+    function fix-scroll() {
+        root.scroll = max(0px, min(
+            (root.focus-index - 5) * Tokens.podcast-row-pitch,
+            max(0px, root.subtitles.length * Tokens.podcast-row-pitch - root.viewport)));
+    }
+
+    function clamp-focus() {
+        root.focus-index = min(max(root.focus-index, 0), max(root.subtitles.length - 1, 0));
+        root.fix-scroll();
+    }
+
+    changed subtitles => { root.clamp-focus(); }
+    changed state => { root.clamp-focus(); }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (root.state == "error") {
+            if (event.text == Key.Return) { root.retry(); }
+            accept
+        } else if (root.state == "content") {
+            if (event.text == Key.UpArrow) {
+                if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; root.fix-scroll(); }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.focus-index < root.subtitles.length - 1) {
+                    root.focus-index = root.focus-index + 1;
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                accept
+            } else {
+                reject
+            }
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-search-top;
+        bottom: Palette.backdrop-search-bottom;
+        glow-a: Palette.backdrop-search-a;
+        glow-b: Palette.backdrop-search-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-search-header-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-search-header-height;
+        text: @tr("SUBTITLES");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-screen-title-y;
+        width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
+        height: Tokens.layout-screen-title-height;
+        text: root.show-title;
+        color: Palette.on-surface;
+        font-size: Tokens.type-heading;
+        font-weight: Tokens.weight-black;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: Tokens.space-7;
+        y: root.list-top;
+        width: root.width - 2 * Tokens.space-7;
+        height: root.viewport;
+
+        if root.state == "loading": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            accessible-role: progress-indicator;
+            accessible-label: @tr("Loading subtitles…");
+            Text {
+                x: 0;
+                y: 0;
+                width: Tokens.loading-text-width;
+                height: Tokens.loading-text-height;
+                text: @tr("Loading subtitles…");
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-body;
+            }
+        }
+
+        if root.state == "empty": Text {
+            x: 0;
+            y: 0;
+            width: Tokens.empty-text-width;
+            height: Tokens.empty-text-height;
+            text: @tr("No subtitles available for this title");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-body;
+        }
+
+        if root.state == "error": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: Tokens.movie-detail-card-height;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("Couldn't load subtitles");
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("Couldn't load subtitles");
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-message;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-message-height;
+                text: root.error;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+            RetryPill {
+                x: Tokens.retry-button-x;
+                y: Tokens.retry-button-y;
+                focused: true;
+            }
+        }
+
+        for entry[i] in root.subtitles: Rectangle {
+            x: 0;
+            y: i * Tokens.podcast-row-pitch - root.scroll;
+            width: parent.width;
+            height: Tokens.podcast-row-height;
+            visible: root.state == "content"
+                && i * Tokens.podcast-row-pitch - root.scroll > -Tokens.podcast-row-pitch
+                && i * Tokens.podcast-row-pitch - root.scroll < root.viewport;
+            border-radius: Tokens.radius-pill;
+            background: root.state == "content" && root.focus-index == i
+                ? Palette.inverse-surface : Palette.surface-sunken;
+            border-width: root.state == "content" && root.focus-index == i ? 0px : 1px;
+            border-color: Palette.outline;
+            accessible-role: list-item;
+            accessible-label: entry.language + ", " + entry.detail;
+            accessible-item-selected: root.state == "content" && root.focus-index == i;
+            animate background { duration: Tokens.focus-duration; }
+
+            Text {
+                x: Tokens.space-4;
+                y: 0;
+                width: parent.width - 2 * Tokens.space-4 - Tokens.podcast-row-meta-width;
+                height: parent.height;
+                text: entry.language;
+                color: root.state == "content" && root.focus-index == i
+                    ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-label;
+                font-weight: root.state == "content" && root.focus-index == i
+                    ? Tokens.weight-black : Tokens.weight-bold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: parent.width - Tokens.podcast-row-meta-width - Tokens.space-4;
+                y: 0;
+                width: Tokens.podcast-row-meta-width;
+                height: parent.height;
+                text: entry.detail;
+                color: root.state == "content" && root.focus-index == i
+                    ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+                font-size: Tokens.type-micro;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Subtitles")
+            : root.state == "content" ? @tr("↑ ↓ · Browse     BACK · Subtitles")
+            : @tr("BACK · Subtitles");
+    }
+}

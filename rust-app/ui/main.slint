@@ -1,0 +1,409 @@
+// HighTV R3: the premium home screen. AppWindow owns the shared state and
+// the perf overlay; HomeScreen owns layout and the focus grid.
+
+import { HomeScreen, DockItem } from "home.slint";
+import { WatchNextItem } from "components/tile.slint";
+import { AppInfo } from "screens/apps.slint";
+import { ChannelInfo } from "screens/live.slint";
+import { GuideRow, GuideProgram } from "screens/guide.slint";
+import { MovieDetailInfo } from "screens/movie-detail.slint";
+import { PodcastEpisode } from "screens/podcast-detail.slint";
+import { SubtitleRow } from "screens/subtitle-detail.slint";
+import { SportsDay, SportsEvent } from "screens/sports.slint";
+import { WeatherDay } from "screens/weather.slint";
+import { ThemeOption } from "screens/settings.slint";
+import { ResultCard } from "components/search-shell.slint";
+import { Tokens } from "tokens.slint";
+import { Palette } from "palette.slint";
+// Re-exported so Rust can write the palette through `AppWindow::global::<Palette>()`.
+export { Palette }
+
+// The Manrope family (OFL-licensed), embedded via the official font-import
+// pattern; "Manrope" becomes available to every element below.
+import "fonts/manrope_regular.ttf";
+import "fonts/manrope_medium.ttf";
+import "fonts/manrope_bold.ttf";
+import "fonts/manrope_extrabold.ttf";
+
+export component AppWindow inherits Window {
+    preferred-width: 1920px;
+    preferred-height: 1080px;
+    background: Palette.base;
+    default-font-family: "Manrope";
+    forward-focus: home;
+
+    // Navigation lives at the window root so Rust can act on it (the media
+    // session's Stop returns from the player while the app is in background).
+    in-out property <string> screen: "home";
+    in-out property <string> player-return: "home";
+    // Filled in from Rust at startup.
+    in-out property <string> build-info: "";
+    in-out property <string> perf-info: "";
+    in-out property <string> clock-text: "";
+    in-out property <string> date-text: "";
+    in-out property <[ChannelInfo]> channels: [];
+    // Watch Next / featured top-shelf cards: AT4K's top shelf. Each card is a
+    // channel with optional continue-watching progress (0.0-1.0). Rust owns the
+    // list and the four states.
+    in-out property <[WatchNextItem]> watch-next: [];
+    in property <string> watch-next-state: "loading";
+    in property <string> watch-next-error: "";
+    // Favorites dock: row 0 of the home focus grid. Horizontally scrolling
+    // cards of favorited channels (first row, AT4K style). Rust populates from
+    // persisted favorites; OK opens the focused favorite.
+    in-out property <[WatchNextItem]> favorite-dock: [];
+    in property <string> favorite-dock-state: "loading";
+    in property <string> favorite-dock-error: "";
+    // Live TV view: filtered rows, filter chips and the selected chip. Rust
+    // owns the filtering (favourites/recents/groups) and persistence.
+    in-out property <[ChannelInfo]> live-channels: [];
+    in-out property <[string]> live-filters: [];
+    in-out property <int> live-filter-index: 0;
+    // "loading" | "content" | "empty" | "error".
+    in-out property <string> channel-state: "loading";
+    in-out property <string> channel-error: "";
+    // Apps screen data, set from Rust.
+    in-out property <[AppInfo]> apps: [];
+    in-out property <string> apps-state: "loading";
+    in-out property <string> apps-error: "";
+    // Player surface, filled by Rust while a stream plays.
+    in-out property <image> player-frame;
+    in-out property <string> player-title: "";
+    in-out property <string> player-state: "loading";
+    in-out property <string> player-error: "";
+    // Playback position / duration (MM:SS), polled while playing.
+    in-out property <string> player-position: "0:00";
+    in-out property <string> player-duration: "0:00";
+    in-out property <float> player-progress: 0.0;
+    in-out property <bool> player-paused: false;
+    // Search: filtered by Rust, query kept across visits.
+    in-out property <[ResultCard]> search-results: [];
+    in-out property <string> search-query: "";
+    // Guide data, set from Rust: rows, absolutely positioned blocks, the time
+    // ruler labels, the now-line, and the four states.
+    in-out property <[GuideRow]> guide-rows: [];
+    in-out property <[GuideProgram]> guide-programs: [];
+    in-out property <[string]> guide-axis: [];
+    in-out property <string> guide-state: "empty";
+    in-out property <string> guide-error: "";
+    in-out property <string> guide-hint: "";
+    in-out property <string> guide-subtitle: "";
+    in-out property <length> guide-now-x: 0px;
+    in-out property <length> guide-column-scroll: 0px;
+    // Guide timeline geometry, set from Rust (`guide::SLOT_WIDTH`).
+    in-out property <length> guide-slot-width: 0px;
+    // Home dock labels/destinations, owned by Rust.
+    in-out property <[DockItem]> dock-items: [];
+    // The guide link the playlist named (or a launch extra): read by Rust.
+    in-out property <string> guide-source: "";
+
+    // Content sources: YouTube (rustypipe), TMDb art, magnet links, debrid.
+    // Each source carries a query/input, state ("loading"|"content"|"empty"|"error"),
+    // an error message, and a JSON-serialized results string.
+    in-out property <string> youtube-query: "";
+    in-out property <string> youtube-state: "empty";
+    in-out property <string> youtube-error: "";
+    in-out property <string> youtube-results: "[]";
+    in-out property <string> tmdb-query: "";
+    in-out property <string> tmdb-state: "empty";
+    in-out property <string> tmdb-error: "";
+    in-out property <string> tmdb-results: "[]";
+    in-out property <string> magnet-input: "";
+    in-out property <string> magnet-state: "empty";
+    in-out property <string> magnet-error: "";
+    in-out property <string> magnet-parsed: "{}";
+    in-out property <string> debrid-input: "";
+    in-out property <string> debrid-state: "empty";
+    in-out property <string> debrid-error: "";
+    in-out property <string> debrid-streams: "[]";
+    // Keyless alternative sources (configurable base URL). Each carries a
+    // query, one of four states, an error, and JSON results.
+    in-out property <string> locate-query: "";
+    in-out property <string> locate-state: "empty";
+    in-out property <string> locate-error: "";
+    in-out property <string> locate-results: "[]";
+    in-out property <string> radio-query: "";
+    in-out property <string> radio-state: "empty";
+    in-out property <string> radio-error: "";
+    in-out property <[ResultCard]> radio-results: [];
+    // Podcasts (Apple iTunes Search/Lookup).
+    in-out property <string> podcasts-query: "";
+    in-out property <string> podcasts-state: "prompt";
+    in-out property <string> podcasts-error: "";
+    in-out property <[ResultCard]> podcasts-results: [];
+    in-out property <string> podcast-detail-title: "";
+    in-out property <string> podcast-detail-state: "empty";
+    in-out property <string> podcast-detail-error: "";
+    in-out property <[PodcastEpisode]> podcast-detail-episodes: [];
+    // Movies & TV (StreamX API).
+    in-out property <string> movies-query: "";
+    in-out property <string> movies-state: "empty";
+    in-out property <string> movies-error: "";
+    in-out property <[ResultCard]> movies-results: [];
+    in-out property <string> movie-detail-state: "empty";
+    in-out property <string> movie-detail-error: "";
+    in-out property <MovieDetailInfo> movie-detail-info;
+    // Subtitles (MySubs API): title search + one title's subtitle files.
+    in-out property <string> subtitles-query: "";
+    in-out property <string> subtitles-state: "prompt";
+    in-out property <string> subtitles-error: "";
+    in-out property <[ResultCard]> subtitles-results: [];
+    in-out property <string> subtitle-detail-title: "";
+    in-out property <string> subtitle-detail-state: "empty";
+    in-out property <string> subtitle-detail-error: "";
+    in-out property <[SubtitleRow]> subtitle-detail-rows: [];
+    // Sports (TheSportsDB day schedule).
+    in-out property <[SportsDay]> sports-days: [];
+    in-out property <[SportsEvent]> sports-events: [];
+    in-out property <string> sports-state: "empty";
+    in-out property <string> sports-error: "";
+    in-out property <int> sports-selected: 0;
+    // Weather (ipwho.is + Open-Meteo).
+    in-out property <string> weather-city: "";
+    in-out property <string> weather-region: "";
+    in-out property <string> weather-temp: "";
+    in-out property <string> weather-condition: "";
+    in-out property <string> weather-feels: "";
+    in-out property <string> weather-humidity: "";
+    in-out property <string> weather-wind: "";
+    in-out property <[WeatherDay]> weather-forecast: [];
+    in-out property <string> weather-state: "empty";
+    in-out property <string> weather-error: "";
+    // Settings (theme picker, persisted in redb).
+    in-out property <[ThemeOption]> settings-themes: [];
+    in-out property <string> settings-selected-id: "";
+    in-out property <int> settings-selected-index: 0;
+    in-out property <string> settings-state: "content";
+    in-out property <string> settings-error: "";
+    // AT4K-style launcher preferences, persisted in redb.
+    in-out property <bool> launcher-mini-dock: false;
+    in-out property <int> launcher-columns: 6;
+    in-out property <bool> launcher-show-clock: true;
+    in-out property <bool> launcher-show-brand: true;
+    in-out property <bool> launcher-show-widgets: true;
+    in-out property <string> launcher-state: "content";
+    in-out property <string> launcher-error: "";
+
+    callback note-key();
+    callback note-screen(string);
+    callback activate-dock(int);
+    callback retry-channels();
+    callback launch-app(string);
+    callback retry-apps();
+    callback open-channel(string, string);
+    callback live-filter(int);
+    callback live-favorite(string, string);
+    callback close-player();
+    callback toggle-player-pause();
+    callback search-key(string);
+    callback guide-request();
+    callback guide-retry();
+    callback guide-focus-moved(int, int, length);
+    // Content source callbacks.
+    callback youtube-search(string);
+    callback youtube-retry();
+    callback tmdb-search(string);
+    callback tmdb-retry();
+    callback magnet-parse(string);
+    callback magnet-retry();
+    callback debrid-resolve(string);
+    callback debrid-retry();
+    callback locate-search(string);
+    callback locate-retry();
+    callback radio-search(string);
+    callback radio-retry();
+    callback radio-request();
+    callback radio-key(string);
+    callback movies-request();
+    callback movies-key(string);
+    callback movies-retry();
+    callback movie-open(string, string);
+    callback movie-detail-retry();
+    callback podcasts-request();
+    callback podcasts-key(string);
+    callback podcasts-retry();
+    callback podcasts-open(string, string);
+    callback podcast-detail-retry();
+    callback podcast-play(string, string);
+    callback subtitles-request();
+    callback subtitles-key(string);
+    callback subtitles-retry();
+    callback subtitles-open(string, string);
+    callback subtitle-detail-retry();
+    callback sports-request(string);
+    callback sports-pick(string);
+    callback sports-retry();
+    callback weather-request();
+    callback weather-retry();
+    callback settings-select(string);
+    callback settings-retry();
+    callback launcher-toggle(string);
+    callback launcher-retry();
+    callback open-system-settings();
+
+    // Android 16+ enforces edge-to-edge; keep interactive content and the
+    // overlay inside the system safe area (0 on most TVs).
+    home := HomeScreen {
+        x: root.safe-area-insets.left;
+        y: root.safe-area-insets.top;
+        width: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
+        height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
+        screen <=> root.screen;
+        player-return <=> root.player-return;
+        channels: root.channels;
+        watch-next: root.watch-next;
+        watch-next-state: root.watch-next-state;
+        watch-next-error: root.watch-next-error;
+        favorite-dock: root.favorite-dock;
+        favorite-dock-state: root.favorite-dock-state;
+        favorite-dock-error: root.favorite-dock-error;
+        live-channels: root.live-channels;
+        live-filters: root.live-filters;
+        live-filter-index <=> root.live-filter-index;
+        clock-text: root.clock-text;
+        date-text: root.date-text;
+        channel-state: root.channel-state;
+        channel-error: root.channel-error;
+        apps: root.apps;
+        apps-state: root.apps-state;
+        apps-error: root.apps-error;
+        player-frame: root.player-frame;
+        player-title: root.player-title;
+        player-state: root.player-state;
+        player-error: root.player-error;
+        player-position: root.player-position;
+        player-duration: root.player-duration;
+        player-progress: root.player-progress;
+        player-paused: root.player-paused;
+        search-results: root.search-results;
+        search-query: root.search-query;
+        radio-results: root.radio-results;
+        radio-state: root.radio-state;
+        radio-error: root.radio-error;
+        radio-query: root.radio-query;
+        movies-results: root.movies-results;
+        movies-state: root.movies-state;
+        movies-error: root.movies-error;
+        movies-query: root.movies-query;
+        movie-detail-state: root.movie-detail-state;
+        movie-detail-error: root.movie-detail-error;
+        movie-detail-info: root.movie-detail-info;
+        podcasts-results: root.podcasts-results;
+        podcasts-state: root.podcasts-state;
+        podcasts-error: root.podcasts-error;
+        podcasts-query: root.podcasts-query;
+        podcast-detail-state: root.podcast-detail-state;
+        podcast-detail-error: root.podcast-detail-error;
+        podcast-detail-title: root.podcast-detail-title;
+        podcast-detail-episodes: root.podcast-detail-episodes;
+        subtitles-query: root.subtitles-query;
+        subtitles-state: root.subtitles-state;
+        subtitles-error: root.subtitles-error;
+        subtitles-results: root.subtitles-results;
+        subtitle-detail-title: root.subtitle-detail-title;
+        subtitle-detail-state: root.subtitle-detail-state;
+        subtitle-detail-error: root.subtitle-detail-error;
+        subtitle-detail-rows: root.subtitle-detail-rows;
+        sports-days: root.sports-days;
+        sports-events: root.sports-events;
+        sports-state: root.sports-state;
+        sports-error: root.sports-error;
+        sports-selected <=> root.sports-selected;
+        weather-city: root.weather-city;
+        weather-region: root.weather-region;
+        weather-temp: root.weather-temp;
+        weather-condition: root.weather-condition;
+        weather-feels: root.weather-feels;
+        weather-humidity: root.weather-humidity;
+        weather-wind: root.weather-wind;
+        weather-forecast: root.weather-forecast;
+        weather-state: root.weather-state;
+        weather-error: root.weather-error;
+        settings-themes: root.settings-themes;
+        settings-selected-id: root.settings-selected-id;
+        settings-selected-index <=> root.settings-selected-index;
+        settings-state: root.settings-state;
+        settings-error: root.settings-error;
+        launcher-state: root.launcher-state;
+        launcher-error: root.launcher-error;
+        mini-dock: root.launcher-mini-dock;
+        columns: root.launcher-columns;
+        show-clock: root.launcher-show-clock;
+        show-brand: root.launcher-show-brand;
+        show-widgets: root.launcher-show-widgets;
+        guide-rows: root.guide-rows;
+        guide-programs: root.guide-programs;
+        guide-axis: root.guide-axis;
+        guide-state: root.guide-state;
+        guide-error: root.guide-error;
+        guide-hint: root.guide-hint;
+        guide-subtitle: root.guide-subtitle;
+        guide-now-x: root.guide-now-x;
+        guide-column-scroll: root.guide-column-scroll;
+        guide-slot-width: root.guide-slot-width;
+        dock-items: root.dock-items;
+        note-key => { root.note-key(); }
+        note-screen(screen) => { root.note-screen(screen); }
+        activate-dock(index) => { root.activate-dock(index); }
+        retry => { root.retry-channels(); }
+        launch-app(package) => { root.launch-app(package); }
+        retry-apps => { root.retry-apps(); }
+        open-channel(name, url) => { root.open-channel(name, url); }
+        live-filter(index) => { root.live-filter(index); }
+        live-favorite(name, url) => { root.live-favorite(name, url); }
+        launcher-toggle(id) => { root.launcher-toggle(id); }
+        launcher-retry => { root.launcher-retry(); }
+        close-player => { root.close-player(); }
+        toggle-player-pause => { root.toggle-player-pause(); }
+        search-key(key) => { root.search-key(key); }
+        radio-request => { root.radio-request(); }
+        radio-key(key) => { root.radio-key(key); }
+        radio-retry => { root.radio-retry(); }
+        movies-request => { root.movies-request(); }
+        movies-key(key) => { root.movies-key(key); }
+        movies-retry => { root.movies-retry(); }
+        movie-open(kind, id) => { root.movie-open(kind, id); }
+        movie-detail-retry => { root.movie-detail-retry(); }
+        podcasts-request => { root.podcasts-request(); }
+        podcasts-key(key) => { root.podcasts-key(key); }
+        podcasts-retry => { root.podcasts-retry(); }
+        podcasts-open(title, id) => { root.podcasts-open(title, id); }
+        podcast-detail-retry => { root.podcast-detail-retry(); }
+        podcast-play(title, url) => { root.podcast-play(title, url); }
+        subtitles-request => { root.subtitles-request(); }
+        subtitles-key(key) => { root.subtitles-key(key); }
+        subtitles-retry => { root.subtitles-retry(); }
+        subtitles-open(slug, title) => { root.subtitles-open(slug, title); }
+        subtitle-detail-retry => { root.subtitle-detail-retry(); }
+        sports-request(date) => { root.sports-request(date); }
+        sports-pick(date) => { root.sports-pick(date); }
+        sports-retry => { root.sports-retry(); }
+        weather-request => { root.weather-request(); }
+        weather-retry => { root.weather-retry(); }
+        settings-select(id) => { root.settings-select(id); }
+        settings-retry => { root.settings-retry(); }
+        open-system-settings => { root.open-system-settings(); }
+        guide-request => { root.guide-request(); }
+        guide-retry => { root.guide-retry(); }
+        guide-focus-moved(row, col, viewport) => { root.guide-focus-moved(row, col, viewport); }
+    }
+
+    // Two compact overlay lines, bottom-left. The full gate readout stays
+    // readable without crossing into the hint bar on the right.
+    Text {
+        x: Tokens.space-7 + root.safe-area-insets.left;
+        y: parent.height - self.height - Tokens.overlay-perf-y-pad - root.safe-area-insets.bottom;
+        text: root.perf-info;
+        color: Palette.overlay-perf;
+        font-size: Tokens.type-caption;
+    }
+
+    // Build marker, bottom-left above the perf overlay (never overlaps titles).
+    Text {
+        x: Tokens.space-7 + root.safe-area-insets.left;
+        y: parent.height - self.height - Tokens.overlay-build-y-pad - root.safe-area-insets.bottom;
+        text: root.build-info;
+        color: Palette.overlay-build;
+        font-size: Tokens.type-micro;
+    }
+}

@@ -1,0 +1,101 @@
+// Palette: the single source of raw color values in the UI.
+//
+// Token model (see docs/TOKENS-2026-AUDIT.md for the 2026 sources):
+//   primitives (color values) -> semantic roles (the names below) ->
+//   structural tokens (tokens.slint: spacing, type, motion, sizes).
+//
+// Each property is a semantic role named by intent, not by hue. Every one is
+// `in-out` so Rust can swap the whole palette at runtime: src/theme.rs owns the
+// preset table and writes these properties at startup (launch extra `theme`,
+// HIGH_TV_THEME, or the saved redb preference). The defaults below are the
+// Cinematic preset; a unit test enforces they equal theme::Palette::CINEMATIC,
+// and that no other .slint file declares a raw color value.
+
+export global Palette {
+    // ---- Foundation surface hierarchy ----
+    in-out property <color> base: #06080D;
+    in-out property <color> surface: #1B1F2ACC;
+    in-out property <color> surface-raised: #262D3DCC;
+    in-out property <color> surface-sunken: #141824B3;
+
+    // ---- Content on surfaces (contrast-checked in theme.rs tests) ----
+    in-out property <color> on-surface: #FFFFFF;
+    in-out property <color> on-surface-dim: #B9C0CC;
+    in-out property <color> on-surface-faint: #8E97A6;
+
+    // ---- Inverse / focus pill (focused list rows, keys, retry) ----
+    in-out property <color> inverse-surface: #FFFFFF;
+    in-out property <color> on-inverse-surface: #0C0F15;
+    in-out property <color> on-inverse-surface-dim: #4E5665;
+
+    // ---- Outlines and focus indicators ----
+    in-out property <color> outline: #FFFFFF1A;
+    in-out property <color> outline-strong: #FFFFFF2E;
+    in-out property <color> focus-ring: #FFFFFF;
+    in-out property <color> focus-ring-accent: #D96A1F;
+    in-out property <color> focus-halo-fill: #FFFFFF1A;
+    in-out property <color> focus-halo-rim: #FFFFFF66;
+
+    // ---- Accent (live / guide emphasis) ----
+    in-out property <color> accent: #FF9A3C;
+    in-out property <color> accent-deep: #E8762A;
+    in-out property <color> accent-halo-fill: #FF9A3C1F;
+    in-out property <color> accent-halo-rim: #FF9A3C73;
+
+    // ---- Status ----
+    in-out property <color> success: #30D158;
+    in-out property <color> warning: #FFD60A;
+    in-out property <color> danger: #FF453A;
+
+    // ---- Controls and loading placeholders ----
+    in-out property <color> track: #FFFFFF33;
+    in-out property <color> control-idle: #FFFFFF14;
+    in-out property <color> skeleton-soft: #FFFFFF0D;
+    in-out property <color> skeleton-strong: #FFFFFF1C;
+
+    // ---- Artwork fallbacks and featured panel ----
+    in-out property <color> artwork-from: #182338;
+    in-out property <color> artwork-to: #0A0E17;
+    in-out property <color> featured-from: #213A5CFF;
+    in-out property <color> featured-to: #0B1018FF;
+
+    // ---- Scrims over artwork ----
+    in-out property <color> scrim-transparent: #05070B00;
+    in-out property <color> scrim: #05070BD9;
+    in-out property <color> scrim-strong: #05070BE6;
+
+    // ---- Video / player ----
+    in-out property <color> video-black: #000000;
+    in-out property <color> video-scrim-transparent: #00000000;
+    in-out property <color> video-scrim: #000000B3;
+
+    // ---- Overlay readouts ----
+    in-out property <color> overlay-perf: #7A808A;
+    in-out property <color> overlay-build: #80868F;
+
+    // ---- Per-screen backdrop fields (each screen keeps its own tint) ----
+    in-out property <color> backdrop-home-top: #16233B;
+    in-out property <color> backdrop-home-bottom: #070A11;
+    in-out property <color> backdrop-home-a: #2E6B8C3D;
+    in-out property <color> backdrop-home-b: #FF9A3C26;
+    in-out property <color> backdrop-live-top: #123029;
+    in-out property <color> backdrop-live-bottom: #060C0A;
+    in-out property <color> backdrop-live-a: #1F7A5A3D;
+    in-out property <color> backdrop-live-b: #FF9A3C1C;
+    in-out property <color> backdrop-guide-top: #1B2A22;
+    in-out property <color> backdrop-guide-bottom: #070A0B;
+    in-out property <color> backdrop-guide-a: #2E8B573D;
+    in-out property <color> backdrop-guide-b: #FFB35C26;
+    in-out property <color> backdrop-apps-top: #141C2E;
+    in-out property <color> backdrop-apps-bottom: #070A11;
+    in-out property <color> backdrop-apps-a: #3E5D9A3A;
+    in-out property <color> backdrop-apps-b: #FF9A3C1A;
+    in-out property <color> backdrop-search-top: #151C33;
+    in-out property <color> backdrop-search-bottom: #070A11;
+    in-out property <color> backdrop-search-a: #4A5DB03A;
+    in-out property <color> backdrop-search-b: #FF9A3C1C;
+    in-out property <color> backdrop-radio-top: #261A33;
+    in-out property <color> backdrop-radio-bottom: #08070E;
+    in-out property <color> backdrop-radio-a: #7B4FD63D;
+    in-out property <color> backdrop-radio-b: #FF9A3C22;
+}

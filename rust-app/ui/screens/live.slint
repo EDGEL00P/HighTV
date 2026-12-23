@@ -1,0 +1,585 @@
+// The Live TV screen: the playlist's channels as a D-pad list with a preview
+// pane. Rust owns the data and the four states; this file renders and focuses.
+//
+// Visual language from the reference designs: smoked-glass backdrop, pill
+// rows whose focus is a solid white pill with dark text, orange reserved for
+// live emphasis and the guide.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { Skeleton } from "../components/media.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct ChannelInfo {
+    name: string,
+    group: string,
+    url: string,
+    // The guide matcher needs the playlist's tvg-id and tvg-shift too.
+    id: string,
+    shift: string,
+    favorite: bool,
+}
+
+// One channel line. Rows never scale (a growing list item reflows the whole
+// column), so focus is the solid white pill + dark text from the references.
+export component ChannelRow inherits Rectangle {
+    in property <string> name;
+    in property <string> group;
+    in property <bool> focused;
+    in property <bool> favorite;
+
+    accessible-role: list-item;
+    accessible-label: root.favorite ? root.name + ", " + @tr("favorite") : root.name;
+    accessible-item-selected: root.focused;
+
+    height: Tokens.row-height;
+    border-radius: Tokens.radius-pill;
+    background: root.focused ? Palette.inverse-surface : Palette.surface-sunken;
+    border-width: root.focused ? 0px : 1px;
+    border-color: Palette.outline;
+    animate background { duration: Tokens.focus-duration; }
+
+    Text {
+        x: Tokens.space-4;
+        y: 0;
+        width: parent.width - 2 * Tokens.space-4 - Tokens.live-row-group-width - Tokens.live-favorite-gutter;
+        height: parent.height;
+        text: root.name;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+        font-size: Tokens.type-label;
+        font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // Orange dot marks a favourite; dark-on-white while the row is focused.
+    Rectangle {
+        x: parent.width - Tokens.live-row-group-width - Tokens.space-4 - 8px;
+        y: (parent.height - 6px) / 2;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: root.focused ? Palette.on-inverse-surface : Palette.accent;
+        visible: root.favorite;
+    }
+    Text {
+        x: parent.width - Tokens.live-row-group-width - Tokens.space-4;
+        y: 0;
+        width: Tokens.live-row-group-width;
+        height: parent.height;
+        text: root.group;
+        color: root.focused ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// One action pill in the preview pane (Watch, Add to favorites).
+component LiveAction inherits Rectangle {
+    in property <string> label;
+    in property <bool> focused;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-item-selected: root.focused;
+
+    width: Tokens.live-action-width;
+    height: Tokens.live-action-height;
+    border-radius: Tokens.radius-pill;
+    background: root.focused ? Palette.inverse-surface : Palette.surface-sunken;
+    border-width: 1px;
+    border-color: root.focused ? Palette.focus-ring : Palette.outline;
+    animate background { duration: Tokens.focus-duration; }
+
+    Text {
+        x: Tokens.space-3;
+        y: 0;
+        width: parent.width - 2 * Tokens.space-3;
+        height: parent.height;
+        text: root.label;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+        font-size: Tokens.type-caption;
+        font-weight: Tokens.weight-bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component LiveScreen inherits FocusScope {
+    in property <[ChannelInfo]> channels;
+    // Filter chips (All, Favorites, Recent, groups) supplied by Rust.
+    in property <[string]> filters;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+
+    in-out property <int> focus-index: 0;
+    in-out property <length> scroll: 0px;
+    in-out property <int> filter-index: 0;
+    // 0 = filter chips, 1 = channel list, 2 = preview actions.
+    in-out property <int> zone: 1;
+    in-out property <int> action-index: 0;
+
+    callback back();
+    callback retry();
+    callback open(string, string);
+    callback pick-filter(int);
+    callback favorite(string, string);
+
+    private property <length> row-height: Tokens.row-height;
+    private property <length> row-pitch: Tokens.row-pitch;
+    private property <length> list-top: Tokens.layout-list-top;
+    private property <length> list-width: Tokens.layout-list-width;
+    private property <length> viewport: root.height - root.list-top - Tokens.layout-list-bottom-pad;
+    private property <int> chip-visible: 7;
+
+    init => { root.focus(); }
+
+    function fix-scroll() {
+        root.scroll = max(0px, min((root.focus-index - 3) * root.row-pitch, max(0px, root.channels.length * root.row-pitch - root.viewport)));
+    }
+
+    function preview-index() -> int {
+        min(max(root.focus-index, 0), max(root.channels.length - 1, 0))
+    }
+
+    // Keep focus inside the list whenever channels or state change.
+    function clamp-focus() {
+        root.focus-index = min(max(root.focus-index, 0), max(root.channels.length - 1, 0));
+        root.fix-scroll();
+    }
+
+    // First visible filter chip: keeps the selected chip centred in the row
+    // where possible. 7 chips fit across the 960dp window.
+    function chip-first() -> int {
+        max(0, min(root.filter-index - 3, max(root.filters.length - root.chip-visible, 0)))
+    }
+
+    changed channels => { root.clamp-focus(); }
+    changed state => {
+        root.clamp-focus();
+        if (root.state != "content") { root.zone = 1; }
+    }
+    changed filters => {
+        root.filter-index = min(max(root.filter-index, 0), max(root.filters.length - 1, 0));
+    }
+
+    callback note-key();
+
+    function open-focused() {
+        if (root.focus-index < root.channels.length) {
+            root.open(root.channels[root.focus-index].name, root.channels[root.focus-index].url);
+        }
+    }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            if (root.state == "content" && root.zone == 2) {
+                root.zone = 1;
+            } else {
+                root.back();
+            }
+            accept
+        } else if (root.state == "error") {
+            if (event.text == Key.Return) {
+                root.retry();
+                accept
+            } else {
+                reject
+            }
+        } else if (root.state != "content") {
+            reject
+        } else if (root.zone == 0) {
+            // Filter chips.
+            if (event.text == Key.LeftArrow) {
+                if (root.filter-index > 0) {
+                    root.filter-index = root.filter-index - 1;
+                    root.pick-filter(root.filter-index);
+                }
+                accept
+            } else if (event.text == Key.RightArrow) {
+                if (root.filter-index < root.filters.length - 1) {
+                    root.filter-index = root.filter-index + 1;
+                    root.pick-filter(root.filter-index);
+                }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                root.zone = 1;
+                accept
+            } else if (event.text == Key.Return) {
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 2) {
+            // Preview actions: Watch / Add or remove favorite.
+            if (event.text == Key.UpArrow) {
+                if (root.action-index > 0) { root.action-index = root.action-index - 1; }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.action-index < 1) { root.action-index = root.action-index + 1; }
+                accept
+            } else if (event.text == Key.LeftArrow) {
+                root.zone = 1;
+                accept
+            } else if (event.text == Key.Return) {
+                if (root.action-index == 0) {
+                    root.open-focused();
+                } else if (root.focus-index < root.channels.length) {
+                    root.favorite(root.channels[root.focus-index].name, root.channels[root.focus-index].url);
+                }
+                accept
+            } else {
+                reject
+            }
+        } else {
+            // Channel list.
+            if (event.text == Key.UpArrow) {
+                if (root.focus-index > 0) {
+                    root.focus-index = root.focus-index - 1;
+                    root.fix-scroll();
+                } else if (root.filters.length > 0) {
+                    root.zone = 0;
+                }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.focus-index < root.channels.length - 1) {
+                    root.focus-index = root.focus-index + 1;
+                    root.fix-scroll();
+                }
+                accept
+            } else if (event.text == Key.RightArrow) {
+                if (root.channels.length > 0) {
+                    root.zone = 2;
+                    root.action-index = 0;
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                root.open-focused();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+
+    // Cinematic backdrop.
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-live-top;
+        bottom: Palette.backdrop-live-bottom;
+        glow-a: Palette.backdrop-live-a;
+        glow-b: Palette.backdrop-live-b;
+    }
+
+    // Header.
+    VerticalLayout {
+        x: Tokens.space-7;
+        y: Tokens.layout-header-y;
+        width: Tokens.layout-header-width;
+        height: Tokens.layout-header-height;
+        spacing: Tokens.layout-header-spacing;
+        Text {
+            text: @tr("Live TV");
+            color: Palette.on-surface;
+            font-size: Tokens.type-display;
+            font-weight: Tokens.weight-black;
+        }
+        Text {
+            text: @tr("Channels from your playlist");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-body;
+        }
+    }
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    // Filter chips: All / Favorites / Recent / playlist groups. Rust owns
+    // the list and the filtered rows; this only renders and focuses.
+    if root.state == "content" && root.filters.length > 0: Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.live-chip-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.live-chip-height;
+        for filter[i] in root.filters: Rectangle {
+            x: (i - root.chip-first()) * (Tokens.live-chip-width + Tokens.live-chip-gap);
+            y: 0;
+            width: Tokens.live-chip-width;
+            height: Tokens.live-chip-height;
+            // Geometry hiding instead of clip: no extra GPU layer.
+            visible: i >= root.chip-first() && i < root.chip-first() + root.chip-visible;
+            border-radius: Tokens.radius-pill;
+            background: root.filter-index == i && root.zone == 0
+                ? Palette.inverse-surface : Palette.surface-sunken;
+            border-width: root.filter-index == i ? 2px : 1px;
+            border-color: root.filter-index == i && root.zone == 0 ? Palette.focus-ring
+                : root.filter-index == i ? Palette.accent : Palette.outline;
+            accessible-role: button;
+            accessible-label: filter;
+            accessible-item-selected: root.filter-index == i;
+            animate background { duration: Tokens.focus-duration; }
+
+            Text {
+                x: Tokens.space-3;
+                y: 0;
+                width: parent.width - 2 * Tokens.space-3;
+                height: parent.height;
+                text: filter;
+                color: root.filter-index == i && root.zone == 0
+                    ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-caption;
+                font-weight: root.filter-index == i ? Tokens.weight-black : Tokens.weight-bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Channel list: exactly one state.
+    Rectangle {
+        x: Tokens.space-7;
+        y: root.list-top;
+        width: root.list-width;
+        height: root.viewport;
+
+        if root.state == "loading": Rectangle {
+            width: parent.width;
+            height: parent.height;
+            accessible-role: progress-indicator;
+            accessible-label: @tr("Loading channels");
+            for i in [0, 1, 2, 3, 4, 5]: Skeleton {
+                x: 0;
+                y: i * root.row-pitch;
+                width: parent.width;
+                height: Tokens.row-height;
+                skeleton-radius: Tokens.radius-pill;
+            }
+        }
+
+        if root.state == "empty": Rectangle {
+            y: (root.viewport - Tokens.empty-box-height) / 2;
+            width: parent.width;
+            height: Tokens.empty-box-height;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("No channels");
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("No channels yet");
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.card-body-y;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-body-height;
+                text: @tr("Supported: M3U and Xtream playlists");
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+        }
+
+        if root.state == "error": Rectangle {
+            y: (root.viewport - Tokens.error-box-height-live) / 2;
+            width: parent.width;
+            height: Tokens.error-box-height-live;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("Could not load channels");
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("Couldn't load channels");
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-message;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-message-height;
+                text: root.error;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+            RetryPill {
+                x: Tokens.retry-button-x;
+                y: Tokens.retry-button-y;
+                focused: true;
+            }
+        }
+
+        if root.state == "content": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            for channel[i] in root.channels: ChannelRow {
+                y: i * root.row-pitch - root.scroll;
+                width: parent.width;
+                // Geometry hiding instead of clip: no extra GPU layer.
+                visible: i * root.row-pitch - root.scroll > -root.row-pitch
+                    && i * root.row-pitch - root.scroll < root.viewport;
+                name: channel.name;
+                group: channel.group;
+                focused: root.focus-index == i;
+                favorite: channel.favorite;
+            }
+            // A filter can legitimately match nothing (no favorites yet, no
+            // recents, empty group). Say so instead of showing a blank pane.
+            if root.channels.length == 0: Rectangle {
+                y: (parent.height - Tokens.empty-box-height) / 2;
+                width: parent.width;
+                height: Tokens.empty-box-height;
+                border-radius: Tokens.radius-xl;
+                background: Palette.surface;
+                border-width: 1px;
+                border-color: Palette.outline;
+                accessible-role: groupbox;
+                accessible-label: @tr("Nothing in this view");
+                Text {
+                    x: Tokens.error-text-x;
+                    y: Tokens.error-text-y-title;
+                    width: parent.width - Tokens.card-text-inset;
+                    height: Tokens.card-title-height;
+                    text: @tr("Nothing in this view");
+                    color: Palette.on-surface;
+                    font-size: Tokens.type-title;
+                    font-weight: Tokens.weight-bold;
+                }
+                Text {
+                    x: Tokens.error-text-x;
+                    y: Tokens.card-body-y;
+                    width: parent.width - Tokens.card-text-inset;
+                    height: Tokens.card-body-height;
+                    text: @tr("Change the filter with ← →");
+                    color: Palette.on-surface-faint;
+                    font-size: Tokens.type-caption;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    // Preview pane: what OK would open.
+    if root.state == "content" && root.channels.length > 0: Rectangle {
+        x: Tokens.layout-preview-x;
+        y: root.list-top;
+        width: root.width - Tokens.layout-preview-x - Tokens.space-7;
+        height: root.viewport;
+        border-radius: Tokens.radius-xl;
+        background: @linear-gradient(115deg, Palette.artwork-from, Palette.artwork-to);
+        border-width: 1px;
+        border-color: Palette.outline;
+
+        // Bottom scrim for the caption.
+        Rectangle {
+            x: 0;
+            y: parent.height * Tokens.live-preview-scrim-y-ratio;
+            width: parent.width;
+            height: parent.height * Tokens.live-preview-scrim-height-ratio;
+            border-radius: Tokens.radius-xl;
+            background: @linear-gradient(180deg, Palette.scrim-transparent, Palette.scrim-strong);
+        }
+
+        // LIVE badge.
+        Rectangle {
+            x: Tokens.live-badge-x;
+            y: Tokens.live-badge-y;
+            width: Tokens.live-badge-width;
+            height: Tokens.live-badge-height;
+            border-radius: Tokens.radius-pill;
+            background: Palette.accent;
+            Text {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                text: @tr("LIVE");
+                color: Palette.on-surface;
+                font-size: Tokens.type-micro;
+                font-weight: Tokens.weight-black;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                letter-spacing: Tokens.badge-letter-spacing;
+            }
+        }
+
+        // Focusable actions (Right from the list enters here): Watch and
+        // favorite toggle, so both are reachable with the remote alone.
+        LiveAction {
+            x: Tokens.live-action-x;
+            y: parent.height - Tokens.preview-title-y-pad - 12px
+                - 2 * Tokens.live-action-height - Tokens.live-action-gap;
+            label: @tr("Watch");
+            focused: root.zone == 2 && root.action-index == 0;
+        }
+        LiveAction {
+            x: Tokens.live-action-x;
+            y: parent.height - Tokens.preview-title-y-pad - 12px - Tokens.live-action-height;
+            label: root.channels[root.preview-index()].favorite
+                ? @tr("Remove favorite") : @tr("Add to favorites");
+            focused: root.zone == 2 && root.action-index == 1;
+        }
+
+        Text {
+            x: Tokens.preview-title-x;
+            y: parent.height - Tokens.preview-title-y-pad;
+            width: parent.width - Tokens.preview-title-width-pad;
+            height: Tokens.preview-title-height;
+            text: root.channels[root.preview-index()].name;
+            color: Palette.on-surface;
+            font-size: Tokens.type-heading;
+            font-weight: Tokens.weight-black;
+            overflow: elide;
+        }
+        Text {
+            x: Tokens.preview-group-x;
+            y: parent.height - Tokens.preview-group-y-pad;
+            width: parent.width - Tokens.preview-title-width-pad;
+            height: Tokens.preview-group-height;
+            text: root.channels[root.preview-index()].group;
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-label;
+            overflow: elide;
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
+            : root.state == "content" && root.zone == 0 ? @tr("← → · Filter     ↓ · Channels     BACK · Home")
+            : root.state == "content" && root.zone == 2 ? @tr("↑ ↓ · Actions     OK · Select     ← · Channels")
+            : root.state == "content" ? @tr("↑ ↓ · Browse     → · Actions     OK · Watch")
+            : @tr("BACK · Home");
+    }
+}

@@ -1,0 +1,54 @@
+// The Subtitles screen: type-ahead title search over the keyless MySubs API
+// in the shared search-and-grid shell. Rust owns editing, the debounced
+// search and the states; the shell owns D-pad focus. OK opens the title's
+// subtitle files.
+
+import { ResultCard, SearchShell } from "../components/search-shell.slint";
+
+export component SubtitlesScreen inherits FocusScope {
+    in property <[ResultCard]> results;
+    // "loading" | "content" | "empty" | "short" | "prompt" | "error".
+    in property <string> state: "prompt";
+    in property <string> error;
+    in property <string> clock-text: "";
+    in-out property <string> query: "";
+
+    callback subtitles-key(string);
+    callback request();
+    callback retry();
+    callback open(string, string);
+    callback back();
+    callback note-key();
+
+    shell := SearchShell {
+        width: root.width;
+        height: root.height;
+        eyebrow: @tr("SUBTITLES");
+        placeholder: @tr("Search a movie or show");
+        prompt-text: @tr("Type to search subtitles");
+        empty-text: root.query == "" ? @tr("No titles available") : @tr("No subtitles match your search");
+        short-text: @tr("Keep typing to search");
+        loading-text: @tr("Searching subtitles…");
+        error-title: @tr("Couldn't search subtitles");
+        error-message: root.error;
+        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
+        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
+        hint-down: @tr("OK · Subtitles     DOWN · Pick     BACK · Home");
+        hint-type: @tr("OK · Type     BACK · Home");
+        hint-grid: @tr("OK · Subtitles     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");
+        results: root.results;
+        state: root.state;
+        clock-text: root.clock-text;
+        query <=> root.query;
+        key(key) => { root.subtitles-key(key); }
+        request => { root.request(); }
+        retry => { root.retry(); }
+        open(index) => {
+            if (index < root.results.length) {
+                root.open(root.results[index].key, root.results[index].title);
+            }
+        }
+        back => { root.back(); }
+        note-key => { root.note-key(); }
+    }
+}

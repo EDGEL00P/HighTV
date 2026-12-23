@@ -1,0 +1,282 @@
+// The Apps screen: every Leanback app installed on the TV, as a D-pad grid.
+// Rust owns the data (PackageManager over JNI); this file renders it, owns its
+// focus, and ships all four states.
+//
+// Reference grid.jpg: six-column 16:9 grid, focused tile scaled with a white
+// ring + halo, translucent rounded container around the top row.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { Tile } from "../components/tile.slint";
+import { Skeleton } from "../components/media.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct AppInfo {
+    package: string,
+    label: string,
+}
+
+export component AppsScreen inherits FocusScope {
+    in property <[AppInfo]> apps;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "loading";
+    in property <string> error;
+    in property <string> clock-text: "";
+
+    in-out property <int> focus-row: 0;
+    in-out property <int> focus-col: 0;
+    in-out property <length> scroll: 0px;
+
+    callback launch(string);
+    callback back();
+    callback retry();
+
+    // Six columns by default; the Launcher setting can request seven.
+    in property <int> columns: 6;
+    private property <length> tile-width: root.columns == 6
+        ? Tokens.app-tile-width : Tokens.app-tile-width-wide;
+    private property <length> tile-height: root.columns == 6
+        ? Tokens.app-tile-height : Tokens.app-tile-height-wide;
+    private property <length> tile-gap: root.columns == 6
+        ? Tokens.app-tile-gap : Tokens.app-tile-gap-wide;
+    private property <length> pitch-x: root.tile-width + root.tile-gap;
+    private property <length> pitch-y: root.tile-height + root.tile-gap;
+    private property <int> rows: max(1, Math.floor((root.apps.length + root.columns - 1) / root.columns));
+    private property <length> content-height: root.rows * root.pitch-y;
+    private property <length> viewport: root.height - Tokens.layout-apps-viewport-pad;
+
+    // Grabbing focus on creation is what makes Back return the shell usable:
+    // the home scope refocuses itself when this screen goes away.
+    init => { root.focus(); }
+
+    function fix-scroll() {
+        root.scroll = max(0px, min((root.focus-row - 1) * root.pitch-y, max(0px, root.content-height - root.viewport)));
+    }
+
+    // Keep focus on a real tile whenever the app list or state changes.
+    function clamp-focus() {
+        if (root.state != "content" || root.apps.length == 0) {
+            root.focus-row = 0;
+            root.focus-col = 0;
+            root.scroll = 0px;
+            return;
+        }
+        root.focus-row = min(max(root.focus-row, 0), Math.floor((root.apps.length - 1) / root.columns));
+        root.focus-col = min(max(root.focus-col, 0),
+            min(root.columns - 1, root.apps.length - 1 - root.focus-row * root.columns));
+        root.fix-scroll();
+    }
+
+    changed apps => { root.clamp-focus(); }
+    changed state => { root.clamp-focus(); }
+
+    callback note-key();
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (event.text == Key.LeftArrow) {
+            if (root.focus-col > 0) { root.focus-col = root.focus-col - 1; }
+            accept
+        } else if (event.text == Key.RightArrow) {
+            if (root.focus-col < root.columns - 1 && root.focus-row * root.columns + root.focus-col + 1 < root.apps.length) {
+                root.focus-col = root.focus-col + 1;
+            }
+            accept
+        } else if (event.text == Key.UpArrow) {
+            if (root.focus-row > 0) { root.focus-row = root.focus-row - 1; root.fix-scroll(); }
+            accept
+        } else if (event.text == Key.DownArrow) {
+            if ((root.focus-row + 1) * root.columns < root.apps.length) {
+                root.focus-row = root.focus-row + 1;
+                root.focus-col = min(root.focus-col, root.apps.length - 1 - root.focus-row * root.columns);
+                root.fix-scroll();
+            }
+            accept
+        } else if (event.text == Key.Return) {
+            if (root.state == "error") {
+                root.retry();
+            } else if (root.state == "content" && root.focus-row * root.columns + root.focus-col < root.apps.length) {
+                root.launch(root.apps[root.focus-row * root.columns + root.focus-col].package);
+            }
+            accept
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-apps-top;
+        bottom: Palette.backdrop-apps-bottom;
+        glow-a: Palette.backdrop-apps-a;
+        glow-b: Palette.backdrop-apps-b;
+    }
+
+    // Header.
+    VerticalLayout {
+        x: Tokens.space-7;
+        y: Tokens.layout-header-y;
+        width: Tokens.layout-header-width;
+        height: Tokens.layout-header-height;
+        spacing: Tokens.layout-header-spacing;
+        Text {
+            text: @tr("Apps");
+            color: Palette.on-surface;
+            font-size: Tokens.type-display;
+            font-weight: Tokens.weight-black;
+        }
+        Text {
+            text: @tr("Leanback apps on this TV");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-body;
+        }
+    }
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    // Body: exactly one state.
+    Rectangle {
+        x: 0;
+        y: Tokens.layout-apps-body-top;
+        width: root.width;
+        height: root.height - Tokens.layout-apps-body-top;
+
+        if root.state == "loading": Rectangle {
+            x: Tokens.space-7;
+            y: 0;
+            width: root.width - 2 * Tokens.space-7;
+            height: Tokens.layout-apps-skeleton-height;
+            accessible-role: groupbox;
+            accessible-label: @tr("Loading apps");
+            for i in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Skeleton {
+                x: Math.mod(i, root.columns) * root.pitch-x;
+                y: Math.floor(i / root.columns) * root.pitch-y;
+                width: root.tile-width;
+                height: root.tile-height;
+                skeleton-radius: Tokens.radius-md;
+            }
+        }
+
+        if root.state == "empty": Rectangle {
+            x: Tokens.space-7;
+            y: (root.viewport - Tokens.empty-box-height) / 2;
+            width: root.width - 2 * Tokens.space-7;
+            height: Tokens.empty-box-height;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("No apps");
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("No TV apps found");
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.card-body-y;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-body-height;
+                text: @tr("Install Leanback apps from the Play Store");
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+        }
+
+        if root.state == "error": Rectangle {
+            x: Tokens.space-7;
+            y: (root.viewport - Tokens.error-box-height-apps) / 2;
+            width: root.width - 2 * Tokens.space-7;
+            height: Tokens.error-box-height-apps;
+            border-radius: Tokens.radius-xl;
+            background: Palette.surface;
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("Could not list apps");
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("Couldn't list apps");
+                color: Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-message;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-message-height;
+                text: root.error;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+            RetryPill {
+                x: Tokens.retry-button-x;
+                y: Tokens.retry-button-y;
+                focused: true;
+            }
+        }
+
+        if root.state == "content": Rectangle {
+            x: Tokens.space-7;
+            y: 0;
+            width: root.width - 2 * Tokens.space-7;
+            height: root.viewport;
+
+            // Translucent rounded container around the top row.
+            Rectangle {
+                x: -Tokens.layout-apps-container-x-pad;
+                y: -Tokens.layout-apps-container-y-pad - root.scroll;
+                width: parent.width + Tokens.layout-apps-container-x-pad * 2;
+                height: Tokens.app-tile-height + Tokens.layout-apps-container-height-pad;
+                border-radius: Tokens.radius-xl;
+                background: Palette.surface-sunken;
+                border-width: 1px;
+                border-color: Palette.outline;
+                visible: self.y + self.height > 0px && self.y < root.viewport;
+            }
+
+            for app[i] in root.apps: Tile {
+                width: root.tile-width;
+                height: root.tile-height;
+                x: Math.mod(i, root.columns) * root.pitch-x;
+                y: Math.floor(i / root.columns) * root.pitch-y - root.scroll;
+                // Same geometry hiding as the channel row: no clip layer.
+                visible: Math.floor(i / root.columns) * root.pitch-y - root.scroll > -root.pitch-y
+                    && Math.floor(i / root.columns) * root.pitch-y - root.scroll < root.viewport;
+                label: app.label;
+                focused: root.focus-row == Math.floor(i / root.columns) && root.focus-col == Math.mod(i, root.columns);
+            }
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
+            : root.state == "content" ? @tr("OK · Open     ← → ↑ ↓ · Move     BACK · Home")
+            : @tr("BACK · Home");
+    }
+}

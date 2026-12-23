@@ -1,0 +1,327 @@
+// The Launcher screen: the AT4K behaviour switches (mini dock, app grid
+// columns, top-bar clock/brand, home widgets). Rust owns the persisted JSON
+// value and the four states; this file owns D-pad focus: zone 0 = behaviour
+// rows, zone 1 = error retry.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { RetryPill } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export component LauncherScreen inherits FocusScope {
+    in property <bool> mini-dock;
+    in property <int> columns: 6;
+    in property <bool> show-clock;
+    in property <bool> show-brand;
+    in property <bool> show-widgets;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "content";
+    in property <string> error;
+    in property <string> clock-text: "";
+
+    in-out property <int> focus-index: 0;
+    in-out property <int> zone: 0;
+    private property <int> row-count: 5;
+
+    callback toggle(string);
+    callback retry();
+    callback back();
+    callback note-key();
+
+    init => {
+        root.focus();
+        root.focus-index = 0;
+        root.zone = 0;
+    }
+
+    function clamp-focus() {
+        if (root.state != "content") {
+            root.zone = 1;
+            root.focus-index = 0;
+            return;
+        }
+        if (root.zone == 1) {
+            root.zone = 0;
+        }
+        root.focus-index = min(max(root.focus-index, 0), max(root.row-count - 1, 0));
+    }
+
+    changed state => { root.clamp-focus(); }
+    changed focus-index => { root.clamp-focus(); }
+
+    function row-label(index: int) -> string {
+        if index == 0 {
+            @tr("Mini dock")
+        } else if index == 1 {
+            @tr("App grid")
+        } else if index == 2 {
+            @tr("Clock")
+        } else if index == 3 {
+            @tr("Brand")
+        } else if index == 4 {
+            @tr("Widgets")
+        } else {
+            @tr("")
+        }
+    }
+
+    function row-description(index: int) -> string {
+        if index == 0 {
+            @tr("Compact dock for a cleaner home")
+        } else if index == 1 {
+            @tr("Six or seven columns on the Apps screen")
+        } else if index == 2 {
+            @tr("Show the clock in the top bar")
+        } else if index == 3 {
+            @tr("Show the HighTV brand in the top bar")
+        } else if index == 4 {
+            @tr("Show the home widget row")
+        } else {
+            @tr("")
+        }
+    }
+
+    function row-value(index: int) -> string {
+        if index == 0 {
+            root.mini-dock ? @tr("On") : @tr("Off")
+        } else if index == 1 {
+            root.columns == 6 ? "6" : "7"
+        } else if index == 2 {
+            root.show-clock ? @tr("On") : @tr("Off")
+        } else if index == 3 {
+            root.show-brand ? @tr("On") : @tr("Off")
+        } else if index == 4 {
+            root.show-widgets ? @tr("On") : @tr("Off")
+        } else {
+            @tr("")
+        }
+    }
+
+    function toggle-focused() {
+        if (root.focus-index == 0) {
+            root.toggle("mini-dock");
+        } else if (root.focus-index == 1) {
+            root.toggle("columns");
+        } else if (root.focus-index == 2) {
+            root.toggle("clock");
+        } else if (root.focus-index == 3) {
+            root.toggle("brand");
+        } else if (root.focus-index == 4) {
+            root.toggle("widgets");
+        }
+    }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else if (root.state == "error") {
+            if (event.text == Key.Return) { root.retry(); }
+            accept
+        } else if (root.state != "content") {
+            reject
+        } else if (event.text == Key.UpArrow) {
+            if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; }
+            accept
+        } else if (event.text == Key.DownArrow) {
+            if (root.focus-index < root.row-count - 1) { root.focus-index = root.focus-index + 1; }
+            accept
+        } else if (event.text == Key.LeftArrow) {
+            root.toggle-focused();
+            accept
+        } else if (event.text == Key.RightArrow) {
+            root.toggle-focused();
+            accept
+        } else if (event.text == Key.Return) {
+            root.toggle-focused();
+            accept
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-apps-top;
+        bottom: Palette.backdrop-apps-bottom;
+        glow-a: Palette.backdrop-apps-a;
+        glow-b: Palette.backdrop-apps-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-search-header-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-search-header-height;
+        text: @tr("LAUNCHER");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-screen-title-y;
+        width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
+        height: Tokens.layout-screen-title-height;
+        text: @tr("Launcher");
+        color: Palette.on-surface;
+        font-size: Tokens.type-heading;
+        font-weight: Tokens.weight-black;
+        vertical-alignment: center;
+    }
+
+    if root.state == "loading": Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: Tokens.loading-text-width;
+        height: Tokens.loading-text-height;
+        text: @tr("Loading launcher settings…");
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "empty": Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: Tokens.empty-text-width;
+        height: Tokens.empty-text-height;
+        text: @tr("No launcher settings available");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "error": Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.error-box-height-live;
+        border-radius: Tokens.radius-xl;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.outline;
+        accessible-role: groupbox;
+        accessible-label: @tr("Couldn't save the launcher settings");
+
+        Text {
+            x: Tokens.error-text-x;
+            y: Tokens.error-text-y-title;
+            width: parent.width - Tokens.card-text-inset;
+            height: Tokens.card-title-height;
+            text: @tr("Couldn't save the launcher settings");
+            color: Palette.on-surface;
+            font-size: Tokens.type-title;
+            font-weight: Tokens.weight-bold;
+        }
+        Text {
+            x: Tokens.error-text-x;
+            y: Tokens.error-text-y-message;
+            width: parent.width - Tokens.card-text-inset;
+            height: Tokens.card-message-height;
+            text: root.error;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+        RetryPill {
+            x: Tokens.retry-button-x;
+            y: Tokens.retry-button-y;
+            focused: root.zone == 1;
+        }
+    }
+
+    if root.state == "content": Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.launcher-section-y;
+            width: 300px;
+            height: Tokens.launcher-section-height;
+            text: @tr("LAUNCHER");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+
+        for row in [0, 1, 2, 3, 4]: Rectangle {
+            x: Tokens.space-7;
+            y: Tokens.launcher-body-y + row * Tokens.launcher-row-pitch;
+            width: Tokens.launcher-row-width;
+            height: Tokens.launcher-row-height;
+            border-radius: Tokens.radius-pill;
+            background: root.zone == 0 && root.focus-index == row
+                ? Palette.inverse-surface : Palette.surface-sunken;
+            border-width: root.zone == 0 && root.focus-index == row ? 2px : 1px;
+            border-color: root.zone == 0 && root.focus-index == row
+                ? Palette.focus-ring : Palette.outline;
+            accessible-role: button;
+            accessible-label: root.row-label(row) + ", " + root.row-value(row)
+                + (root.zone == 0 && root.focus-index == row ? ", " + @tr("focused") : "");
+            animate background { duration: Tokens.focus-duration; }
+
+            Text {
+                x: Tokens.launcher-row-pad;
+                y: 2px;
+                width: Tokens.launcher-row-label-width;
+                height: 22px;
+                text: root.row-label(row);
+                color: root.zone == 0 && root.focus-index == row
+                    ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-title;
+                font-weight: root.zone == 0 && root.focus-index == row
+                    ? Tokens.weight-black : Tokens.weight-bold;
+                overflow: elide;
+            }
+            Text {
+                x: Tokens.launcher-row-pad;
+                y: 24px;
+                width: Tokens.launcher-row-label-width;
+                height: Tokens.launcher-description-height;
+                text: root.row-description(row);
+                color: root.zone == 0 && root.focus-index == row
+                    ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+            Text {
+                x: parent.width - Tokens.launcher-row-pad - Tokens.launcher-value-width;
+                y: 0;
+                width: Tokens.launcher-value-width;
+                height: parent.height;
+                text: root.row-value(row);
+                color: root.zone == 0 && root.focus-index == row
+                    ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-label;
+                font-weight: root.zone == 0 && root.focus-index == row
+                    ? Tokens.weight-black : Tokens.weight-bold;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
+            : root.state != "content" ? @tr("BACK · Home")
+            : @tr("OK · Toggle     ← → · Move     BACK · Home");
+    }
+}
