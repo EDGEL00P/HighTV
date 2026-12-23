@@ -46,3 +46,28 @@ Source of the patch design: damienmiheev/rusttv `third_party/`
 (GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR
 LicenseRef-Slint-Software-3.0) — this app is GPLv3, so the GPL option
 applies.
+
+## Single-maintainer dependency policy
+
+External audit (crates.io API, 2026-12-24) flagged three load-bearing
+dependencies with bus factor 1. Policy: pin exact versions in Cargo.toml,
+and vendor here (same pattern as the patched renderer above) the moment a
+maintainer goes quiet or a release breaks our build — never wait on
+upstream.
+
+| Dependency | Version | Maintainer | Notes / vendor trigger |
+|---|---|---|---|
+| `cargo-apk2` (tool) | 1.6.0 in use | mzdk100 | 1.7.0 published 2026-12-23, untested here — upgrade only behind a full build gate. If mzdk100 goes quiet, fork the ~1.3k-line tool. |
+| `mpv-engine` | =0.2.1 (pinned) | abic | Thin 3.6k-line seam over libmpv; forkable in an afternoon. Any upgrade needs a device playback gate first. |
+| `alhazen-core` (optional) | =0.9.2 (pinned) | 111citex | 10-week-old 0.x (0.2→0.9 in 10 weeks), ~1.9k downloads, no AC3/EAC3/DTS in its decoder set. Spike-only behind `alhazen-player`; real adoption = vendor and own the fork. |
+
+Also on record from the same audit: `i-slint-backend-android-activity`
+1.19.1 links ONLY the Skia renderer (features are aa-05/aa-06/
+game-activity/native-activity/wgpu — there is no femtovg or software
+option), so the renderer ladder is skia-only on Android. A
+software-renderer rung on Android would require vendoring the backend
+crate and adding the path ourselves — a deliberate future project, not a
+quick patch. Healthy-stack facts from the same audit: slint 1.19.1 is the
+latest release; android-activity 0.6.2 (rust-mobile) is current and
+actively maintained; new Play apps require AAB, which cargo-apk2 cannot
+produce — distribution channel decision pending (ledger, 2026-12-24).

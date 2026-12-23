@@ -28,14 +28,19 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 # The player and JNI bridge are Android-only. Host builds stay player-free.
 [target.'cfg(target_os = "android")'.dependencies]
-mpv-engine = "0.2.1"
+# Single-maintainer crates (fork policy: third_party/README.md) — pinned
+# exact so an upstream surprise release cannot enter a build.
+mpv-engine = "=0.2.1"
 android_logger = "0.15.1"
 jni = "0.22.5"
 # G0 spike (off by default): alhazen-core (Apache-2.0) as the candidate Rust
 # IPTV engine — HLS live/VOD (TS/fMP4, AES-128, ABR), Android MediaCodec,
 # MPEG-TS demux. Spike builds add --features alhazen-player; measure
 # on-device before ANY mpv decision. Never default-on.
-alhazen-core = { version = "0.9", optional = true }
+# Pinned exact: 10-week-old single-maintainer crate, 0.x churn (0.2 -> 0.9 in
+# 10 weeks), and its decoder set has no AC3/EAC3/DTS (crates.io feature list,
+# verified 2026-12-24) — mpv stays the engine until the spike proves out.
+alhazen-core = { version = "=0.9.2", optional = true }
 
 # Feature gates. alhazen-player exists only to compile the spike module; the
 # default tree stays mpv-only.

@@ -203,21 +203,45 @@ const MAX_FRAME_HEIGHT: i32 = 1080;
 /// The renderer ladder order: Skia first (premium), femtovg next, then
 /// software. `preferred` (from a launch extra) pins one tier first for
 /// measurements. Callers walk the order through full window creation.
+///
+/// Android reality (verified in i-slint-backend-android-activity 1.19.1,
+/// 2026-12-24): the backend links ONLY the Skia renderer — its features are
+/// aa-05/aa-06/game-activity/native-activity/wgpu, with no femtovg or
+/// software option, so those tiers can never be selected on device. The
+/// Android ladder is therefore a single rung: a non-skia request is logged
+/// and ignored instead of wasting a doomed BackendSelector probe (and every
+/// earlier per-tier measurement on emulator/Shield actually ran Skia).
+/// Host/winit builds keep the full ladder — winit links femtovg + software,
+/// which is why the host HIGH_TV_RENDERER gate can pin them.
 fn renderer_order(preferred: Option<&str>) -> Vec<&'static str> {
-    let tiers = ["skia", "femtovg", "software"];
-    let mut order: Vec<&'static str> = Vec::with_capacity(3);
-    if let Some(name) = preferred {
-        // Push the static tier, not the borrowed name (the extra is not 'static).
-        if let Some(tier) = tiers.iter().copied().find(|tier| *tier == name) {
-            order.push(tier);
+    #[cfg(target_os = "android")]
+    {
+        if let Some(name) = preferred {
+            if name != "skia" {
+                log::warn!(
+                    "renderer: '{name}' requested, but the android backend links skia only; using skia"
+                );
+            }
         }
+        vec!["skia"]
     }
-    for name in tiers {
-        if !order.contains(&name) {
-            order.push(name);
+    #[cfg(not(target_os = "android"))]
+    {
+        let tiers = ["skia", "femtovg", "software"];
+        let mut order: Vec<&'static str> = Vec::with_capacity(3);
+        if let Some(name) = preferred {
+            // Push the static tier, not the borrowed name (the extra is not 'static).
+            if let Some(tier) = tiers.iter().copied().find(|tier| *tier == name) {
+                order.push(tier);
+            }
         }
+        for name in tiers {
+            if !order.contains(&name) {
+                order.push(name);
+            }
+        }
+        order
     }
-    order
 }
 
 /// Mirror the persisted launcher settings into the window. Used at startup
@@ -239,9 +263,11 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
     let t0 = Instant::now();
     // Renderer ladder with a real fallback. `select` only picks a tier; the
     // window creation is where a GPU context actually fails — so every tier
-    // goes through full window creation, descending skia -> femtovg ->
-    // software on failure instead of taking the app down (an unsupported GPU
-    // driver on a random TV box must degrade, never crash).
+    // goes through full window creation, descending on failure instead of
+    // taking the app down (an unsupported GPU driver on a random TV box must
+    // degrade, never crash). On Android the ladder is skia-only (the backend
+    // links no other renderer — see renderer_order); host builds descend
+    // skia -> femtovg -> software.
     let mut renderer = "default";
     let ui = renderer_order(preferred_renderer)
         .into_iter()

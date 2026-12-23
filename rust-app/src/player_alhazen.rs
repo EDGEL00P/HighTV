@@ -72,7 +72,6 @@ pub fn open(ui: &AppWindow, title: &str, url: &str) {
     FRAME_LOGGED.store(false, Ordering::SeqCst);
     log::info!("player[alhazen]: opening {title}");
 
-    let title = title.to_string();
     let url = url.to_string();
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -96,7 +95,7 @@ pub fn open(ui: &AppWindow, title: &str, url: &str) {
         *slot().lock().unwrap() = Some(Arc::clone(&player));
 
         let events = player.events();
-        let mut last_pts = f64::NAN;
+        let mut last_pts = Duration::MAX;
         loop {
             // close() empties the slot; the worker drops its own Arc here,
             // off the UI thread (the mpv ANR lesson).
@@ -123,7 +122,7 @@ pub fn open(ui: &AppWindow, title: &str, url: &str) {
             if stop {
                 break;
             }
-            if let Some(VideoFrame::Cpu { width, height, bgra, pts }) = player.current_frame() {
+            if let Some(VideoFrame::Bgra { width, height, bgra, pts }) = player.current_frame() {
                 if pts != last_pts {
                     last_pts = pts;
                     let mut pixels =
@@ -188,12 +187,12 @@ fn mark_playing(ui: &AppWindow) {
 
 /// Current playback position in seconds, or None when nothing is open.
 pub fn position() -> Option<f64> {
-    slot().lock().unwrap().as_ref().map(|player| player.position().as_secs_f64())
+    slot().lock().unwrap().as_ref().and_then(|player| Some(player.position().as_secs_f64()))
 }
 
 /// Total duration in seconds, or None when unknown (live reports None).
 pub fn duration() -> Option<f64> {
-    slot().lock().unwrap().as_ref().map(|player| player.duration().as_secs_f64())
+    slot().lock().unwrap().as_ref().and_then(|player| player.duration()).map(|d| d.as_secs_f64())
 }
 
 /// Whether playback is currently paused.

@@ -24,10 +24,6 @@ use crate::android;
 use crate::player_alhazen;
 use crate::AppWindow;
 
-/// The frame size handed to mpv tracks the launcher's logical (dp) window,
-/// read fresh on each open; mpv scales the video in software. The GL path
-/// will render at the real surface size.
-
 /// mpv engine properties.
 const PROP_TLS_CA_FILE: &str = "tls-ca-file";
 const PROP_YTDL: &str = "ytdl";
