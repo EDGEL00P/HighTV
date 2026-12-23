@@ -2,12 +2,13 @@
 name = "hightv-core"
 version = "0.1.0"
 edition = "2021"
-description = "The HighTV launcher engine: IPTV playlist parsing and channel search."
+description = "The HighTV launcher engine: IPTV playlist parsing and guide matching."
 
 [lib]
 name = "hightv_core"
 crate-type = ["rlib"]
 
+# xtream.rs needs serde_json + percent-encoding; everything else stays std-only.
 [dependencies]
 serde_json = "1.0.157"
 percent-encoding = "2.3.2"

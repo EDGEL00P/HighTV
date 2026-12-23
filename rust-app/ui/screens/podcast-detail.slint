@@ -5,7 +5,7 @@
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
-import { RetryPill } from "../components/state.slint";
+import { ActionPill, ErrorRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
 
 export struct PodcastEpisode {
@@ -23,7 +23,8 @@ export component PodcastDetailScreen inherits FocusScope {
     in property <string> error;
     in property <string> clock-text: "";
 
-    in-out property <int> focus-index: 0;
+    // -1 is the Play pill, 0.. are episode rows.
+    in-out property <int> focus-index: -1;
     in-out property <length> scroll: 0px;
 
     callback back();
@@ -31,10 +32,12 @@ export component PodcastDetailScreen inherits FocusScope {
     callback retry();
     callback note-key();
 
-    private property <length> list-top: Tokens.layout-body-y;
+    private property <bool> can-play: root.state == "content" && root.episodes.length > 0;
+    private property <length> list-top: Tokens.layout-body-y
+        + (root.can-play ? Tokens.retry-button-height + Tokens.space-3 : 0px);
     private property <length> viewport: root.height - root.list-top - Tokens.layout-body-bottom-pad;
 
-    init => { root.focus(); }
+    init => { root.focus(); root.clamp-focus(); }
 
     function fix-scroll() {
         root.scroll = max(0px, min(
@@ -43,7 +46,7 @@ export component PodcastDetailScreen inherits FocusScope {
     }
 
     function clamp-focus() {
-        root.focus-index = min(max(root.focus-index, 0), max(root.episodes.length - 1, 0));
+        root.focus-index = min(max(root.focus-index, -1), max(root.episodes.length - 1, 0));
         root.fix-scroll();
     }
 
@@ -60,7 +63,7 @@ export component PodcastDetailScreen inherits FocusScope {
             accept
         } else if (root.state == "content") {
             if (event.text == Key.UpArrow) {
-                if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; root.fix-scroll(); }
+                if (root.focus-index > -1) { root.focus-index = root.focus-index - 1; root.fix-scroll(); }
                 accept
             } else if (event.text == Key.DownArrow) {
                 if (root.focus-index < root.episodes.length - 1) {
@@ -69,7 +72,11 @@ export component PodcastDetailScreen inherits FocusScope {
                 }
                 accept
             } else if (event.text == Key.Return) {
-                if (root.focus-index < root.episodes.length) {
+                if (root.focus-index < 0) {
+                    if (root.episodes.length > 0) {
+                        root.open(root.episodes[0].title, root.episodes[0].url);
+                    }
+                } else if (root.focus-index < root.episodes.length) {
                     root.open(root.episodes[root.focus-index].title, root.episodes[root.focus-index].url);
                 }
                 accept
@@ -122,6 +129,14 @@ export component PodcastDetailScreen inherits FocusScope {
         overflow: elide;
     }
 
+    if root.can-play: ActionPill {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        label: @tr("Play");
+        accessible-label: @tr("Play first episode");
+        focused: root.focus-index < 0;
+    }
+
     Rectangle {
         x: Tokens.space-7;
         y: root.list-top;
@@ -156,42 +171,13 @@ export component PodcastDetailScreen inherits FocusScope {
             font-size: Tokens.type-body;
         }
 
-        if root.state == "error": Rectangle {
+        if root.state == "error": ErrorRow {
             x: 0;
             y: 0;
             width: parent.width;
-            height: Tokens.movie-detail-card-height;
-            border-radius: Tokens.radius-xl;
-            background: Palette.surface;
-            border-width: 1px;
-            border-color: Palette.outline;
-            accessible-role: groupbox;
-            accessible-label: @tr("Couldn't load episodes");
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-title;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-title-height;
-                text: @tr("Couldn't load episodes");
-                color: Palette.on-surface;
-                font-size: Tokens.type-title;
-                font-weight: Tokens.weight-bold;
-            }
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-message;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-message-height;
-                text: root.error;
-                color: Palette.on-surface-faint;
-                font-size: Tokens.type-caption;
-                overflow: elide;
-            }
-            RetryPill {
-                x: Tokens.retry-button-x;
-                y: Tokens.retry-button-y;
-                focused: true;
-            }
+            title: @tr("Couldn’t load episodes");
+            message: root.error;
+            retry-focused: true;
         }
 
         for episode[i] in root.episodes: Rectangle {
@@ -200,8 +186,8 @@ export component PodcastDetailScreen inherits FocusScope {
             width: parent.width;
             height: Tokens.podcast-row-height;
             visible: root.state == "content"
-                && i * Tokens.podcast-row-pitch - root.scroll > -Tokens.podcast-row-pitch
-                && i * Tokens.podcast-row-pitch - root.scroll < root.viewport;
+                && i * Tokens.podcast-row-pitch - root.scroll >= 0px
+                && i * Tokens.podcast-row-pitch - root.scroll + Tokens.podcast-row-height <= root.viewport;
             border-radius: Tokens.radius-pill;
             background: root.state == "content" && root.focus-index == i
                 ? Palette.inverse-surface : Palette.surface-sunken;
@@ -210,7 +196,7 @@ export component PodcastDetailScreen inherits FocusScope {
             accessible-role: list-item;
             accessible-label: episode.title;
             accessible-item-selected: root.state == "content" && root.focus-index == i;
-            animate background { duration: Tokens.focus-duration; }
+            animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
             Text {
                 x: Tokens.space-4;
@@ -246,6 +232,7 @@ export component PodcastDetailScreen inherits FocusScope {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
         hints: root.state == "error" ? @tr("OK · Retry     BACK · Podcasts")
+            : root.can-play && root.focus-index < 0 ? @tr("OK · Play     ↓ · Episodes     BACK · Podcasts")
             : root.state == "content" ? @tr("OK · Play     ↑ ↓ · Browse     BACK · Podcasts")
             : @tr("BACK · Podcasts");
     }

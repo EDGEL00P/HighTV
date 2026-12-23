@@ -137,22 +137,21 @@ impl FrameStats {
         }
     }
 
-    /// One line for the debug overlay: renderer, uptime, active-frame
-    /// percentiles, key→frame percentiles, scene time, first frame, RSS.
+    /// One line for the debug overlay HUD: renderer, screen, uptime,
+    /// active-frame percentiles, key→frame p95, scene time, first frame,
+    /// RSS. Single line — the HUD badge is one build line + this.
     pub fn snapshot(&self, renderer: &str) -> String {
         let inner = self.inner.lock().unwrap();
         let frame_pct = percentiles(inner.periods.iter().copied());
         let key_pct = percentiles(inner.key_latencies.iter().copied());
         format!(
-            "{renderer} · {} · {:5.1}s · active {} · p50 {} p95 {} p99 {} ms\nkey {} · p50 {} p95 {} ms · scene {:4.1} ms · first {} · RSS {}",
+            "{renderer} · {} · {:4.1}s · p50 {} p95 {} p99 {} · key {}·{} ms · sc {:.1} · first {} · RSS {}",
             inner.screen,
             self.start.elapsed().as_secs_f64(),
-            inner.periods.len(),
             frame_pct.map(|p| format!("{:.1}", p[0])).unwrap_or_else(|| "–".into()),
             frame_pct.map(|p| format!("{:.1}", p[1])).unwrap_or_else(|| "–".into()),
             frame_pct.map(|p| format!("{:.1}", p[2])).unwrap_or_else(|| "–".into()),
             inner.key_latencies.len(),
-            key_pct.map(|p| format!("{:.0}", p[0])).unwrap_or_else(|| "–".into()),
             key_pct.map(|p| format!("{:.0}", p[1])).unwrap_or_else(|| "–".into()),
             inner.render_ms,
             inner.first_frame_ms.map(|v| format!("{v:.0} ms")).unwrap_or_else(|| "–".into()),

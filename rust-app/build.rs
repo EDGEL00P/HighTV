@@ -12,6 +12,13 @@ fn main() {
         let abi = match arch.as_str() {
             "aarch64" => "arm64-v8a",
             "x86_64" => "x86_64",
+            // armeabi-v7a boxes are real (RustTV risk H/M), but mpv-android's
+            // armv7 libs are not in libs/ yet — fail at build time with the
+            // fix, never at runtime.
+            "arm" => panic!(
+                "armeabi-v7a: place the mpv-android armv7 libs in libs/armeabi-v7a first \
+                 (and verify the Skia armv7 prebuilt), then add the mapping here"
+            ),
             other => panic!("no libmpv for Android arch {other}"),
         };
         let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets the manifest dir");

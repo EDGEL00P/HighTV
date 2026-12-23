@@ -7,7 +7,7 @@
 
 /// Default Android TV settings package. Override with the `settings-package`
 /// launch extra or `HIGH_TV_SETTINGS_PACKAGE`.
-pub const DEFAULT_SETTINGS_PACKAGE: &str = "com.android.tv.settings";
+const DEFAULT_SETTINGS_PACKAGE: &str = "com.android.tv.settings";
 
 /// Channel cap applied after parsing a playlist.
 pub const PLAYLIST_CHANNEL_LIMIT: usize = 400;
@@ -20,6 +20,9 @@ pub const SUBTITLE_SEARCH_LIMIT: usize = 12;
 /// Subtitle rows listed for one MySubs title (first page).
 pub const SUBTITLE_LIST_LIMIT: usize = 40;
 pub const SPORTS_SEARCH_LIMIT: usize = 20;
+/// Debrid add-and-resolve: max poll attempts and delay between polls.
+pub const DEBRID_MAX_POLLS: u32 = 30;
+pub const DEBRID_POLL_DELAY_MS: u64 = 1000;
 /// Overlay timer interval: clock text, perf readout, and the now-line tick.
 pub const OVERLAY_INTERVAL_MS: u64 = 500;
 
@@ -51,6 +54,20 @@ pub const IPWHO_BASE_URL: &str = "https://ipwho.is";
 /// MySubs API (keyless title search + subtitle lists; The Subtitle DB's
 /// by-imdb endpoint has no title search, so title queries use MySubs).
 pub const MYSUBS_BASE_URL: &str = "https://www.mysubs.org";
+/// TorBox API root (debrid; needs the user's API key).
+pub const DEBRID_BASE_URL: &str = "https://api.torbox.app";
+/// Real-Debrid API root (debrid; needs the user's API token).
+pub const RD_BASE_URL: &str = "https://api.real-debrid.com";
+pub const PREMIUMIZE_BASE_URL: &str = "https://www.premiumize.me";
+/// TMDb API and image roots (optional backdrop artwork; needs the user's key).
+pub const TMDB_API_BASE_URL: &str = "https://api.themoviedb.org/3";
+pub const TMDB_IMAGE_BASE_URL: &str = "https://image.tmdb.org/t/p/";
+/// TheTVDB v4 API root (optional artwork fallback; needs the user's key).
+pub const TVDB_BASE_URL: &str = "https://api4.thetvdb.com/v4";
+
+/// Account watchlist API roots.
+pub const TRAKT_API_BASE_URL: &str = "https://api.trakt.tv";
+pub const SIMKL_API_BASE_URL: &str = "https://api.simkl.com";
 
 /// Deployment configuration resolved once at startup.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,9 +80,62 @@ pub struct RuntimeConfig {
     pub online_radios_base_url: String,
     pub ipwho_base_url: String,
     pub mysubs_base_url: String,
+    /// TorBox API key (`debrid-key` extra / `HIGH_TV_DEBRID_KEY`).
+    pub debrid_key: Option<String>,
+    /// Real-Debrid API token (`rd-key` extra / `HIGH_TV_RD_KEY`).
+    pub rd_key: Option<String>,
+    /// Premiumize API key (`premiumize-key` extra / `HIGH_TV_PREMIUMIZE_KEY`).
+    pub premiumize_key: Option<String>,
+    /// Premiumize root (`premiumize-base-url` / `HIGH_TV_PREMIUMIZE_BASE_URL`).
+    pub premiumize_base_url: String,
+    /// TorBox API root (`debrid-base-url` / `HIGH_TV_DEBRID_BASE_URL`).
+    pub debrid_base_url: String,
+    /// Real-Debrid API root (`rd-base-url` / `HIGH_TV_RD_BASE_URL`).
+    pub rd_base_url: String,
+    /// Zilean instance root (`zilean-base-url` / `HIGH_TV_ZILEAN_BASE_URL`).
+    /// No default: cached-torrent search is disabled when unset.
+    pub zilean_base_url: Option<String>,
+    /// TMDb v3 API key (`tmdb-key` extra / `HIGH_TV_TMDB_API_KEY`).
+    pub tmdb_key: Option<String>,
+    /// TMDb API root (`tmdb-api-base-url` / `HIGH_TV_TMDB_API_BASE_URL`).
+    pub tmdb_api_base_url: String,
+    /// TMDb image root (`tmdb-image-base-url` / `HIGH_TV_TMDB_IMAGE_BASE_URL`).
+    pub tmdb_image_base_url: String,
+    /// TheTVDB v4 API key (`tvdb-key` extra / `HIGH_TV_TVDB_API_KEY`).
+    pub tvdb_key: Option<String>,
+    /// TMDb *user* access token for the account watchlist (`tmdb-access-token`
+    /// extra / `HIGH_TV_TMDB_ACCESS_TOKEN`); distinct from the app key.
+    pub tmdb_access_token: Option<String>,
+    /// TVDB subscriber PIN for user endpoints (`tvdb-pin` / `HIGH_TV_TVDB_PIN`).
+    pub tvdb_pin: Option<String>,
+    /// TheTVDB API root (`tvdb-base-url` / `HIGH_TV_TVDB_BASE_URL`).
+    pub tvdb_base_url: String,
+    /// Trakt app client id (`trakt-client-id` / `HIGH_TV_TRAKT_CLIENT_ID`).
+    pub trakt_client_id: Option<String>,
+    /// Trakt app secret (`trakt-client-secret` / `HIGH_TV_TRAKT_CLIENT_SECRET`).
+    pub trakt_client_secret: Option<String>,
+    /// Simkl app client id (`simkl-client-id` / `HIGH_TV_SIMKL_CLIENT_ID`).
+    pub simkl_client_id: Option<String>,
+    /// Trakt API root (`trakt-api-base-url` / `HIGH_TV_TRAKT_API_BASE_URL`).
+    pub trakt_api_base_url: String,
+    /// Simkl API root (`simkl-api-base-url` / `HIGH_TV_SIMKL_API_BASE_URL`).
+    pub simkl_api_base_url: String,
     /// Raw `theme` launch extra / `HIGH_TV_THEME` value, parsed by
     /// `theme::resolve` (kept raw so an unknown name warns and falls back).
     pub theme_request: Option<String>,
+    /// Raw `glass` launch extra / `HIGH_TV_GLASS` opacity percent, clamped
+    /// into range by the caller (kept raw so junk values warn and fall back).
+    pub glass_request: Option<String>,
+    /// Raw `accent` launch extra / `HIGH_TV_ACCENT` swatch name, parsed by
+    /// `theme::AccentId::parse`.
+    pub accent_request: Option<String>,
+    /// Channel cap applied after parsing a playlist: the default on healthy
+    /// devices, halved when the device reports a small Java heap
+    /// (`playlist-limit` extra / `HIGH_TV_PLAYLIST_LIMIT` overrides).
+    pub playlist_channel_limit: usize,
+    /// Inflate cap for the gunzipped XMLTV guide (bytes): halved on low-RAM
+    /// devices (`guide-xml-cap` extra / `HIGH_TV_GUIDE_XML_CAP` overrides).
+    pub guide_xml_max_bytes: u64,
 }
 
 impl RuntimeConfig {
@@ -102,13 +172,119 @@ impl RuntimeConfig {
             ),
             ipwho_base_url: base_url("ipwho-base-url", "HIGH_TV_IPWHO_BASE_URL", IPWHO_BASE_URL),
             mysubs_base_url: base_url("mysubs-base-url", "HIGH_TV_MYSUBS_BASE_URL", MYSUBS_BASE_URL),
+            debrid_key: secret_value("debrid-key", "HIGH_TV_DEBRID_KEY"),
+            rd_key: secret_value("rd-key", "HIGH_TV_RD_KEY"),
+            debrid_base_url: base_url(
+                "debrid-base-url",
+                "HIGH_TV_DEBRID_BASE_URL",
+                DEBRID_BASE_URL,
+            ),
+            rd_base_url: base_url("rd-base-url", "HIGH_TV_RD_BASE_URL", RD_BASE_URL),
+            premiumize_key: secret_value("premiumize-key", "HIGH_TV_PREMIUMIZE_KEY"),
+            premiumize_base_url: base_url(
+                "premiumize-base-url",
+                "HIGH_TV_PREMIUMIZE_BASE_URL",
+                PREMIUMIZE_BASE_URL,
+            ),
+            zilean_base_url: optional_base_url("zilean-base-url", "HIGH_TV_ZILEAN_BASE_URL"),
+            tmdb_key: secret_value("tmdb-key", "HIGH_TV_TMDB_API_KEY"),
+            tmdb_api_base_url: base_url(
+                "tmdb-api-base-url",
+                "HIGH_TV_TMDB_API_BASE_URL",
+                TMDB_API_BASE_URL,
+            ),
+            // `base_url` trims the slash; image paths are appended as
+            // `{base}{size}{path}`, so TMDB_IMAGE_BASE_URL-style roots keep it.
+            tmdb_image_base_url: format!(
+                "{}/",
+                base_url(
+                    "tmdb-image-base-url",
+                    "HIGH_TV_TMDB_IMAGE_BASE_URL",
+                    TMDB_IMAGE_BASE_URL,
+                )
+                .trim_end_matches('/')
+            ),
+            tvdb_key: secret_value("tvdb-key", "HIGH_TV_TVDB_API_KEY"),
+            // Not `secret_value`: user JWTs can exceed its length cap.
+            tmdb_access_token: runtime_value("tmdb-access-token", "HIGH_TV_TMDB_ACCESS_TOKEN")
+                .filter(|token| token.chars().all(|c| c.is_ascii_graphic())),
+            tvdb_pin: secret_value("tvdb-pin", "HIGH_TV_TVDB_PIN"),
+            tvdb_base_url: base_url("tvdb-base-url", "HIGH_TV_TVDB_BASE_URL", TVDB_BASE_URL),
+            trakt_client_id: secret_value("trakt-client-id", "HIGH_TV_TRAKT_CLIENT_ID"),
+            trakt_client_secret: secret_value(
+                "trakt-client-secret",
+                "HIGH_TV_TRAKT_CLIENT_SECRET",
+            ),
+            simkl_client_id: secret_value("simkl-client-id", "HIGH_TV_SIMKL_CLIENT_ID"),
+            trakt_api_base_url: base_url(
+                "trakt-api-base-url",
+                "HIGH_TV_TRAKT_API_BASE_URL",
+                TRAKT_API_BASE_URL,
+            ),
+            simkl_api_base_url: base_url(
+                "simkl-api-base-url",
+                "HIGH_TV_SIMKL_API_BASE_URL",
+                SIMKL_API_BASE_URL,
+            ),
             theme_request: runtime_value("theme", "HIGH_TV_THEME"),
+            glass_request: runtime_value("glass", "HIGH_TV_GLASS"),
+            accent_request: runtime_value("accent", "HIGH_TV_ACCENT"),
+            playlist_channel_limit: playlist_channel_limit(),
+            guide_xml_max_bytes: guide_xml_max_bytes(),
         }
+    }
+}
+
+/// Devices reporting a Java heap budget under this many MB get the compact
+/// limits: the 400-channel playlist + 192 MB guide ceiling were measured on
+/// a healthy 2019 box, and a 1 GB-RAM TV stick cannot carry them.
+const LOW_MEMORY_CLASS_MB: i32 = 192;
+
+/// The device's Java heap budget in MB; 256 (the healthy default) when the
+/// Android bridge is unavailable (host builds/tests).
+fn device_memory_class_mb() -> i32 {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::memory_class_mb().unwrap_or(256)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        256
+    }
+}
+
+/// Playlist channel cap: explicit override, then the memory-class scale.
+fn playlist_channel_limit() -> usize {
+    if let Some(raw) = runtime_value("playlist-limit", "HIGH_TV_PLAYLIST_LIMIT")
+        .and_then(|value| value.trim().parse::<usize>().ok())
+    {
+        return raw.clamp(50, PLAYLIST_CHANNEL_LIMIT * 10);
+    }
+    if device_memory_class_mb() < LOW_MEMORY_CLASS_MB {
+        PLAYLIST_CHANNEL_LIMIT / 2
+    } else {
+        PLAYLIST_CHANNEL_LIMIT
+    }
+}
+
+/// Gunzipped-guide inflate cap: explicit override, then the memory scale.
+fn guide_xml_max_bytes() -> u64 {
+    if let Some(raw) = runtime_value("guide-xml-cap", "HIGH_TV_GUIDE_XML_CAP")
+        .and_then(|value| value.trim().parse::<u64>().ok())
+    {
+        return raw.clamp(4 * 1024 * 1024, crate::home::MAX_GUIDE_XML_BYTES);
+    }
+    if device_memory_class_mb() < LOW_MEMORY_CLASS_MB {
+        crate::home::MAX_GUIDE_XML_BYTES / 2
+    } else {
+        crate::home::MAX_GUIDE_XML_BYTES
     }
 }
 
 /// Upper bound for any runtime override string (intent extra or env var).
 const MAX_RUNTIME_VALUE_LEN: usize = 1024;
+/// Upper bound for API keys / tokens.
+const MAX_SECRET_LEN: usize = 256;
 
 /// Resolve a base URL override; only HTTPS (or loopback HTTP for local
 /// testing) is accepted, anything else is logged and ignored.
@@ -125,6 +301,11 @@ fn base_url(intent_key: &str, env_key: &str, default: &str) -> String {
         }
         None => default.to_string(),
     }
+}
+
+/// Like `base_url` for a provider with no default: unset or unsafe is `None`.
+fn optional_base_url(intent_key: &str, env_key: &str) -> Option<String> {
+    Some(base_url(intent_key, env_key, "")).filter(|url| !url.is_empty())
 }
 
 /// Validate a playlist/guide URL override: any `http(s)://host/...` URL is
@@ -231,6 +412,23 @@ fn sanitize_runtime_value(value: &str) -> Option<String> {
     Some(value.to_string())
 }
 
+/// Resolve an API key or token; malformed values are logged and ignored.
+fn secret_value(intent_key: &str, env_key: &str) -> Option<String> {
+    let value = runtime_value(intent_key, env_key)?;
+    if !is_valid_secret(&value) {
+        log::warn!("config: ignoring malformed {intent_key} value");
+        return None;
+    }
+    Some(value)
+}
+
+/// Keys must be non-empty visible ASCII with no whitespace, within bounds.
+fn is_valid_secret(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_SECRET_LEN
+        && value.chars().all(|c| c.is_ascii_graphic())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +461,90 @@ mod tests {
         assert!(!is_allowed_fetch_url("https://example.com/a b"));
         assert!(allowed_fetch_url(None).is_none());
         assert!(allowed_fetch_url(Some("file:///x".into())).is_none());
+    }
+
+    #[test]
+    fn secrets_accept_tokens_and_reject_malformed() {
+        assert!(is_valid_secret("a1b2-c3_D4.e5"));
+        assert!(!is_valid_secret(""));
+        assert!(!is_valid_secret("abc def"));
+        assert!(!is_valid_secret("abc\u{7f}"));
+        assert!(!is_valid_secret("abc\ndef"));
+        assert!(!is_valid_secret("clé"));
+        assert!(is_valid_secret(&"a".repeat(MAX_SECRET_LEN)));
+        assert!(!is_valid_secret(&"a".repeat(MAX_SECRET_LEN + 1)));
+    }
+
+    #[test]
+    fn base_url_overrides_apply_only_when_safe() {
+        std::env::set_var("HIGH_TV_TEST_SAFE_URL", "https://zilean.example/");
+        std::env::set_var("HIGH_TV_TEST_UNSAFE_URL", "http://zilean.example");
+        assert_eq!(
+            base_url("x", "HIGH_TV_TEST_SAFE_URL", RD_BASE_URL),
+            "https://zilean.example"
+        );
+        assert_eq!(base_url("x", "HIGH_TV_TEST_UNSAFE_URL", RD_BASE_URL), RD_BASE_URL);
+        assert_eq!(
+            optional_base_url("x", "HIGH_TV_TEST_SAFE_URL").as_deref(),
+            Some("https://zilean.example")
+        );
+        assert_eq!(optional_base_url("x", "HIGH_TV_TEST_UNSAFE_URL"), None);
+        assert_eq!(optional_base_url("x", "HIGH_TV_TEST_UNSET_URL"), None);
+    }
+
+    #[test]
+    fn artwork_keys_reject_malformed_secrets() {
+        std::env::set_var("HIGH_TV_TEST_GOOD_KEY", " abc123 ");
+        std::env::set_var("HIGH_TV_TEST_BAD_KEY", "abc 123");
+        assert_eq!(
+            secret_value("x", "HIGH_TV_TEST_GOOD_KEY").as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(secret_value("x", "HIGH_TV_TEST_BAD_KEY"), None);
+        assert_eq!(secret_value("x", "HIGH_TV_TEST_UNSET_KEY"), None);
+    }
+
+    #[test]
+    fn artwork_base_url_overrides_round_trip() {
+        std::env::set_var("HIGH_TV_TEST_TVDB_URL", "http://10.0.2.2:8080/v4/");
+        assert_eq!(
+            base_url("x", "HIGH_TV_TEST_TVDB_URL", TVDB_BASE_URL),
+            "http://10.0.2.2:8080/v4"
+        );
+        assert_eq!(base_url("x", "HIGH_TV_TEST_UNSET_URL", TVDB_BASE_URL), TVDB_BASE_URL);
+    }
+
+    #[test]
+    fn account_api_roots_are_safe_defaults() {
+        for url in [TRAKT_API_BASE_URL, SIMKL_API_BASE_URL] {
+            assert!(is_allowed_base_url(url));
+        }
+        std::env::set_var("HIGH_TV_TEST_TRAKT_URL", "http://api.trakt.tv");
+        assert_eq!(
+            base_url("x", "HIGH_TV_TEST_TRAKT_URL", TRAKT_API_BASE_URL),
+            TRAKT_API_BASE_URL
+        );
+    }
+
+    #[test]
+    fn device_limits_honor_overrides_and_clamp() {
+        // Explicit override, clamped into a sane range both ways.
+        std::env::set_var("HIGH_TV_PLAYLIST_LIMIT", "120");
+        assert_eq!(playlist_channel_limit(), 120);
+        std::env::set_var("HIGH_TV_PLAYLIST_LIMIT", "5");
+        assert_eq!(playlist_channel_limit(), 50);
+        std::env::set_var("HIGH_TV_PLAYLIST_LIMIT", "999999");
+        assert_eq!(playlist_channel_limit(), PLAYLIST_CHANNEL_LIMIT * 10);
+        // Junk falls back to the memory-scaled default (full cap on host).
+        std::env::set_var("HIGH_TV_PLAYLIST_LIMIT", "lots");
+        assert_eq!(playlist_channel_limit(), PLAYLIST_CHANNEL_LIMIT);
+        std::env::remove_var("HIGH_TV_PLAYLIST_LIMIT");
+
+        std::env::set_var("HIGH_TV_GUIDE_XML_CAP", (64 * 1024 * 1024).to_string());
+        assert_eq!(guide_xml_max_bytes(), 64 * 1024 * 1024);
+        std::env::set_var("HIGH_TV_GUIDE_XML_CAP", "tiny");
+        assert_eq!(guide_xml_max_bytes(), crate::home::MAX_GUIDE_XML_BYTES);
+        std::env::remove_var("HIGH_TV_GUIDE_XML_CAP");
     }
 
     #[test]

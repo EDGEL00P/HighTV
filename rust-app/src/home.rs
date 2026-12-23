@@ -5,6 +5,7 @@
 //! The guide fetch lives here too: the same client, the same error
 //! attribution, and gzip support because providers publish `.xml.gz` guides.
 
+use crate::i18n;
 use std::io::Read;
 use std::sync::OnceLock;
 
@@ -75,9 +76,29 @@ pub fn client() -> Result<&'static reqwest::blocking::Client, String> {
     }))
 }
 
-fn get_bytes(url: &str, timeout_seconds: u64, max_bytes: u64) -> Result<Vec<u8>, String> {
-    let response = client()?
-        .get(url)
+/// Percent-encode a user or API query so every character is safe in a URL
+/// path or query segment (non-alphanumerics become %XX).
+pub fn encode_query(input: &str) -> String {
+    use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+    utf8_percent_encode(input, NON_ALPHANUMERIC).to_string()
+}
+
+pub(crate) fn get_bytes(url: &str, timeout_seconds: u64, max_bytes: u64) -> Result<Vec<u8>, String> {
+    get_bytes_as(url, None, timeout_seconds, max_bytes)
+}
+
+/// `get_bytes` with a `User-Agent` for providers that reject anonymous ones.
+pub(crate) fn get_bytes_as(
+    url: &str,
+    user_agent: Option<&str>,
+    timeout_seconds: u64,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    let mut request = client()?.get(url);
+    if let Some(agent) = user_agent {
+        request = request.header(reqwest::header::USER_AGENT, agent);
+    }
+    let response = request
         .timeout(std::time::Duration::from_secs(timeout_seconds))
         .send()
         .map_err(describe)?
@@ -88,7 +109,7 @@ fn get_bytes(url: &str, timeout_seconds: u64, max_bytes: u64) -> Result<Vec<u8>,
 
 /// Read a response body up to `max_bytes`, checking Content-Length first and
 /// enforcing the cap while streaming (never buffers more than limit+1 bytes).
-pub fn read_bounded(
+fn read_bounded(
     response: reqwest::blocking::Response,
     max_bytes: u64,
 ) -> Result<Vec<u8>, String> {
@@ -136,10 +157,11 @@ pub fn fetch_playlist(url: &str, limit: usize) -> Result<m3u::Playlist, String> 
 
 /// Fetch an XMLTV guide. The body may be gzipped (iptv-org's index names a
 /// `.xml.gz` guide), detected by its magic bytes rather than the URL.
-pub fn fetch_guide(url: &str) -> Result<String, String> {
+/// `xml_cap` bounds the inflated text (the config scales it to the device).
+pub fn fetch_guide(url: &str, xml_cap: u64) -> Result<String, String> {
     let bytes = get_bytes(url, GUIDE_TIMEOUT_SECS, MAX_GUIDE_DOWNLOAD_BYTES)?;
     if bytes.starts_with(&GZIP_MAGIC) {
-        decode_gzip_limited(&bytes, MAX_GUIDE_XML_BYTES)
+        decode_gzip_limited(&bytes, xml_cap)
     } else {
         // XMLTV is often ISO-8859-1; the parser only needs the ASCII tags.
         Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -174,14 +196,23 @@ pub fn time_text(epoch: i64, utc_offset: i64) -> String {
     format!("{:02}:{:02}", local / 3600, (local / 60) % 60)
 }
 
-/// The clock in the top bar, 24-hour HH:MM in local time.
-pub fn clock_text(utc_offset: i64) -> String {
-    time_text(now_seconds(), utc_offset)
+/// The top-bar clock: 24-hour `HH:MM` or 12-hour `H:MM AM`, optionally with
+/// seconds, in local time.
+pub fn wall_clock(epoch: i64, utc_offset: i64, h24: bool, seconds: bool) -> String {
+    let local = (epoch + utc_offset).rem_euclid(86_400);
+    let (hour, minute) = (local / 3600, (local / 60) % 60);
+    let tail = if seconds { format!(":{:02}", local % 60) } else { String::new() };
+    if h24 {
+        format!("{hour:02}:{minute:02}{tail}")
+    } else {
+        let half = if hour < 12 { "AM" } else { "PM" };
+        format!("{}:{minute:02}{tail} {half}", (hour + 11) % 12 + 1)
+    }
 }
 
 /// Civil (year, month, day) for a day count since 1970-01-01 (Howard
 /// Hinnant's civil-from-days algorithm, proleptic Gregorian calendar).
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
+pub(crate) fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -202,12 +233,19 @@ pub fn date_text(epoch: i64, utc_offset: i64) -> String {
     let days = (epoch + utc_offset).div_euclid(86_400);
     let (_, month, day) = civil_from_days(days);
     const WEEKDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
     let weekday = WEEKDAYS[days.rem_euclid(7) as usize];
-    let month_label = MONTHS[(month - 1) as usize];
-    format!("{weekday} {day} {month_label}")
+    // The short form is the first three letters of the full name.
+    let month_label = &month_name(month)[..3];
+    format!("{} {day} {}", i18n::t(weekday), i18n::t(month_label))
+}
+
+/// Full English month name, `month` counting from 1.
+pub(crate) fn month_name(month: i64) -> &'static str {
+    const MONTHS: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June", "July", "August", "September",
+        "October", "November", "December",
+    ];
+    MONTHS[(month - 1) as usize]
 }
 
 /// ISO date `YYYY-MM-DD` for an epoch second in local time.

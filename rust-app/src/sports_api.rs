@@ -101,6 +101,7 @@ impl SportsProvider {
     }
 }
 
+#[cfg(test)]
 impl Default for SportsProvider {
     fn default() -> Self {
         SportsProvider::SportsDb {

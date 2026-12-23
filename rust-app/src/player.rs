@@ -21,6 +21,7 @@ use mpv_engine::{Engine, PlaybackEvent};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::android;
+use crate::player_alhazen;
 use crate::AppWindow;
 
 /// The frame size handed to mpv tracks the launcher's logical (dp) window,
@@ -38,9 +39,11 @@ const PROP_AUDIO_SPDIF: &str = "audio-spdif";
 const PROP_AUDIO_SPDIF_CODECS: &str = "ac3,eac3,dts,dts-hd,truehd";
 
 /// Android ships its CA roots as individual PEM files; libcurl needs one
-/// bundle. The system root store directory and the bundled output name.
+/// bundle. The system root store directory, the cached output name in the
+/// app's files dir, and the bundled Mozilla fallback in APK assets.
 const CA_ROOTS_DIR: &str = "/system/etc/security/cacerts";
 const CA_BUNDLE_NAME: &str = "cacerts.pem";
+const CA_ASSET_NAME: &str = "cacert.pem";
 
 struct Player {
     engine: Arc<Engine>,
@@ -69,13 +72,16 @@ fn opened_at() -> &'static Mutex<Option<std::time::Instant>> {
 
 /// Media session state shared with PlaybackService: (title, playing, active).
 /// `active` means the foreground service owns a Now Playing notification.
-fn media() -> &'static Mutex<(String, bool, bool)> {
+pub(crate) fn media() -> &'static Mutex<(String, bool, bool)> {
     static MEDIA: OnceLock<Mutex<(String, bool, bool)>> = OnceLock::new();
     MEDIA.get_or_init(|| Mutex::new((String::new(), false, false)))
 }
 
 /// Current playback position in seconds, or None when nothing is open.
 pub fn position() -> Option<f64> {
+    if player_alhazen::enabled() {
+        return player_alhazen::position();
+    }
     slot().lock().unwrap().as_ref().and_then(|player| {
         player.engine.get_property::<f64>("time-pos").ok()
     })
@@ -83,6 +89,9 @@ pub fn position() -> Option<f64> {
 
 /// Total duration in seconds, or None when unknown (live streams report None).
 pub fn duration() -> Option<f64> {
+    if player_alhazen::enabled() {
+        return player_alhazen::duration();
+    }
     slot().lock().unwrap().as_ref().and_then(|player| {
         player.engine.get_property::<f64>("duration").ok()
     })
@@ -90,20 +99,29 @@ pub fn duration() -> Option<f64> {
 
 /// Whether playback is currently paused.
 pub fn is_paused() -> Option<bool> {
+    if player_alhazen::enabled() {
+        return player_alhazen::is_paused();
+    }
     slot().lock().unwrap().as_ref().map(|player| player.engine.is_paused())
 }
 
 /// Format seconds as `MM:SS` (or `HH:MM:SS` over an hour).
 pub fn position_text() -> Option<String> {
+    if player_alhazen::enabled() {
+        return player_alhazen::position_text();
+    }
     position().map(format_seconds)
 }
 
 /// Format seconds as `MM:SS` (or `HH:MM:SS` over an hour).
 pub fn duration_text() -> Option<String> {
+    if player_alhazen::enabled() {
+        return player_alhazen::duration_text();
+    }
     duration().map(format_seconds)
 }
 
-fn format_seconds(seconds: f64) -> String {
+pub(crate) fn format_seconds(seconds: f64) -> String {
     let total = seconds.max(0.0) as i64;
     let hours = total / 3600;
     let minutes = (total % 3600) / 60;
@@ -128,7 +146,7 @@ fn publish_playing(playing: bool) {
 }
 
 /// Tear down the Now Playing notification (idempotent).
-fn end_session() {
+pub(crate) fn end_session() {
     let mut state = media().lock().unwrap();
     if !state.2 {
         return;
@@ -148,6 +166,9 @@ thread_local! {
 /// Open `url`, reusing the engine if it already exists (one player per
 /// process). Errors land in the player screen's error state, never a panic.
 pub fn open(ui: &AppWindow, title: &str, url: &str) {
+    if player_alhazen::enabled() {
+        return player_alhazen::open(ui, title, url);
+    }
     ui.set_player_title(title.into());
     ui.set_player_error("".into());
     ui.set_player_state("loading".into());
@@ -338,6 +359,9 @@ fn pump_events(engine: &Engine, ui: &AppWindow) {
 
 /// OK on the player: pause or resume.
 pub fn toggle_pause() {
+    if player_alhazen::enabled() {
+        return player_alhazen::toggle_pause();
+    }
     if let Some(player) = slot().lock().unwrap().as_ref() {
         let paused = player.engine.is_paused();
         if player.engine.set_paused(!paused).is_ok() {
@@ -371,6 +395,9 @@ fn seek(seconds: f64) {
 /// current position, clamped to the stream's bounds. Returns the target
 /// position when a stream is open.
 pub fn seek_relative(delta: f64) -> Option<f64> {
+    if player_alhazen::enabled() {
+        return player_alhazen::seek_relative(delta);
+    }
     let target = (position()? + delta).max(0.0);
     seek(target);
     Some(target)
@@ -379,6 +406,9 @@ pub fn seek_relative(delta: f64) -> Option<f64> {
 /// Nudge the volume by `delta` (UP/DOWN on the player), clamped to 0-100.
 /// Returns the new volume, or None when nothing is open.
 pub fn step_volume(delta: i32) -> Option<i32> {
+    if player_alhazen::enabled() {
+        return player_alhazen::step_volume(delta);
+    }
     if let Some(player) = slot().lock().unwrap().as_ref() {
         let current = player.engine.get_property::<f64>("volume").ok()?;
         let next = (current.round() as i32 + delta).clamp(0, 100);
@@ -400,6 +430,9 @@ pub fn step_volume(delta: i32) -> Option<i32> {
 /// The warm-reuse alternative was measured worse (23.3 s vs 11.7 s cold
 /// reopen); the click→video follow-up is the GL attach path.
 pub fn close() {
+    if player_alhazen::enabled() {
+        return player_alhazen::close();
+    }
     end_session();
     if let Some(player) = slot().lock().unwrap().take() {
         std::thread::spawn(move || {
@@ -462,7 +495,10 @@ const _: jni::NativeMethod = native_method! {
 };
 
 /// Android ships its CA roots as individual PEM files; libcurl needs one
-/// bundle. Concatenate them once into the app's files dir and reuse it.
+/// bundle. Sources, in order: the cached bundle in the app's files dir
+/// (built once), the system store, and finally the Mozilla bundle shipped in
+/// APK assets — some boxes have a stripped or empty /system CA dir, and
+/// without any bundle every HTTPS stream fails TLS verification.
 fn ca_bundle() -> Option<String> {
     let dir = android::files_dir()?;
     let path = format!("{dir}/{CA_BUNDLE_NAME}");
@@ -470,24 +506,32 @@ fn ca_bundle() -> Option<String> {
         return Some(path);
     }
     let mut bundle = String::new();
-    for entry in std::fs::read_dir(CA_ROOTS_DIR).ok()?.flatten() {
-        if let Ok(pem) = std::fs::read_to_string(entry.path()) {
-            if pem.contains("BEGIN CERTIFICATE") {
-                bundle.push_str(&pem);
-                if !pem.ends_with('\n') {
-                    bundle.push('\n');
+    if let Ok(entries) = std::fs::read_dir(CA_ROOTS_DIR) {
+        for entry in entries.flatten() {
+            if let Ok(pem) = std::fs::read_to_string(entry.path()) {
+                if pem.contains("BEGIN CERTIFICATE") {
+                    bundle.push_str(&pem);
+                    if !pem.ends_with('\n') {
+                        bundle.push('\n');
+                    }
                 }
             }
         }
     }
     if bundle.is_empty() {
-        return None;
+        // Fallback: the bundled Mozilla CA set (android/assets/cacert.pem,
+        // MPL-2.0; refresh it when it ages out of browser trust).
+        bundle = android::read_asset(CA_ASSET_NAME).unwrap_or_default();
+        if !bundle.contains("BEGIN CERTIFICATE") {
+            log::warn!("player: no CA source (system store and bundled asset empty)");
+            return None;
+        }
     }
-    std::fs::write(&path, bundle).ok()?;
+    std::fs::write(&path, &bundle).ok()?;
     Some(path)
 }
 
-fn fail(ui: &AppWindow, message: &str) {
+pub(crate) fn fail(ui: &AppWindow, message: &str) {
     end_session();
     log::warn!("player: {message}");
     ui.set_player_error(message.into());

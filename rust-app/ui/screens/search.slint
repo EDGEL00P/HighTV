@@ -3,6 +3,8 @@
 // the shell owns the keyboard, focus zones and the four states.
 
 import { ResultCard, SearchShell } from "../components/search-shell.slint";
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
 
 export component SearchScreen inherits FocusScope {
     in property <[ResultCard]> results;
@@ -11,12 +13,20 @@ export component SearchScreen inherits FocusScope {
     in property <string> channels-error;
     in property <string> clock-text: "";
     in-out property <string> query: "";
+    // Recent searches, newest first. Display only.
+    in property <[string]> history;
 
     callback search-key(string);
     callback retry();
     callback open(string, string);
     callback back();
     callback note-key();
+
+    // Shell cursor, exposed so the mount site can keep it across remounts.
+    in-out property <int> zone <=> shell.zone;
+    in-out property <int> key-row <=> shell.key-row;
+    in-out property <int> key-col <=> shell.key-col;
+    in-out property <int> result-index <=> shell.result-index;
 
     shell := SearchShell {
         width: root.width;
@@ -27,10 +37,8 @@ export component SearchScreen inherits FocusScope {
         empty-text: @tr("No matches");
         short-text: @tr("No matches");
         loading-text: @tr("Loading channels…");
-        error-title: @tr("Couldn't load channels");
+        error-title: @tr("Couldn’t load channels");
         error-message: root.channels-error;
-        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
-        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
         hint-down: @tr("OK · Type     DOWN · Results     BACK · Home");
         hint-type: @tr("OK · Type     BACK · Home");
         hint-grid: @tr("OK · Open     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");
@@ -51,5 +59,36 @@ export component SearchScreen inherits FocusScope {
         }
         back => { root.back(); }
         note-key => { root.note-key(); }
+    }
+
+    // Under the shell's prompt text, only while nothing is typed.
+    if root.query == "" && root.channels-state == "content" && root.history.length > 0: Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.layout-results-y + Tokens.empty-text-height + Tokens.space-2;
+        width: Tokens.empty-text-width;
+        height: 6 * Tokens.empty-text-height;
+
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: Tokens.empty-text-height;
+            text: @tr("Recent searches");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+        for entry[i] in root.history: Text {
+            x: 0;
+            y: (i + 1) * Tokens.empty-text-height;
+            width: parent.width;
+            height: Tokens.empty-text-height;
+            visible: i < 5;
+            text: entry;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
     }
 }

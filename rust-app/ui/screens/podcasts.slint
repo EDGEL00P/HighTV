@@ -20,6 +20,12 @@ export component PodcastsScreen inherits FocusScope {
     callback back();
     callback note-key();
 
+    // Shell cursor, exposed so the mount site can keep it across remounts.
+    in-out property <int> zone <=> shell.zone;
+    in-out property <int> key-row <=> shell.key-row;
+    in-out property <int> key-col <=> shell.key-col;
+    in-out property <int> result-index <=> shell.result-index;
+
     shell := SearchShell {
         width: root.width;
         height: root.height;
@@ -29,10 +35,8 @@ export component PodcastsScreen inherits FocusScope {
         empty-text: root.query == "" ? @tr("No podcasts available") : @tr("No podcasts match your search");
         short-text: @tr("Keep typing to search");
         loading-text: @tr("Searching podcasts…");
-        error-title: @tr("Couldn't search podcasts");
+        error-title: @tr("Couldn’t search podcasts");
         error-message: root.error;
-        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
-        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
         hint-down: @tr("OK · Type     DOWN · Podcasts     BACK · Home");
         hint-type: @tr("OK · Type     BACK · Home");
         hint-grid: @tr("OK · Episodes     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");

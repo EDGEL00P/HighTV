@@ -5,7 +5,8 @@
 // Search (playlist channels), Radio (Online Radios) and Movies (StreamX) all
 // render through this component; Rust owns query editing and the data fetch,
 // this component owns D-pad focus zones:
-//   0 = keyboard, 1 = result grid, 2 = retry pill (error state only).
+//   0 = keyboard, 1 = result grid, 2 = retry pill (error state only),
+//   3 = the screen's header tabs (`has-tabs`), drawn by that screen.
 
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
@@ -22,6 +23,15 @@ export struct ResultCard {
     key: string,
     // Optional discriminator ("movie"/"series" for StreamX; empty elsewhere).
     tag: string,
+    // Station artwork. `initial` is its monogram fallback; cards with neither
+    // (search) draw no badge.
+    logo: image,
+    has-logo: bool,
+    initial: string,
+    // Full-card art (StreamX backdrop/poster for movies and streams rows).
+    // Cards without it keep the gradient.
+    artwork: image,
+    has-artwork: bool,
 }
 
 export component SearchShell inherits FocusScope {
@@ -33,27 +43,32 @@ export component SearchShell inherits FocusScope {
     in property <string> loading-text;
     in property <string> error-title;
     in property <string> error-message;
-    in property <string> hint-retry;
-    in property <string> hint-error;
+    in property <string> hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
+    in property <string> hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
     in property <string> hint-down;
     in property <string> hint-type;
     in property <string> hint-grid;
+    in property <string> hint-tabs;
+    in property <bool> has-tabs;
+    // Width the header tabs take from the query line.
+    in property <length> header-trailing: 0px;
     in property <[ResultCard]> results;
     // "loading" | "content" | "empty" | "short" | "prompt" | "error".
     in property <string> state: "loading";
     in property <string> clock-text: "";
     in-out property <string> query: "";
 
-    // Visible focus zone and grid cursor (readable by tests/wrappers).
-    out property <int> zone: 0;
-    out property <int> key-row: 0;
-    out property <int> key-col: 0;
-    out property <int> result-index: 0;
+    // Internal D-pad focus zone and grid cursor.
+    in-out property <int> zone: 0;
+    in-out property <int> key-row: 0;
+    in-out property <int> key-col: 0;
+    in-out property <int> result-index: 0;
 
     callback key(string);
     callback request();
     callback retry();
     callback open(int);
+    callback tab-move(int);
     callback back();
     callback note-key();
 
@@ -65,7 +80,19 @@ export component SearchShell inherits FocusScope {
     private property <length> result-viewport: Tokens.result-viewport;
     private property <length> result-scroll: 0px;
 
-    init => { root.focus(); root.request(); }
+    init => {
+        root.focus();
+        // The cursor may be restored from an earlier mount: fit it to the
+        // current data (`changed` handlers skip initial values).
+        if (root.zone == 1 && (root.state != "content" || root.results.length == 0)) { root.zone = 0; }
+        if (root.zone == 2 && root.state != "error") { root.zone = 0; }
+        if (root.zone == 3 && !root.has-tabs) { root.zone = 0; }
+        if (root.zone == 1) {
+            root.result-index = min(max(root.result-index, 0), root.results.length - 1);
+            root.fix-scroll();
+        }
+        root.request();
+    }
 
     changed state => {
         if (root.zone == 2 && root.state != "error") { root.zone = 0; }
@@ -78,6 +105,9 @@ export component SearchShell inherits FocusScope {
             root.zone = 0;
         } else if (root.zone == 1) {
             root.result-index = min(max(root.result-index, 0), root.results.length - 1);
+            root.fix-scroll();
+        } else if (root.has-tabs) {
+            // Another tab's rows: show them where its cursor was left.
             root.fix-scroll();
         }
     }
@@ -114,6 +144,16 @@ export component SearchShell inherits FocusScope {
                 root.key-row = root.key-rows - 1;
             }
             accept
+        } else if (root.zone == 3) {
+            if (event.text == Key.LeftArrow) {
+                root.tab-move(-1);
+            } else if (event.text == Key.RightArrow) {
+                root.tab-move(1);
+            } else if (event.text == Key.DownArrow || event.text == Key.Return) {
+                root.zone = 0;
+                root.key-row = 0;
+            }
+            accept
         } else if (root.zone == 0) {
             if (event.text == Key.LeftArrow) {
                 if (root.key-col > 0) { root.key-col = root.key-col - 1; }
@@ -123,6 +163,7 @@ export component SearchShell inherits FocusScope {
                 accept
             } else if (event.text == Key.UpArrow) {
                 if (root.key-row > 0) { root.key-row = root.key-row - 1; }
+                else if (root.has-tabs) { root.zone = 3; }
                 accept
             } else if (event.text == Key.DownArrow) {
                 if (root.key-row < root.key-rows - 1) {
@@ -206,7 +247,7 @@ export component SearchShell inherits FocusScope {
     Text {
         x: Tokens.space-7;
         y: Tokens.layout-query-y;
-        width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
+        width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5 - root.header-trailing;
         height: Tokens.layout-query-height;
         text: root.query == "" ? root.placeholder : root.query;
         color: root.query == "" ? Palette.on-surface-faint : Palette.on-surface;
@@ -225,6 +266,7 @@ export component SearchShell inherits FocusScope {
     kb := Keyboard {
         x: Tokens.space-7;
         y: Tokens.layout-keyboard-y;
+        available-width: root.width;
         active: root.zone == 0;
         focus-row: root.key-row;
         focus-col: root.key-col;
@@ -273,7 +315,8 @@ export component SearchShell inherits FocusScope {
                 height: Tokens.card-title-height;
                 text: root.error-title;
                 color: Palette.on-surface;
-                font-size: Tokens.type-title;
+font-size: Tokens.type-title;
+                font-family: "Inter Display";
                 font-weight: Tokens.weight-bold;
             }
             Text {
@@ -316,13 +359,19 @@ export component SearchShell inherits FocusScope {
             label: card.title;
             sublabel: root.card-subtitle(card.subtitle, card.tag);
             focused: root.zone == 1 && root.result-index == i;
+            logo: card.logo;
+            has-logo: card.has-logo;
+            initial: card.initial;
+            artwork: card.artwork;
+            has-artwork: card.has-artwork;
         }
     }
 
     HintBar {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
-        hints: root.state == "error" && root.zone == 2 ? root.hint-retry
+        hints: root.zone == 3 ? root.hint-tabs
+            : root.state == "error" && root.zone == 2 ? root.hint-retry
             : root.state == "error" ? root.hint-error
             : root.zone == 0 ? (root.state == "content" && root.results.length > 0
                 ? root.hint-down

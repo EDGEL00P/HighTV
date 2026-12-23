@@ -1,5 +1,6 @@
 // Full-window cinematic backdrop: a dark gradient with two soft colour fields
-// and a bottom vignette. No blur layer (keeps the GPU cost flat).
+// and a bottom vignette. No blur layer (keeps the GPU cost flat). An optional
+// wallpaper sits between the gradient and the glow fields.
 
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
@@ -10,7 +11,41 @@ export component Backdrop inherits Rectangle {
     in property <color> glow-a: Palette.backdrop-home-a;
     in property <color> glow-b: Palette.backdrop-home-b;
 
+    in property <image> wallpaper;
+    in property <bool> wallpaper-has;
+    // True while the next frame is being swapped in (fades the current out).
+    in property <bool> wallpaper-fading;
+    // "cover" | "contain" | "stretch".
+    in property <string> wallpaper-display: "cover";
+    // "auto" | "dark" | "light": scrim strength over the image.
+    in property <string> wallpaper-overlay: "auto";
+    // Percent; 100 leaves only the gradient.
+    in property <int> wallpaper-dim: 0;
+
     background: @linear-gradient(160deg, root.top, root.bottom);
+
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: root.wallpaper;
+        image-fit: root.wallpaper-display == "contain" ? contain
+            : root.wallpaper-display == "stretch" ? fill : cover;
+        opacity: root.wallpaper-has && !root.wallpaper-fading
+            ? (100 - root.wallpaper-dim) / 100 : 0;
+        animate opacity { duration: Tokens.motion-reduce ? 0ms : Tokens.wallpaper-fade-duration; }
+    }
+
+    if root.wallpaper-has: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Palette.scrim.with-alpha(root.wallpaper-overlay == "dark" ? Tokens.wallpaper-scrim-dark
+            : root.wallpaper-overlay == "light" ? Tokens.wallpaper-scrim-light
+            : Tokens.wallpaper-scrim-auto);
+    }
 
     // Out-of-focus key light, upper right.
     Rectangle {

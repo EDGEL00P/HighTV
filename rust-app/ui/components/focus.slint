@@ -33,8 +33,8 @@ export component FocusHalo inherits Rectangle {
         height: root.focused ? root.content-height * root.scale + Tokens.focus-halo-extra : root.content-height + Tokens.focus-halo-extra;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        animate width { duration: Tokens.focus-duration; easing: ease-out; }
-        animate height { duration: Tokens.focus-duration; easing: ease-out; }
+        animate width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
         border-radius: root.halo-radius + Tokens.focus-halo-radius-extra;
         background: root.fill-color;
         border-width: Tokens.focus-halo-border-width;

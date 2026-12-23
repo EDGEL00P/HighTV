@@ -1,14 +1,27 @@
-// The Settings screen: in-app theme picker (Cinematic / OLED Black / High
-// Contrast, applied immediately and persisted in redb) plus the system TV
-// settings launcher row. Rust owns the theme list, selection, persistence
-// and the four states; this file owns D-pad focus:
-//   zone 0 = theme cards, zone 1 = system row, zone 2 = error retry.
+// The Settings screen, two levels deep: section eyebrows over sub-labelled row
+// groups.
+//   ACCOUNTS    DEBRID (TorBox, Premiumize)
+//   APPEARANCE  THEME, ACCENT, GLASS, BACKGROUND, ACCESSIBILITY, STYLE, CLOCK,
+//               FOCUS, DEFAULTS (applied immediately, persisted)
+//   SYSTEM      DEVICE (the TV settings launcher, settings export / import),
+//               AMBIENT, TAKEOVER, LANGUAGE
+// Rust owns the lists, selections, persistence and the four states; this file
+// owns D-pad focus and the section scroll:
+//   zone 0 = TorBox row, 1 = Premiumize row, 2 = theme cards,
+//   3 = accent swatches, 4 = glass opacity, 5 = system row, 6 = error retry,
+//   7 = hue strip, 8 = option rows (+ reset), 9 = custom colors panel,
+//   10 = export row, 11 = import row, 12 = ambient + takeover rows.
+// Top to bottom: 0 1 2 3 7 4 8 5 10 11 12. Text entry (for `entry-target`) replaces the
+// sections while `account-entry`; the custom colors panel replaces them in 9.
 
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
 import { RetryPill } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
+import { TextEntry } from "../components/text-entry.slint";
+import { ValueRow } from "../components/value-row.slint";
+import { PillChip } from "../components/pill.slint";
 
 export struct ThemeOption {
     id: string,
@@ -16,71 +29,699 @@ export struct ThemeOption {
     description: string,
 }
 
+export struct AccentOption {
+    id: string,
+    label: string,
+    color: color,
+}
+
+export struct CustomRole {
+    id: string,
+    label: string,
+    color: color,
+    readout: string,
+}
+
+export struct OptionRow {
+    id: string,
+    label: string,
+    value: string,
+    // Non-empty on the first row of a group: the sub-label above it.
+    section: string,
+    // Sub-labels up to and including this row.
+    offset: int,
+}
+
+// A theme preset (or "Custom") card.
+component ThemeCard inherits Rectangle {
+    in property <string> label;
+    in property <string> description;
+    in property <bool> focused;
+    in property <bool> active;
+
+    height: Tokens.settings-theme-height;
+    border-radius: Tokens.radius-xl;
+    background: root.focused ? Palette.inverse-surface : Palette.surface;
+    border-width: root.focused ? Tokens.focus-ring-width : root.active ? 2px : 1px;
+    border-color: root.focused ? Palette.focus-ring
+        : root.active ? Palette.accent : Palette.outline;
+    accessible-role: button;
+    accessible-label: root.label + ", " + root.description
+        + (root.active ? ", " + @tr("selected") : "");
+    accessible-item-selected: root.active;
+    animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
+
+    Text {
+        x: Tokens.settings-theme-pad;
+        y: Tokens.settings-theme-pad;
+        width: parent.width - 2 * Tokens.settings-theme-pad;
+        height: 22px;
+        text: root.label;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+font-size: Tokens.type-title;
+        font-family: "Inter Display";
+        font-weight: Tokens.weight-black;
+        overflow: elide;
+    }
+    Text {
+        x: Tokens.settings-theme-pad;
+        y: 46px;
+        width: parent.width - 2 * Tokens.settings-theme-pad;
+        height: 36px;
+        text: root.description;
+        color: root.focused ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+        font-size: Tokens.type-caption;
+        vertical-alignment: top;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    if root.active: Text {
+        x: Tokens.settings-theme-pad;
+        y: 82px;
+        width: parent.width - 2 * Tokens.settings-theme-pad;
+        height: 16px;
+        text: @tr("ACTIVE");
+        color: root.focused ? Palette.on-inverse-surface : Palette.accent;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+}
+
+// Level 1: a section eyebrow.
+component SectionLabel inherits Text {
+    height: Tokens.settings-section-height;
+    color: Palette.on-surface-dim;
+    font-size: Tokens.type-micro;
+    font-weight: Tokens.weight-bold;
+    letter-spacing: Tokens.eyebrow-letter-spacing;
+}
+
+// Level 2: names a row group inside a section. To add a group, insert a
+// SubLabel and its rows into the cascade below; everything after them moves.
+component SubLabel inherits Text {
+    height: Tokens.settings-sublabel-height;
+    color: Palette.on-surface-faint;
+    font-size: Tokens.type-micro;
+    font-weight: Tokens.weight-medium;
+}
+
+component AccountRow inherits Rectangle {
+    in property <string> name;
+    // "none" | "checking" | "connected" | "error".
+    in property <string> status;
+    in property <string> plan;
+    in property <string> key-tail;
+    in property <string> error;
+    in property <bool> focused;
+    in property <bool> armed;
+
+    height: Tokens.settings-row-height;
+    border-radius: Tokens.radius-md;
+    background: root.focused ? Palette.inverse-surface : Palette.surface;
+    border-width: root.focused ? Tokens.focus-ring-width : 1px;
+    border-color: root.focused ? Palette.focus-ring : Palette.outline;
+    accessible-role: button;
+    accessible-label: title.text + ", " + detail.text;
+    animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
+
+    title := Text {
+        x: Tokens.space-5;
+        y: Tokens.space-2;
+        width: parent.width - 2 * Tokens.space-5;
+        height: 22px;
+        text: root.status == "checking" ? @tr("Checking…")
+            : root.status == "error" ? @tr("{} sign-in failed", root.name)
+            : root.status == "connected" && root.plan != "" && root.plan != root.name
+                ? root.name + " · " + root.plan
+            : root.name;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+        font-size: Tokens.type-body;
+        font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    detail := Text {
+        x: Tokens.space-5;
+        y: Tokens.space-2 + 22px;
+        width: parent.width - 2 * Tokens.space-5;
+        height: 18px;
+        text: root.status == "checking" ? root.name
+            : root.status == "error" ? root.error
+            : root.status != "connected" ? @tr("Sign in with your API key")
+            : root.armed ? @tr("Press OK again to sign out")
+            : @tr("key ••••{}", root.key-tail);
+        color: root.focused ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+        font-size: Tokens.type-caption;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
 export component SettingsScreen inherits FocusScope {
     in property <[ThemeOption]> themes;
+    in property <[AccentOption]> accents;
     in property <string> selected-id;
     in property <int> selected-index: 0;
+    in property <string> accent-id: "";
+    in property <int> accent-index: 0;
+    in property <int> glass-opacity: 65;
     // "loading" | "content" | "empty" | "error".
     in property <string> state: "content";
     in property <string> error;
     in property <string> clock-text: "";
 
+    // Accounts: status is "none" | "checking" | "connected" | "error".
+    in property <string> torbox-status: "none";
+    in property <string> torbox-plan;
+    in property <string> torbox-key-tail;
+    in property <string> torbox-error;
+    in property <string> premiumize-status: "none";
+    in property <string> premiumize-plan;
+    in property <string> premiumize-key-tail;
+    in property <string> premiumize-error;
+    // Appearance beyond presets and swatches.
+    in property <bool> custom-active;
+    in property <[CustomRole]> custom-roles;
+    in property <string> adjusted;
+    in property <[color]> hues;
+    in property <int> hue-index: -1;
+    in property <[OptionRow]> bg-rows;
+    in property <string> wallpaper-status;
+    // AMBIENT, TAKEOVER and LANGUAGE rows.
+    in property <[OptionRow]> system-rows;
+    // Result of the last export / import, shown in its row.
+    in property <string> export-status;
+    in property <string> import-status;
+    // Text entry targets "torbox", "premiumize", "wallpaper-url" or
+    // "wallpaper-subreddit".
+    in-out property <bool> account-entry;
+    in-out property <string> entry-target: "torbox";
+    in property <int> entry-draft-len;
+    // Wallpaper sources are not secret: shown as typed.
+    in property <string> entry-draft-text;
+    in property <string> wallpaper-entry-error;
+
     in-out property <int> zone: 0;
     in-out property <int> focus-index: 0;
+    in-out property <int> accent-focus: 0;
+    private property <int> hue-focus: 0;
+    private property <int> bg-focus: 0;
+    private property <int> custom-focus: 0;
+    private property <int> system-focus: 0;
+    in-out property <length> scroll: 0px;
+
+    // The content cascade: every y is the previous element's end plus a gap,
+    // relative to the top of the scroll content. Reference numbers:
+    //   ACCOUNTS 0, DEBRID 22, rows 40..96 and 104..160
+    //   APPEARANCE 176, THEME 198, cards 216..324, ACCENT 332, swatches
+    //   350..398, hue strip 406..434, GLASS 442, stepper 460..508
+    //   AMBIENT and TAKEOVER (with a warning line) follow the import row.
+    //   BACKGROUND 516, option rows (40px, 4px apart) from 534; 17 rows (18
+    //   with a source row) plus 5 group labels of 26px, ending 1408/1452
+    //   SYSTEM +16, DEVICE, TV row 56px, export and import rows 40px; content
+    //   height 1616 (17 rows) / 1660 (18)
+    // Viewport = height - 96 - 44:
+    //   540dp: 400px (window 96..496), max scroll 1216/1260px; hint bar ~506.
+    //   480dp: 340px (window 96..436), max scroll 1276/1320px; hint bar ~446.
+    // Text entry does not scroll: keyboard 204..388, submit 396..432 (< 446).
+    // Custom colors panel: 7 rows 112..388, notice 396..414.
+    private property <length> accounts-label-y: 0px;
+    private property <length> debrid-label-y: root.accounts-label-y + Tokens.settings-section-height + Tokens.space-1;
+    private property <length> torbox-y: root.debrid-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
+    private property <length> premiumize-y: root.torbox-y + Tokens.settings-row-height + Tokens.space-2;
+    private property <length> appearance-label-y: root.premiumize-y + Tokens.settings-row-height + Tokens.space-4;
+    private property <length> theme-label-y: root.appearance-label-y + Tokens.settings-section-height + Tokens.space-1;
+    private property <length> theme-y: root.theme-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
+    private property <length> accent-label-y: root.theme-y + Tokens.settings-theme-height + Tokens.space-2;
+    private property <length> accent-y: root.accent-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
+    private property <length> hue-y: root.accent-y + Tokens.settings-swatch-size + Tokens.space-2;
+    private property <length> glass-label-y: root.hue-y + Tokens.settings-hue-size + Tokens.space-2;
+    private property <length> glass-y: root.glass-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
+    private property <length> bg-label-y: root.glass-y + Tokens.settings-glass-row-height + Tokens.space-2;
+    private property <length> bg-y: root.bg-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
+    private property <length> bg-pitch: Tokens.settings-bg-row-height + Tokens.space-1;
+    private property <length> group-pitch: Tokens.settings-sublabel-height + Tokens.space-1 + Tokens.space-2;
+    private property <int> groups: root.bg-rows.length > 0 ? root.bg-rows[root.bg-rows.length - 1].offset : 0;
+    private property <length> system-label-y: root.bg-y + root.bg-rows.length * root.bg-pitch
+        + root.groups * root.group-pitch - Tokens.space-1 + Tokens.space-4;
+    private property <length> device-label-y: root.system-label-y + Tokens.settings-section-height + Tokens.space-1;
+    private property <length> system-y: root.device-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
+    private property <length> export-y: root.system-y + Tokens.settings-row-height + Tokens.space-2;
+    private property <length> import-y: root.export-y + Tokens.settings-bg-row-height + Tokens.space-1;
+    private property <length> rows-y: root.import-y + Tokens.settings-bg-row-height + Tokens.space-1;
+    private property <int> system-groups: root.system-rows.length > 0
+        ? root.system-rows[root.system-rows.length - 1].offset : 0;
+    private property <length> content-height: root.rows-y + root.system-rows.length * root.bg-pitch
+        + root.system-groups * root.group-pitch
+        + (root.system-groups > 1 ? Tokens.settings-warning-height : 0px);
+
+    private property <length> viewport: root.height - Tokens.settings-view-y - Tokens.settings-view-bottom-pad;
+    private property <length> row-width: min(Tokens.settings-row-width, root.width - 2 * Tokens.space-7);
+    // Three presets plus "Custom" share the window width.
+    private property <length> card-width: min(Tokens.settings-theme-width,
+        (root.width - 2 * Tokens.space-7 - 3 * Tokens.settings-theme-gap) / 4);
+    private property <length> hue-size: min(Tokens.settings-hue-size,
+        (root.width - 2 * Tokens.space-7 - 23 * Tokens.settings-hue-gap) / 24);
+    // The first OK on the reset row only arms it.
+    private property <bool> reset-armed;
+    // The first OK on a connected account only arms the sign-out.
+    private property <bool> sign-out-armed;
+    private property <bool> wallpaper-target: root.entry-target == "wallpaper-url"
+        || root.entry-target == "wallpaper-subreddit";
+    private property <string> entry-name: root.entry-target == "premiumize" ? "Premiumize"
+        : root.entry-target == "wallpaper-url" ? @tr("Image URL")
+        : root.entry-target == "wallpaper-subreddit" ? @tr("Subreddit") : "TorBox";
+    private property <string> entry-status: root.wallpaper-target ? (root.wallpaper-entry-error != "" ? "error" : "none")
+        : root.entry-target == "premiumize" ? root.premiumize-status : root.torbox-status;
+    private property <string> entry-error: root.wallpaper-target ? root.wallpaper-entry-error
+        : root.entry-target == "premiumize" ? root.premiumize-error : root.torbox-error;
+    // Characters the shared keyboard lacks ("https://" is added for URLs).
+    private property <[string]> symbols: root.entry-target == "wallpaper-url"
+        ? [".", "/", "_", "?", "=", "&", "%", "+"]
+        : root.entry-target == "wallpaper-subreddit" ? ["_"] : [];
 
     callback select(string);
+    callback glass-adjust(int);
+    callback accent-select(string);
     callback retry();
     callback open-system();
+    callback open-launcher();
     callback back();
     callback note-key();
+    callback torbox-open-entry();
+    callback torbox-cancel-entry();
+    callback torbox-submit();
+    callback torbox-sign-out();
+    callback torbox-key(string);
+    callback premiumize-open-entry();
+    callback premiumize-cancel-entry();
+    callback premiumize-submit();
+    callback premiumize-sign-out();
+    callback premiumize-key(string);
+    callback hue-select(int);
+    callback role-hue(string, int);
+    callback role-cycle(string);
+    callback bg-step(string, int);
+    callback system-step(string, int);
+    callback appearance-reset();
+    callback wallpaper-open-entry(string);
+    callback wallpaper-cancel-entry();
+    callback wallpaper-submit();
+    callback wallpaper-key(string);
+    callback export-settings();
+    callback import-settings();
 
     init => {
         root.focus();
         // Open with focus on the active theme.
         root.focus-index = min(max(root.selected-index, 0), max(root.themes.length - 1, 0));
+        root.accent-focus = min(max(root.accent-index, 0), max(root.accents.length - 1, 0));
+        root.hue-focus = max(root.hue-index, 0);
     }
 
     function clamp-focus() {
-        root.focus-index = min(max(root.focus-index, 0), max(root.themes.length - 1, 0));
-        if (root.state == "error") { root.zone = 2; }
+        // Index `themes.length` is the Custom card.
+        root.focus-index = min(max(root.focus-index, 0), root.themes.length);
+        root.accent-focus = min(max(root.accent-focus, 0), max(root.accents.length - 1, 0));
+        if (root.state == "error") { root.zone = 6; }
         else if (root.state != "content" || root.themes.length == 0) { root.zone = 0; }
-        else if (root.zone == 2) { root.zone = 0; }
+        else if (root.zone == 6) { root.zone = 0; }
+    }
+
+    // Scroll just enough to show the focused span (its labels included).
+    function reveal(top: length, bottom: length) {
+        root.scroll = max(0px, min(
+            min(top, max(root.scroll, bottom - root.viewport)),
+            root.content-height - root.viewport));
+    }
+
+    function fix-scroll() {
+        if (root.zone == 0) {
+            root.reveal(root.accounts-label-y, root.torbox-y + Tokens.settings-row-height);
+        } else if (root.zone == 1) {
+            root.reveal(root.premiumize-y, root.premiumize-y + Tokens.settings-row-height);
+        } else if (root.zone == 2) {
+            root.reveal(root.appearance-label-y, root.theme-y + Tokens.settings-theme-height);
+        } else if (root.zone == 3) {
+            root.reveal(root.accent-label-y, root.accent-y + Tokens.settings-swatch-size);
+        } else if (root.zone == 4) {
+            root.reveal(root.glass-label-y, root.glass-y + Tokens.settings-glass-row-height);
+        } else if (root.zone == 7) {
+            root.reveal(root.hue-y, root.hue-y + Tokens.settings-hue-size);
+        } else if (root.zone == 8) {
+            root.reveal(
+                root.bg-focus == 0 ? root.bg-label-y
+                    : root.option-y(root.bg-focus)
+                        - (root.bg-rows[root.bg-focus].section != "" ? root.group-pitch : 0px),
+                root.option-y(root.bg-focus) + Tokens.settings-bg-row-height);
+        } else if (root.zone == 5) {
+            root.reveal(root.system-label-y, root.system-y + Tokens.settings-row-height);
+        } else if (root.zone == 10) {
+            root.reveal(root.export-y, root.export-y + Tokens.settings-bg-row-height);
+        } else if (root.zone == 11) {
+            root.reveal(root.import-y, root.import-y + Tokens.settings-bg-row-height);
+        } else if (root.zone == 12 && root.system-focus < root.system-rows.length) {
+            root.reveal(
+                root.system-y-at(root.system-focus)
+                    - (root.system-rows[root.system-focus].section == "" ? 0px
+                        : root.system-rows[root.system-focus].id == "takeover-home"
+                            ? root.group-pitch + Tokens.settings-warning-height : root.group-pitch),
+                root.system-y-at(root.system-focus) + Tokens.settings-bg-row-height);
+        }
+    }
+
+    // The second group (TAKEOVER) leaves room for its warning; later groups
+    // sit below it.
+    pure function system-y-at(index: int) -> length {
+        root.rows-y + index * root.bg-pitch
+            + (index < root.system-rows.length ? root.system-rows[index].offset : 0) * root.group-pitch
+            + (index < root.system-rows.length && root.system-rows[index].offset > 1
+                ? Tokens.settings-warning-height : 0px)
+    }
+
+    pure function option-y(index: int) -> length {
+        root.bg-y + index * root.bg-pitch
+            + (index < root.bg-rows.length ? root.bg-rows[index].offset : 0) * root.group-pitch
+    }
+
+    // Window y of a content element. Elements are drawn only when fully inside
+    // the viewport (no clip layer).
+    pure function row-y(content-y: length) -> length {
+        Tokens.settings-view-y + content-y - root.scroll
+    }
+
+    pure function row-visible(content-y: length, height: length) -> bool {
+        content-y - root.scroll >= 0px && content-y - root.scroll + height <= root.viewport
+    }
+
+    function activate-account(target: string, status: string) {
+        if (status == "connected") {
+            if (!root.sign-out-armed) {
+                root.sign-out-armed = true;
+            } else {
+                root.sign-out-armed = false;
+                if (target == "premiumize") { root.premiumize-sign-out(); } else { root.torbox-sign-out(); }
+            }
+        } else if (status != "checking") {
+            if (target == "premiumize") { root.premiumize-open-entry(); } else { root.torbox-open-entry(); }
+        }
+    }
+
+    function type-key(key: string) {
+        if (root.wallpaper-target) {
+            root.wallpaper-key(key);
+        } else if (root.entry-target == "premiumize") {
+            root.premiumize-key(key);
+        } else {
+            root.torbox-key(key);
+        }
+    }
+
+    function submit-entry() {
+        if (root.wallpaper-target) {
+            root.wallpaper-submit();
+        } else if (root.entry-target == "premiumize") {
+            root.premiumize-submit();
+        } else {
+            root.torbox-submit();
+        }
+    }
+
+    function activate-row(id: string) {
+        if (id == "url" || id == "subreddit") {
+            root.wallpaper-open-entry("wallpaper-" + id);
+        } else if (id != "reset") {
+            root.bg-step(id, 1);
+        } else if (!root.reset-armed) {
+            root.reset-armed = true;
+        } else {
+            root.reset-armed = false;
+            root.appearance-reset();
+        }
     }
 
     changed themes => { root.clamp-focus(); }
+    changed accents => { root.clamp-focus(); }
     changed state => { root.clamp-focus(); }
+    changed bg-rows => {
+        root.bg-focus = min(root.bg-focus, max(root.bg-rows.length - 1, 0));
+        root.fix-scroll();
+    }
+    changed system-rows => { root.fix-scroll(); }
+    changed system-focus => { root.fix-scroll(); }
+    changed bg-focus => {
+        root.reset-armed = false;
+        root.fix-scroll();
+    }
+    changed zone => {
+        root.sign-out-armed = false;
+        root.reset-armed = false;
+        root.fix-scroll();
+    }
+    changed height => { root.fix-scroll(); }
+    changed account-entry => {
+        entry.reset();
+        root.sign-out-armed = false;
+        root.zone = root.wallpaper-target ? 8 : root.entry-target == "premiumize" ? 1 : 0;
+        root.fix-scroll();
+    }
 
     key-pressed(event) => {
         root.note-key();
+        if (event.text != Key.Return) {
+            root.sign-out-armed = false;
+            root.reset-armed = false;
+        }
         if (event.text == Key.Back) {
-            root.back();
+            if (root.account-entry) {
+                if (root.wallpaper-target) {
+                    root.wallpaper-cancel-entry();
+                } else if (root.entry-target == "premiumize") {
+                    root.premiumize-cancel-entry();
+                } else {
+                    root.torbox-cancel-entry();
+                }
+            } else if (root.zone == 9) {
+                root.zone = 2;
+            } else {
+                root.back();
+            }
             accept
         } else if (root.state == "error") {
             if (event.text == Key.Return) { root.retry(); }
             accept
         } else if (root.state != "content") {
             reject
-        } else if (root.zone == 0) {
+        } else if (root.account-entry) {
+            entry.handle-key(event.text);
+            accept
+        } else if (root.zone == 0 || root.zone == 1) {
+            // Account rows: OK sign in / sign out, ↑ ↓ move.
+            if (event.text == Key.UpArrow) {
+                root.zone = 0;
+                accept
+            } else if (event.text == Key.DownArrow) {
+                root.zone = root.zone + 1;
+                accept
+            } else if (event.text == Key.Return) {
+                if (root.zone == 1) {
+                    root.activate-account("premiumize", root.premiumize-status);
+                } else {
+                    root.activate-account("torbox", root.torbox-status);
+                }
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 2) {
+            // Theme cards: ← → move, OK apply, ↑ accounts, ↓ accent row.
             if (event.text == Key.LeftArrow) {
                 if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; }
                 accept
             } else if (event.text == Key.RightArrow) {
-                if (root.focus-index < root.themes.length - 1) { root.focus-index = root.focus-index + 1; }
+                if (root.focus-index < root.themes.length) { root.focus-index = root.focus-index + 1; }
+                accept
+            } else if (event.text == Key.UpArrow) {
+                root.zone = 1;
                 accept
             } else if (event.text == Key.DownArrow) {
-                root.zone = 1;
+                root.zone = 3;
                 accept
             } else if (event.text == Key.Return) {
                 if (root.focus-index < root.themes.length) {
                     root.select(root.themes[root.focus-index].id);
+                } else {
+                    root.custom-focus = 0;
+                    root.zone = 9;
+                }
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 3) {
+            // Accent swatches: ← → move, OK apply, ↑ themes, ↓ hue strip.
+            if (event.text == Key.LeftArrow) {
+                if (root.accent-focus > 0) { root.accent-focus = root.accent-focus - 1; }
+                accept
+            } else if (event.text == Key.RightArrow) {
+                if (root.accent-focus < root.accents.length - 1) { root.accent-focus = root.accent-focus + 1; }
+                accept
+            } else if (event.text == Key.UpArrow) {
+                root.zone = 2;
+                accept
+            } else if (event.text == Key.DownArrow) {
+                root.zone = 7;
+                accept
+            } else if (event.text == Key.Return) {
+                if (root.accent-focus < root.accents.length) {
+                    root.accent-select(root.accents[root.accent-focus].id);
+                }
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 4) {
+            // Glass opacity: ← → adjust, ↑ hue strip, ↓ background.
+            if (event.text == Key.LeftArrow) {
+                root.glass-adjust(-Tokens.glass-step);
+                accept
+            } else if (event.text == Key.RightArrow) {
+                root.glass-adjust(Tokens.glass-step);
+                accept
+            } else if (event.text == Key.UpArrow) {
+                root.zone = 7;
+                accept
+            } else if (event.text == Key.DownArrow) {
+                root.bg-focus = 0;
+                root.zone = 8;
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 7) {
+            // Hue strip: ← → walk, OK apply.
+            if (event.text == Key.LeftArrow) {
+                if (root.hue-focus > 0) { root.hue-focus = root.hue-focus - 1; }
+                accept
+            } else if (event.text == Key.RightArrow) {
+                if (root.hue-focus < root.hues.length - 1) { root.hue-focus = root.hue-focus + 1; }
+                accept
+            } else if (event.text == Key.UpArrow) {
+                root.zone = 3;
+                accept
+            } else if (event.text == Key.DownArrow) {
+                root.zone = 4;
+                accept
+            } else if (event.text == Key.Return) {
+                root.hue-select(root.hue-focus);
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 8) {
+            // Background rows: ← → change, OK change / type / confirm.
+            if (event.text == Key.UpArrow) {
+                if (root.bg-focus > 0) { root.bg-focus = root.bg-focus - 1; } else { root.zone = 4; }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.bg-focus < root.bg-rows.length - 1) { root.bg-focus = root.bg-focus + 1; } else { root.zone = 5; }
+                accept
+            } else if (event.text == Key.LeftArrow) {
+                root.bg-step(root.bg-rows[root.bg-focus].id, -1);
+                accept
+            } else if (event.text == Key.RightArrow) {
+                root.bg-step(root.bg-rows[root.bg-focus].id, 1);
+                accept
+            } else if (event.text == Key.Return) {
+                root.activate-row(root.bg-rows[root.bg-focus].id);
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 9) {
+            // Custom colors: ↑ ↓ role, ← → hue, OK level.
+            if (event.text == Key.UpArrow) {
+                if (root.custom-focus > 0) { root.custom-focus = root.custom-focus - 1; }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.custom-focus < root.custom-roles.length - 1) { root.custom-focus = root.custom-focus + 1; }
+                accept
+            } else if (event.text == Key.LeftArrow) {
+                root.role-hue(root.custom-roles[root.custom-focus].id, -1);
+                accept
+            } else if (event.text == Key.RightArrow) {
+                root.role-hue(root.custom-roles[root.custom-focus].id, 1);
+                accept
+            } else if (event.text == Key.Return) {
+                root.role-cycle(root.custom-roles[root.custom-focus].id);
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 10) {
+            // Export row.
+            if (event.text == Key.UpArrow) {
+                root.zone = 5;
+                accept
+            } else if (event.text == Key.DownArrow) {
+                root.zone = 11;
+                accept
+            } else if (event.text == Key.Return) {
+                root.export-settings();
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 11) {
+            // Import row.
+            if (event.text == Key.UpArrow) {
+                root.zone = 10;
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.system-rows.length > 0) {
+                    root.system-focus = 0;
+                    root.zone = 12;
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                root.import-settings();
+                accept
+            } else {
+                reject
+            }
+        } else if (root.zone == 12) {
+            // Ambient and takeover rows: ← → or OK change.
+            if (event.text == Key.UpArrow) {
+                if (root.system-focus > 0) { root.system-focus = root.system-focus - 1; } else { root.zone = 11; }
+                accept
+            } else if (event.text == Key.DownArrow) {
+                if (root.system-focus < root.system-rows.length - 1) { root.system-focus = root.system-focus + 1; }
+                accept
+            } else if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                if (root.system-rows[root.system-focus].id != "takeover-open"
+                        && root.system-rows[root.system-focus].id != "launcher-settings") {
+                    root.system-step(root.system-rows[root.system-focus].id, event.text == Key.LeftArrow ? -1 : 1);
+                }
+                accept
+            } else if (event.text == Key.Return) {
+                if (root.system-rows[root.system-focus].id == "launcher-settings") {
+                    root.open-launcher();
+                } else {
+                    root.system-step(root.system-rows[root.system-focus].id, 1);
                 }
                 accept
             } else {
                 reject
             }
         } else {
+            // System row.
             if (event.text == Key.UpArrow) {
-                root.zone = 0;
+                root.bg-focus = max(root.bg-rows.length - 1, 0);
+                root.zone = 8;
+                accept
+            } else if (event.text == Key.DownArrow) {
+                root.zone = 10;
                 accept
             } else if (event.text == Key.Return) {
                 root.open-system();
@@ -110,22 +751,11 @@ export component SettingsScreen inherits FocusScope {
 
     Text {
         x: Tokens.space-7;
-        y: Tokens.layout-search-header-y;
-        width: Tokens.layout-search-header-width;
-        height: Tokens.layout-search-header-height;
-        text: @tr("SETTINGS");
-        color: Palette.on-surface-faint;
-        font-size: Tokens.type-micro;
-        font-weight: Tokens.weight-bold;
-        letter-spacing: Tokens.eyebrow-letter-spacing;
-    }
-
-    Text {
-        x: Tokens.space-7;
         y: Tokens.layout-screen-title-y;
         width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
         height: Tokens.layout-screen-title-height;
-        text: @tr("Appearance");
+        text: root.account-entry ? root.entry-name
+            : root.zone == 9 ? @tr("Custom colors") : @tr("Settings");
         color: Palette.on-surface;
         font-size: Tokens.type-heading;
         font-weight: Tokens.weight-black;
@@ -158,19 +788,20 @@ export component SettingsScreen inherits FocusScope {
         width: root.width - 2 * Tokens.space-7;
         height: Tokens.movie-detail-card-height;
         border-radius: Tokens.radius-xl;
-        background: Palette.surface;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
         border-width: 1px;
         border-color: Palette.outline;
         accessible-role: groupbox;
-        accessible-label: @tr("Couldn't save the theme");
+        accessible-label: @tr("Couldn’t save the theme");
         Text {
             x: Tokens.error-text-x;
             y: Tokens.error-text-y-title;
             width: parent.width - Tokens.card-text-inset;
             height: Tokens.card-title-height;
-            text: @tr("Couldn't save the theme");
+            text: @tr("Couldn’t save the theme");
             color: Palette.on-surface;
-            font-size: Tokens.type-title;
+font-size: Tokens.type-title;
+            font-family: "Inter Display";
             font-weight: Tokens.weight-bold;
         }
         Text {
@@ -186,108 +817,274 @@ export component SettingsScreen inherits FocusScope {
         RetryPill {
             x: Tokens.retry-button-x;
             y: Tokens.retry-button-y;
-            focused: root.zone == 2;
+            focused: root.zone == 6;
         }
     }
 
-    if root.state == "content": Rectangle {
+    if root.state == "content" && !root.account-entry && root.zone != 9: Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
 
-        Text {
+        SectionLabel {
             x: Tokens.space-7;
-            y: Tokens.settings-section-y;
-            width: 300px;
-            height: Tokens.settings-section-height;
+            y: root.row-y(root.accounts-label-y);
+            visible: root.row-visible(root.accounts-label-y, self.height);
+            text: @tr("ACCOUNTS");
+        }
+
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.debrid-label-y);
+            visible: root.row-visible(root.debrid-label-y, self.height);
+            text: @tr("DEBRID");
+        }
+
+        AccountRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.torbox-y);
+            visible: root.row-visible(root.torbox-y, self.height);
+            width: root.row-width;
+            name: "TorBox";
+            status: root.torbox-status;
+            plan: root.torbox-plan;
+            key-tail: root.torbox-key-tail;
+            error: root.torbox-error;
+            focused: root.zone == 0;
+            armed: root.zone == 0 && root.sign-out-armed;
+        }
+
+        AccountRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.premiumize-y);
+            visible: root.row-visible(root.premiumize-y, self.height);
+            width: root.row-width;
+            name: "Premiumize";
+            status: root.premiumize-status;
+            plan: root.premiumize-plan;
+            key-tail: root.premiumize-key-tail;
+            error: root.premiumize-error;
+            focused: root.zone == 1;
+            armed: root.zone == 1 && root.sign-out-armed;
+        }
+
+        SectionLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.appearance-label-y);
+            visible: root.row-visible(root.appearance-label-y, self.height);
+            text: @tr("APPEARANCE");
+        }
+
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.theme-label-y);
+            visible: root.row-visible(root.theme-label-y, self.height);
             text: @tr("THEME");
-            color: Palette.on-surface-faint;
-            font-size: Tokens.type-micro;
-            font-weight: Tokens.weight-bold;
-            letter-spacing: Tokens.eyebrow-letter-spacing;
         }
 
-        for theme[i] in root.themes: Rectangle {
-            x: Tokens.space-7 + i * (Tokens.settings-theme-width + Tokens.settings-theme-gap);
-            y: Tokens.layout-body-y;
-            width: Tokens.settings-theme-width;
-            height: Tokens.settings-theme-height;
-            border-radius: Tokens.radius-xl;
-            background: root.zone == 0 && root.focus-index == i
-                ? Palette.inverse-surface : Palette.surface;
-            border-width: root.zone == 0 && root.focus-index == i ? 2px
-                : root.selected-id == theme.id ? 2px : 1px;
-            border-color: root.zone == 0 && root.focus-index == i ? Palette.focus-ring
-                : root.selected-id == theme.id ? Palette.accent : Palette.outline;
-            accessible-role: button;
-            accessible-label: theme.label + ", " + theme.description
-                + (root.selected-id == theme.id ? ", " + @tr("selected") : "");
-            accessible-item-selected: root.selected-id == theme.id;
-            animate background { duration: Tokens.focus-duration; }
-
-            Text {
-                x: Tokens.settings-theme-pad;
-                y: Tokens.settings-theme-pad;
-                width: parent.width - 2 * Tokens.settings-theme-pad;
-                height: 22px;
-                text: theme.label;
-                color: root.zone == 0 && root.focus-index == i
-                    ? Palette.on-inverse-surface : Palette.on-surface;
-                font-size: Tokens.type-title;
-                font-weight: Tokens.weight-black;
-                overflow: elide;
-            }
-            Text {
-                x: Tokens.settings-theme-pad;
-                y: 46px;
-                width: parent.width - 2 * Tokens.settings-theme-pad;
-                height: 36px;
-                text: theme.description;
-                color: root.zone == 0 && root.focus-index == i
-                    ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
-                font-size: Tokens.type-caption;
-                vertical-alignment: top;
-                overflow: elide;
-            }
-            if root.selected-id == theme.id: Text {
-                x: Tokens.settings-theme-pad;
-                y: 82px;
-                width: parent.width - 2 * Tokens.settings-theme-pad;
-                height: 16px;
-                text: @tr("ACTIVE");
-                color: root.zone == 0 && root.focus-index == i
-                    ? Palette.on-inverse-surface : Palette.accent;
-                font-size: Tokens.type-micro;
-                font-weight: Tokens.weight-bold;
-                letter-spacing: Tokens.eyebrow-letter-spacing;
-            }
+        for theme[i] in root.themes: ThemeCard {
+            x: Tokens.space-7 + i * (root.card-width + Tokens.settings-theme-gap);
+            y: root.row-y(root.theme-y);
+            visible: root.row-visible(root.theme-y, self.height);
+            width: root.card-width;
+            label: theme.label;
+            description: theme.description;
+            focused: root.zone == 2 && root.focus-index == i;
+            active: !root.custom-active && root.selected-id == theme.id;
         }
 
-        Text {
+        ThemeCard {
+            x: Tokens.space-7 + root.themes.length * (root.card-width + Tokens.settings-theme-gap);
+            y: root.row-y(root.theme-y);
+            visible: root.row-visible(root.theme-y, self.height);
+            width: root.card-width;
+            label: @tr("Custom");
+            description: root.adjusted != "" ? @tr("Adjusted for contrast") : @tr("Pick your own colors");
+            focused: root.zone == 2 && root.focus-index == root.themes.length;
+            active: root.custom-active;
+        }
+
+        SubLabel {
             x: Tokens.space-7;
-            y: Tokens.settings-system-label-y;
-            width: 300px;
-            height: Tokens.settings-section-height;
-            text: @tr("SYSTEM");
-            color: Palette.on-surface-faint;
-            font-size: Tokens.type-micro;
-            font-weight: Tokens.weight-bold;
-            letter-spacing: Tokens.eyebrow-letter-spacing;
+            y: root.row-y(root.accent-label-y);
+            visible: root.row-visible(root.accent-label-y, self.height);
+            text: @tr("ACCENT");
+        }
+
+        for accent[i] in root.accents: Rectangle {
+            x: Tokens.space-7 + i * (Tokens.settings-swatch-size + Tokens.settings-swatch-gap);
+            y: root.row-y(root.accent-y);
+            visible: root.row-visible(root.accent-y, Tokens.settings-swatch-size);
+            width: Tokens.settings-swatch-size;
+            height: Tokens.settings-swatch-size;
+            border-radius: Tokens.radius-md;
+            background: accent.color;
+            border-width: root.zone == 3 && root.accent-focus == i ? 2px
+                : root.accent-id == accent.id ? 2px : 1px;
+            border-color: root.zone == 3 && root.accent-focus == i ? Palette.focus-ring
+                : root.accent-id == accent.id ? Palette.on-surface : Palette.outline;
+            accessible-role: button;
+            accessible-label: accent.label
+                + (root.accent-id == accent.id ? ", " + @tr("selected") : "");
+            accessible-item-selected: root.accent-id == accent.id;
+
+            // Selected marker: a dot in the swatch center.
+            if root.accent-id == accent.id: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: Palette.on-surface;
+            }
+        }
+
+        // The focused swatch's name (a value readout, not a group label).
+        Text {
+            x: Tokens.space-7
+                + root.accents.length * (Tokens.settings-swatch-size + Tokens.settings-swatch-gap)
+                + Tokens.space-4;
+            y: root.row-y(root.accent-y);
+            visible: root.row-visible(root.accent-y, self.height);
+            width: 180px;
+            height: Tokens.settings-swatch-size;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.accent-focus < root.accents.length
+                ? root.accents[root.accent-focus].label : "";
+            color: root.zone == 3 ? Palette.on-surface : Palette.on-surface-faint;
+            font-size: Tokens.type-body;
+            font-weight: root.zone == 3 ? Tokens.weight-black : Tokens.weight-bold;
+        }
+
+        for hue[i] in root.hues: Rectangle {
+            x: Tokens.space-7 + i * (root.hue-size + Tokens.settings-hue-gap);
+            y: root.row-y(root.hue-y);
+            visible: root.row-visible(root.hue-y, Tokens.settings-hue-size);
+            width: root.hue-size;
+            height: Tokens.settings-hue-size;
+            border-radius: Tokens.radius-md;
+            background: hue;
+            border-width: root.zone == 7 && root.hue-focus == i ? 3px
+                : root.hue-index == i ? 2px : 0px;
+            border-color: root.zone == 7 && root.hue-focus == i ? Palette.focus-ring : Palette.on-surface;
+            accessible-role: button;
+            accessible-label: @tr("Accent hue {}", i * 15);
+            accessible-item-selected: root.hue-index == i;
+        }
+
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.glass-label-y);
+            visible: root.row-visible(root.glass-label-y, self.height);
+            text: @tr("GLASS");
         }
 
         Rectangle {
             x: Tokens.space-7;
-            y: Tokens.settings-system-y;
-            width: Tokens.settings-row-width;
+            y: root.row-y(root.glass-y);
+            visible: root.row-visible(root.glass-y, self.height);
+            width: root.row-width;
+            height: Tokens.settings-glass-row-height;
+            border-radius: Tokens.radius-md;
+            background: root.zone == 4 ? Palette.inverse-surface : Palette.surface;
+            border-width: root.zone == 4 ? Tokens.focus-ring-width : 1px;
+            border-color: root.zone == 4 ? Palette.focus-ring : Palette.outline;
+            accessible-role: button;
+            accessible-label: @tr("Glass opacity") + ", \{root.glass-opacity}%";
+
+            // Opacity track + fill (fill width tracks the value).
+            Rectangle {
+                x: Tokens.space-5;
+                y: (parent.height - 8px) / 2;
+                width: parent.width - 156px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.zone == 4
+                    ? Palette.on-inverse-surface-dim : Palette.track;
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width * root.glass-opacity / 100;
+                    height: parent.height;
+                    border-radius: 4px;
+                    background: root.zone == 4
+                        ? Palette.on-inverse-surface : Palette.accent;
+                }
+            }
+
+            Text {
+                x: parent.width - 124px;
+                y: 0;
+                width: 100px;
+                height: parent.height;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                text: "\{root.glass-opacity}%";
+                color: root.zone == 4 ? Palette.on-inverse-surface : Palette.on-surface;
+                font-size: Tokens.type-body;
+                font-weight: Tokens.weight-black;
+            }
+        }
+
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.bg-label-y);
+            visible: root.row-visible(root.bg-label-y, self.height);
+            width: root.row-width;
+            text: root.wallpaper-status == "" ? @tr("BACKGROUND")
+                : @tr("BACKGROUND · {}", root.wallpaper-status);
+        }
+
+        for row[i] in root.bg-rows: SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.option-y(i) - Tokens.settings-sublabel-height - Tokens.space-1);
+            visible: row.section != ""
+                && root.row-visible(root.option-y(i) - Tokens.settings-sublabel-height - Tokens.space-1, self.height);
+            text: row.section;
+        }
+
+        for row[i] in root.bg-rows: ValueRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.option-y(i));
+            visible: root.row-visible(root.option-y(i), Tokens.settings-bg-row-height);
+            width: root.row-width;
+            height: Tokens.settings-bg-row-height;
+            label: row.label;
+            value: row.id == "reset" && root.zone == 8 && root.reset-armed
+                ? @tr("Press OK again to reset") : row.value;
+            focused: root.zone == 8 && root.bg-focus == i;
+        }
+
+        SectionLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.system-label-y);
+            visible: root.row-visible(root.system-label-y, self.height);
+            text: @tr("SYSTEM");
+        }
+
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.device-label-y);
+            visible: root.row-visible(root.device-label-y, self.height);
+            text: @tr("DEVICE");
+        }
+
+        Rectangle {
+            x: Tokens.space-7;
+            y: root.row-y(root.system-y);
+            visible: root.row-visible(root.system-y, self.height);
+            width: root.row-width;
             height: Tokens.settings-row-height;
             border-radius: Tokens.radius-pill;
-            background: root.zone == 1 ? Palette.inverse-surface : Palette.surface-sunken;
-            border-width: root.zone == 1 ? 2px : 1px;
-            border-color: root.zone == 1 ? Palette.focus-ring : Palette.outline;
+            background: root.zone == 5 ? Palette.inverse-surface : Palette.surface-sunken;
+            border-width: root.zone == 5 ? Tokens.focus-ring-width : 1px;
+            border-color: root.zone == 5 ? Palette.focus-ring : Palette.outline;
             accessible-role: button;
             accessible-label: @tr("Android TV settings");
-            animate background { duration: Tokens.focus-duration; }
+            animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
             Text {
                 x: Tokens.space-5;
@@ -295,13 +1092,131 @@ export component SettingsScreen inherits FocusScope {
                 width: parent.width - 2 * Tokens.space-5;
                 height: parent.height;
                 text: @tr("Android TV settings");
-                color: root.zone == 1 ? Palette.on-inverse-surface : Palette.on-surface;
+                color: root.zone == 5 ? Palette.on-inverse-surface : Palette.on-surface;
                 font-size: Tokens.type-body;
-                font-weight: root.zone == 1 ? Tokens.weight-black : Tokens.weight-bold;
+                font-weight: root.zone == 5 ? Tokens.weight-black : Tokens.weight-bold;
                 vertical-alignment: center;
                 overflow: elide;
             }
         }
+
+        ValueRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.export-y);
+            visible: root.row-visible(root.export-y, self.height);
+            width: root.row-width;
+            height: Tokens.settings-bg-row-height;
+            label: @tr("Export settings");
+            value: root.export-status;
+            focused: root.zone == 10;
+        }
+
+        ValueRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.import-y);
+            visible: root.row-visible(root.import-y, self.height);
+            width: root.row-width;
+            height: Tokens.settings-bg-row-height;
+            label: @tr("Import settings");
+            value: root.import-status;
+            focused: root.zone == 11;
+        }
+
+        for row[i] in root.system-rows: SubLabel {
+            private property <length> top: root.system-y-at(i) - Tokens.settings-sublabel-height - Tokens.space-1
+                - (row.id == "takeover-home" ? Tokens.settings-warning-height : 0px);
+            x: Tokens.space-7;
+            y: root.row-y(self.top);
+            visible: row.section != "" && root.row-visible(self.top, self.height);
+            text: row.section;
+        }
+
+        for row[i] in root.system-rows: Text {
+            private property <length> top: root.system-y-at(i) - Tokens.settings-warning-height;
+            x: Tokens.space-7;
+            y: root.row-y(self.top);
+            visible: row.id == "takeover-home" && root.row-visible(self.top, self.height);
+            width: root.row-width;
+            height: Tokens.settings-warning-height - Tokens.space-1;
+            text: @tr("Takes over the HOME button and needs the HighTV Accessibility service. To undo: system Settings → Accessibility → HighTV → Off.");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-caption;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+
+        for row[i] in root.system-rows: ValueRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.system-y-at(i));
+            visible: root.row-visible(root.system-y-at(i), Tokens.settings-bg-row-height);
+            width: root.row-width;
+            height: Tokens.settings-bg-row-height;
+            label: row.label;
+            value: row.value;
+            focused: root.zone == 12 && root.system-focus == i;
+        }
+    }
+
+    if root.state == "content" && !root.account-entry && root.zone == 9: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+
+        for role[i] in root.custom-roles: ValueRow {
+            x: Tokens.space-7;
+            y: Tokens.layout-body-y + i * (Tokens.settings-role-row-height + Tokens.space-1);
+            width: root.row-width;
+            height: Tokens.settings-role-row-height;
+            label: role.label;
+            value: role.readout;
+            focused: root.custom-focus == i;
+
+            Rectangle {
+                x: parent.width - Tokens.space-6;
+                y: (parent.height - self.height) / 2;
+                width: 20px;
+                height: 20px;
+                border-radius: Tokens.radius-md;
+                background: role.color;
+                border-width: 1px;
+                border-color: Palette.outline-strong;
+            }
+        }
+
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-body-y + 7 * (Tokens.settings-role-row-height + Tokens.space-1) + Tokens.space-1;
+            width: root.row-width;
+            height: 18px;
+            text: root.adjusted;
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+    }
+
+    // Account key / wallpaper source entry. Always instantiated so the key
+    // handler can reach it; shown only while entering.
+    entry := TextEntry {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: root.state == "content" && root.account-entry;
+        prompt: root.wallpaper-target ? @tr("Type the {}", root.entry-name)
+            : @tr("Type your {} API key", root.entry-name);
+        masked: !root.wallpaper-target;
+        draft-len: root.entry-draft-len;
+        draft-text: root.entry-draft-text;
+        status: root.entry-status == "checking" ? @tr("Checking…")
+            : root.entry-status != "error" ? ""
+            : root.wallpaper-target ? root.entry-error
+            : @tr("{} sign-in failed: {}", root.entry-name, root.entry-error);
+        status-error: root.entry-status == "error";
+        symbols: root.symbols;
+        typed(key) => { root.type-key(key); }
+        submit => { root.submit-entry(); }
     }
 
     HintBar {
@@ -309,7 +1224,25 @@ export component SettingsScreen inherits FocusScope {
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
         hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
             : root.state != "content" ? @tr("BACK · Home")
-            : root.zone == 1 ? @tr("OK · Open     ↑ · Theme     BACK · Home")
-            : @tr("OK · Apply     ← → · Theme     ↓ · System     BACK · Home");
+            : root.account-entry ? entry.hints
+            : root.zone == 0 ? (root.torbox-status == "connected"
+                    ? @tr("OK · Sign out     ↓ · Premiumize     BACK · Home")
+                    : @tr("OK · Sign in     ↓ · Premiumize     BACK · Home"))
+            : root.zone == 1 ? (root.premiumize-status == "connected"
+                    ? @tr("OK · Sign out     ↑ · TorBox     ↓ · Theme     BACK · Home")
+                    : @tr("OK · Sign in     ↑ · TorBox     ↓ · Theme     BACK · Home"))
+            : root.zone == 3 ? @tr("OK · Apply     ← → · Swatch     ↑ · Theme     ↓ · Hue     BACK · Home")
+            : root.zone == 7 ? @tr("OK · Apply     ← → · Hue     ↑ · Swatch     ↓ · Glass     BACK · Home")
+            : root.zone == 4 ? @tr("← → · Opacity     ↑ · Hue     ↓ · Background     BACK · Home")
+            : root.zone == 8 ? @tr("← → · Change     OK · Select     ↑ ↓ · Move     BACK · Home")
+            : root.zone == 9 ? @tr("← → · Hue     OK · Shade     ↑ ↓ · Role     BACK · Settings")
+            : root.zone == 5 ? @tr("OK · Open     ↑ · Options     ↓ · Export     BACK · Home")
+            : root.zone == 10 ? @tr("OK · Export     ↑ ↓ · Move     BACK · Home")
+            : root.zone == 11 ? @tr("OK · Import     ↑ · Export     ↓ · Ambient     BACK · Home")
+            : root.zone == 12 && root.system-focus < root.system-rows.length
+                && root.system-rows[root.system-focus].id == "launcher-settings"
+                ? @tr("OK · Open     ↑ ↓ · Move     BACK · Home")
+            : root.zone == 12 ? @tr("← → · Change     OK · Select     ↑ ↓ · Move     BACK · Home")
+            : @tr("OK · Apply     ← → · Theme     ↑ · Premiumize     ↓ · Accent     BACK · Home");
     }
 }

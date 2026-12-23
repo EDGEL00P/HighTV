@@ -12,17 +12,22 @@ export component SkeletonRow inherits Rectangle {
     height: Tokens.state-row-height;
     in property <length> skeleton-width: Tokens.tile-width;
     in property <length> skeleton-height: Tokens.tile-height;
+    // Screens with lists or grids pass more placeholders and a column count.
+    in property <int> skeleton-count: 3;
+    in property <int> skeleton-columns: 3;
+    in property <length> skeleton-gap: Tokens.tile-gap;
+    in property <length> skeleton-radius: Tokens.radius-md;
+    in property <string> label: @tr("Loading channels");
 
-    accessible-role: groupbox;
-    accessible-label: @tr("Loading channels");
+    accessible-role: progress-indicator;
+    accessible-label: root.label;
 
-    HorizontalLayout {
-        spacing: Tokens.tile-gap;
-        for i in [0, 1, 2]: Skeleton {
-            width: root.skeleton-width;
-            height: root.skeleton-height;
-            skeleton-radius: Tokens.radius-md;
-        }
+    for i in root.skeleton-count: Skeleton {
+        x: Math.mod(i, root.skeleton-columns) * (root.skeleton-width + root.skeleton-gap);
+        y: Math.floor(i / root.skeleton-columns) * (root.skeleton-height + root.skeleton-gap);
+        width: root.skeleton-width;
+        height: root.skeleton-height;
+        skeleton-radius: root.skeleton-radius;
     }
 }
 
@@ -42,9 +47,18 @@ export component EmptyRow inherits Rectangle {
         width: parent.width;
         height: parent.height;
         border-radius: Tokens.radius-xl;
-        background: Palette.surface;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
         border-width: 1px;
         border-color: Palette.outline;
+
+        // Glass edge light along the top bevel.
+        Rectangle {
+            x: Tokens.radius-xl;
+            y: 0;
+            width: parent.width - 2 * Tokens.radius-xl;
+            height: 1px;
+            background: Palette.glass-edge;
+        }
 
         VerticalLayout {
             alignment: center;
@@ -66,27 +80,28 @@ export component EmptyRow inherits Rectangle {
     }
 }
 
-// One retry pill used by every screen's error state. Focus is always visible:
-// a solid white pill with an orange ring (the shared focus treatment).
-export component RetryPill inherits Rectangle {
+// The shared action pill. Focus is always visible: a solid white pill with an
+// orange ring (the shared focus treatment).
+export component ActionPill inherits Rectangle {
     in property <bool> focused;
+    in property <string> label;
 
     width: Tokens.retry-button-width;
     height: Tokens.retry-button-height;
     border-radius: Tokens.radius-pill;
     background: root.focused ? Palette.inverse-surface : Palette.surface-raised;
-    border-width: 2px;
+    border-width: root.focused ? Tokens.focus-ring-width : 2px;
     border-color: root.focused ? Palette.focus-ring-accent : Palette.outline;
-    animate background { duration: Tokens.focus-duration; }
+    animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
     accessible-role: button;
-    accessible-label: @tr("Retry");
+    accessible-label: root.label;
 
     Text {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
-        text: @tr("Retry");
+        text: root.label;
         color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
         font-size: Tokens.type-label;
         font-weight: Tokens.weight-black;
@@ -95,24 +110,39 @@ export component RetryPill inherits Rectangle {
     }
 }
 
+// The retry pill used by every screen's error state.
+export component RetryPill inherits ActionPill {
+    label: @tr("Retry");
+}
+
 // Error: what failed, why, and one retry reachable with OK. Focus is a solid
 // white pill with dark text (the shared list/menu focus treatment).
 export component ErrorRow inherits Rectangle {
+    in property <string> title: @tr("Couldn’t load channels");
     in property <string> message;
     in property <bool> retry-focused;
 
     height: Tokens.state-row-height;
 
     accessible-role: groupbox;
-    accessible-label: @tr("Could not load channels");
+    accessible-label: root.title;
 
     Rectangle {
         width: parent.width;
         height: parent.height;
         border-radius: Tokens.radius-xl;
-        background: Palette.surface;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
         border-width: 1px;
         border-color: Palette.outline;
+
+        // Glass edge light along the top bevel.
+        Rectangle {
+            x: Tokens.radius-xl;
+            y: 0;
+            width: parent.width - 2 * Tokens.radius-xl;
+            height: 1px;
+            background: Palette.glass-edge;
+        }
 
         HorizontalLayout {
             padding-left: Tokens.space-5;
@@ -122,7 +152,7 @@ export component ErrorRow inherits Rectangle {
             VerticalLayout {
                 spacing: Tokens.space-1;
                 Text {
-                    text: @tr("Couldn't load channels");
+                    text: root.title;
                     color: Palette.danger;
                     font-size: Tokens.type-body;
                     font-weight: Tokens.weight-bold;
@@ -135,24 +165,9 @@ export component ErrorRow inherits Rectangle {
                     overflow: elide;
                 }
             }
-            Rectangle {
-                width: Tokens.state-retry-width;
-                height: Tokens.state-retry-height;
-                border-radius: Tokens.radius-pill;
-                background: root.retry-focused ? Palette.inverse-surface : Palette.control-idle;
-                border-width: root.retry-focused ? 0px : 1px;
-                border-color: Palette.outline-strong;
-                animate background { duration: Tokens.focus-duration; }
-                accessible-role: button;
-                accessible-label: @tr("Retry");
-                Text {
-                    text: @tr("Retry");
-                    color: root.retry-focused ? Palette.on-inverse-surface : Palette.on-surface;
-                    font-size: Tokens.type-label;
-                    font-weight: Tokens.weight-bold;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+            VerticalLayout {
+                alignment: center;
+                RetryPill { focused: root.retry-focused; }
             }
         }
     }

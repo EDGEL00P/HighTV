@@ -53,8 +53,9 @@ if (-not $revision -or $revision.Major -lt 30) {
 $env:ANDROID_NDK_ROOT = (Resolve-Path $ndk).Path
 Write-Host "NDK: $revision at $ndk"
 
-# Bindgen for rquickjs-sys (no prebuilt Android bindings): use the NDK's
-# libclang and its Android sysroot so the generated types match the target.
+# Bindgen (skia-bindings and any -sys crate without prebuilt Android
+# bindings): use the NDK's libclang and its Android sysroot so the
+# generated types match the target.
 $llvm = Join-Path $env:ANDROID_NDK_ROOT 'toolchains\llvm\prebuilt\windows-x86_64'
 $llvmBin = Join-Path $llvm 'bin'
 $llvmSysroot = Join-Path $llvm 'sysroot'

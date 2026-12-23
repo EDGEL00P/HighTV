@@ -8,8 +8,8 @@
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
-import { Skeleton } from "../components/media.slint";
-import { RetryPill } from "../components/state.slint";
+import { PillChip } from "../components/pill.slint";
+import { ErrorRow, SkeletonRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
 
 export struct ChannelInfo {
@@ -23,6 +23,10 @@ export struct ChannelInfo {
     // First character of the name, computed in Rust — the preview pane's
     // watermark when there is no channel artwork.
     initial: string,
+    // Channel logo, filled in by Rust as the fetch completes (has-icon gates
+    // the card badge; without it the monogram shows).
+    icon: image,
+    has-icon: bool,
 }
 
 // One channel line. Rows never scale (a growing list item reflows the whole
@@ -42,7 +46,7 @@ export component ChannelRow inherits Rectangle {
     background: root.focused ? Palette.inverse-surface : Palette.surface-sunken;
     border-width: root.focused ? 0px : 1px;
     border-color: Palette.outline;
-    animate background { duration: Tokens.focus-duration; }
+    animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
     Text {
         x: Tokens.space-4;
@@ -80,37 +84,6 @@ export component ChannelRow inherits Rectangle {
     }
 }
 
-// One action pill in the preview pane (Watch, Add to favorites).
-component LiveAction inherits Rectangle {
-    in property <string> label;
-    in property <bool> focused;
-
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-item-selected: root.focused;
-
-    width: Tokens.live-action-width;
-    height: Tokens.live-action-height;
-    border-radius: Tokens.radius-pill;
-    background: root.focused ? Palette.inverse-surface : Palette.surface-sunken;
-    border-width: 1px;
-    border-color: root.focused ? Palette.focus-ring : Palette.outline;
-    animate background { duration: Tokens.focus-duration; }
-
-    Text {
-        x: Tokens.space-3;
-        y: 0;
-        width: parent.width - 2 * Tokens.space-3;
-        height: parent.height;
-        text: root.label;
-        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
-        font-size: Tokens.type-caption;
-        font-weight: Tokens.weight-bold;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
 export component LiveScreen inherits FocusScope {
     in property <[ChannelInfo]> channels;
     // Filter chips (All, Favorites, Recent, groups) supplied by Rust.
@@ -119,6 +92,9 @@ export component LiveScreen inherits FocusScope {
     in property <string> state: "loading";
     in property <string> error;
     in property <string> clock-text: "";
+    // Logo of the previewed channel; the monogram shows without one.
+    in property <image> preview-logo;
+    in property <bool> preview-has-logo;
 
     in-out property <int> focus-index: 0;
     in-out property <length> scroll: 0px;
@@ -132,6 +108,8 @@ export component LiveScreen inherits FocusScope {
     callback open(string, string);
     callback pick-filter(int);
     callback favorite(string, string);
+    // The previewed row may have changed: Rust loads its logo.
+    callback preview-changed(int);
 
     private property <length> row-height: Tokens.row-height;
     private property <length> row-pitch: Tokens.row-pitch;
@@ -140,7 +118,7 @@ export component LiveScreen inherits FocusScope {
     private property <length> viewport: root.height - root.list-top - Tokens.layout-list-bottom-pad;
     private property <int> chip-visible: 7;
 
-    init => { root.focus(); }
+    init => { root.focus(); root.clamp-focus(); root.notify-preview(); }
 
     function fix-scroll() {
         root.scroll = max(0px, min((root.focus-index - 3) * root.row-pitch, max(0px, root.channels.length * root.row-pitch - root.viewport)));
@@ -162,7 +140,15 @@ export component LiveScreen inherits FocusScope {
         max(0, min(root.filter-index - 3, max(root.filters.length - root.chip-visible, 0)))
     }
 
-    changed channels => { root.clamp-focus(); }
+    function notify-preview() {
+        if (root.channels.length > 0) {
+            root.preview-changed(root.preview-index());
+        }
+    }
+
+    // A filter switch changes the previewed row without moving the index.
+    changed channels => { root.clamp-focus(); root.notify-preview(); }
+    changed focus-index => { root.notify-preview(); }
     changed state => {
         root.clamp-focus();
         if (root.state != "content") { root.zone = 1; }
@@ -315,38 +301,16 @@ export component LiveScreen inherits FocusScope {
         y: Tokens.live-chip-y;
         width: root.width - 2 * Tokens.space-7;
         height: Tokens.live-chip-height;
-        for filter[i] in root.filters: Rectangle {
+        for filter[i] in root.filters: PillChip {
             x: (i - root.chip-first()) * (Tokens.live-chip-width + Tokens.live-chip-gap);
             y: 0;
             width: Tokens.live-chip-width;
             height: Tokens.live-chip-height;
             // Geometry hiding instead of clip: no extra GPU layer.
             visible: i >= root.chip-first() && i < root.chip-first() + root.chip-visible;
-            border-radius: Tokens.radius-pill;
-            background: root.filter-index == i && root.zone == 0
-                ? Palette.inverse-surface : Palette.surface-sunken;
-            border-width: root.filter-index == i ? 2px : 1px;
-            border-color: root.filter-index == i && root.zone == 0 ? Palette.focus-ring
-                : root.filter-index == i ? Palette.accent : Palette.outline;
-            accessible-role: button;
-            accessible-label: filter;
-            accessible-item-selected: root.filter-index == i;
-            animate background { duration: Tokens.focus-duration; }
-
-            Text {
-                x: Tokens.space-3;
-                y: 0;
-                width: parent.width - 2 * Tokens.space-3;
-                height: parent.height;
-                text: filter;
-                color: root.filter-index == i && root.zone == 0
-                    ? Palette.on-inverse-surface : Palette.on-surface;
-                font-size: Tokens.type-caption;
-                font-weight: root.filter-index == i ? Tokens.weight-black : Tokens.weight-bold;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+            text: filter;
+            selected: root.filter-index == i;
+            focused: root.filter-index == i && root.zone == 0;
         }
     }
 
@@ -357,18 +321,17 @@ export component LiveScreen inherits FocusScope {
         width: root.list-width;
         height: root.viewport;
 
-        if root.state == "loading": Rectangle {
+        if root.state == "loading": SkeletonRow {
+            x: 0;
+            y: 0;
             width: parent.width;
             height: parent.height;
-            accessible-role: progress-indicator;
-            accessible-label: @tr("Loading channels");
-            for i in [0, 1, 2, 3, 4, 5]: Skeleton {
-                x: 0;
-                y: i * root.row-pitch;
-                width: parent.width;
-                height: Tokens.row-height;
-                skeleton-radius: Tokens.radius-pill;
-            }
+            skeleton-count: 6;
+            skeleton-columns: 1;
+            skeleton-width: root.list-width;
+            skeleton-height: Tokens.row-height;
+            skeleton-gap: root.row-pitch - Tokens.row-height;
+            skeleton-radius: Tokens.radius-pill;
         }
 
         if root.state == "empty": Rectangle {
@@ -376,7 +339,7 @@ export component LiveScreen inherits FocusScope {
             width: parent.width;
             height: Tokens.empty-box-height;
             border-radius: Tokens.radius-xl;
-            background: Palette.surface;
+            background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
             border-width: 1px;
             border-color: Palette.outline;
             accessible-role: groupbox;
@@ -388,7 +351,8 @@ export component LiveScreen inherits FocusScope {
                 height: Tokens.card-title-height;
                 text: @tr("No channels yet");
                 color: Palette.on-surface;
-                font-size: Tokens.type-title;
+font-size: Tokens.type-title;
+                font-family: "Inter Display";
                 font-weight: Tokens.weight-bold;
             }
             Text {
@@ -403,41 +367,12 @@ export component LiveScreen inherits FocusScope {
             }
         }
 
-        if root.state == "error": Rectangle {
-            y: (root.viewport - Tokens.error-box-height-live) / 2;
+        if root.state == "error": ErrorRow {
+            x: 0;
+            y: (root.viewport - Tokens.state-row-height) / 2;
             width: parent.width;
-            height: Tokens.error-box-height-live;
-            border-radius: Tokens.radius-xl;
-            background: Palette.surface;
-            border-width: 1px;
-            border-color: Palette.outline;
-            accessible-role: groupbox;
-            accessible-label: @tr("Could not load channels");
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-title;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-title-height;
-                text: @tr("Couldn't load channels");
-                color: Palette.on-surface;
-                font-size: Tokens.type-title;
-                font-weight: Tokens.weight-bold;
-            }
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-message;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-message-height;
-                text: root.error;
-                color: Palette.on-surface-faint;
-                font-size: Tokens.type-caption;
-                overflow: elide;
-            }
-            RetryPill {
-                x: Tokens.retry-button-x;
-                y: Tokens.retry-button-y;
-                focused: true;
-            }
+            message: root.error;
+            retry-focused: true;
         }
 
         if root.state == "content": Rectangle {
@@ -463,7 +398,7 @@ export component LiveScreen inherits FocusScope {
                 width: parent.width;
                 height: Tokens.empty-box-height;
                 border-radius: Tokens.radius-xl;
-                background: Palette.surface;
+                background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
                 border-width: 1px;
                 border-color: Palette.outline;
                 accessible-role: groupbox;
@@ -475,7 +410,8 @@ export component LiveScreen inherits FocusScope {
                     height: Tokens.card-title-height;
                     text: @tr("Nothing in this view");
                     color: Palette.on-surface;
-                    font-size: Tokens.type-title;
+font-size: Tokens.type-title;
+                    font-family: "Inter Display";
                     font-weight: Tokens.weight-bold;
                 }
                 Text {
@@ -503,15 +439,22 @@ export component LiveScreen inherits FocusScope {
         border-width: 1px;
         border-color: Palette.outline;
 
-        // Channel monogram: no artwork exists for playlist channels, so the
-        // initial stands in as the watermark (above the caption scrim).
-        Text {
+        // Channel logo, else the monogram watermark (above the caption scrim).
+        if root.preview-has-logo: Image {
+            x: 0;
+            y: parent.height * 0.22;
+            width: parent.width;
+            height: Tokens.type-display * 2;
+            source: root.preview-logo;
+            image-fit: contain;
+        }
+        if !root.preview-has-logo: Text {
             x: 0;
             y: parent.height * 0.22;
             width: parent.width;
             height: Tokens.type-display * 2;
             text: root.channels[root.preview-index()].initial;
-            color: Palette.on-surface-faint;
+            color: Tokens.icon-tint ? Palette.accent : Palette.on-surface-faint;
             font-size: Tokens.type-display * 2;
             font-weight: Tokens.weight-black;
             horizontal-alignment: center;
@@ -553,17 +496,23 @@ export component LiveScreen inherits FocusScope {
 
         // Focusable actions (Right from the list enters here): Watch and
         // favorite toggle, so both are reachable with the remote alone.
-        LiveAction {
+        PillChip {
+            width: Tokens.live-action-width;
+            height: Tokens.live-action-height;
+            text-alignment: left;
             x: Tokens.live-action-x;
             y: parent.height - Tokens.preview-title-y-pad - 12px
                 - 2 * Tokens.live-action-height - Tokens.live-action-gap;
-            label: @tr("Watch");
+            text: @tr("Watch");
             focused: root.zone == 2 && root.action-index == 0;
         }
-        LiveAction {
+        PillChip {
+            width: Tokens.live-action-width;
+            height: Tokens.live-action-height;
+            text-alignment: left;
             x: Tokens.live-action-x;
             y: parent.height - Tokens.preview-title-y-pad - 12px - Tokens.live-action-height;
-            label: root.channels[root.preview-index()].favorite
+            text: root.channels[root.preview-index()].favorite
                 ? @tr("Remove favorite") : @tr("Add to favorites");
             focused: root.zone == 2 && root.action-index == 1;
         }

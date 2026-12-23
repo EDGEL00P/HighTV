@@ -2,8 +2,10 @@
 // the perf overlay; HomeScreen owns layout and the focus grid.
 
 import { HomeScreen, DockItem } from "home.slint";
+import { HomeWidget, WidgetRow } from "components/widgets.slint";
 import { WatchNextItem } from "components/tile.slint";
 import { AppInfo } from "screens/apps.slint";
+import { ManagerRow } from "screens/app-manager.slint";
 import { ChannelInfo } from "screens/live.slint";
 import { GuideRow, GuideProgram } from "screens/guide.slint";
 import { MovieDetailInfo } from "screens/movie-detail.slint";
@@ -11,25 +13,32 @@ import { PodcastEpisode } from "screens/podcast-detail.slint";
 import { SubtitleRow } from "screens/subtitle-detail.slint";
 import { SportsDay, SportsEvent } from "screens/sports.slint";
 import { WeatherDay } from "screens/weather.slint";
-import { ThemeOption } from "screens/settings.slint";
+import { ThemeOption, AccentOption, CustomRole, OptionRow } from "screens/settings.slint";
 import { ResultCard } from "components/search-shell.slint";
+import { StreamsScreen } from "screens/streams.slint";
+import { WatchlistScreen, WatchRow } from "screens/watchlist.slint";
 import { Tokens } from "tokens.slint";
 import { Palette } from "palette.slint";
+import { Strings } from "strings.slint";
 // Re-exported so Rust can write the palette through `AppWindow::global::<Palette>()`.
-export { Palette }
+export { Palette, Tokens, Strings }
 
-// The Manrope family (OFL-licensed), embedded via the official font-import
-// pattern; "Manrope" becomes available to every element below.
-import "fonts/manrope_regular.ttf";
-import "fonts/manrope_medium.ttf";
-import "fonts/manrope_bold.ttf";
-import "fonts/manrope_extrabold.ttf";
+// The Inter family (OFL-licensed), embedded via the official font-import
+// pattern; "Inter" becomes available to every element below. "Inter Display"
+// is the large-title cut (screen headings, hero, big clock).
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/InterDisplay-Bold.ttf";
 
 export component AppWindow inherits Window {
-    preferred-width: 1920px;
-    preferred-height: 1080px;
+    // Host-preview window: the 960x540 dp reference the responsive layout
+    // tokens are tuned to. On device the NativeActivity is always fullscreen,
+    // so this only affects desktop/preview builds.
+    preferred-width: 960px;
+    preferred-height: 540px;
     background: Palette.base;
-    default-font-family: "Manrope";
+    default-font-family: "Inter";
     forward-focus: home;
 
     // Navigation lives at the window root so Rust can act on it (the media
@@ -54,10 +63,16 @@ export component AppWindow inherits Window {
     in-out property <[WatchNextItem]> favorite-dock: [];
     in property <string> favorite-dock-state: "loading";
     in property <string> favorite-dock-error: "";
+    in property <image> hero-image;
+    in property <bool> hero-has-image: false;
+    callback hero-focus(string);
     // Live TV view: filtered rows, filter chips and the selected chip. Rust
     // owns the filtering (favourites/recents/groups) and persistence.
     in-out property <[ChannelInfo]> live-channels: [];
     in-out property <[string]> live-filters: [];
+    // Logo of the channel in the Live preview pane.
+    in-out property <image> live-preview-logo;
+    in-out property <bool> live-preview-has-logo: false;
     in-out property <int> live-filter-index: 0;
     // "loading" | "content" | "empty" | "error".
     in-out property <string> channel-state: "loading";
@@ -76,10 +91,13 @@ export component AppWindow inherits Window {
     in-out property <string> player-duration: "0:00";
     in-out property <float> player-progress: 0.0;
     in-out property <string> player-osd: "";
+    // 0-100 while the OSD shows a volume change; -1 hides the volume bar.
+    in-out property <float> player-volume-level: -1;
     in-out property <bool> player-paused: false;
     // Search: filtered by Rust, query kept across visits.
     in-out property <[ResultCard]> search-results: [];
     in-out property <string> search-query: "";
+    in-out property <[string]> search-history: [];
     // Guide data, set from Rust: rows, absolutely positioned blocks, the time
     // ruler labels, the now-line, and the four states.
     in-out property <[GuideRow]> guide-rows: [];
@@ -118,9 +136,39 @@ export component AppWindow inherits Window {
     in-out property <string> movies-state: "empty";
     in-out property <string> movies-error: "";
     in-out property <[ResultCard]> movies-results: [];
+    in-out property <[ResultCard]> series-results: [];
+    in-out property <string> series-state: "empty";
+    in-out property <string> series-error;
+    in-out property <int> movies-tab: 0;
     in-out property <string> movie-detail-state: "empty";
     in-out property <string> movie-detail-error: "";
     in-out property <MovieDetailInfo> movie-detail-info;
+    // Streams (Zilean cached search + debrid resolve). "prompt" | "short" |
+    // "loading" | "content" | "empty" | "error" | "resolving" | "resolve-error".
+    in-out property <string> streams-query: "";
+    in-out property <int> streams-zone: 0;
+    in-out property <int> streams-key-row: 0;
+    in-out property <int> streams-key-col: 0;
+    in-out property <int> streams-result-index: 0;
+    in-out property <string> streams-state: "prompt";
+    in-out property <string> streams-error: "";
+    in-out property <[ResultCard]> streams-results: [];
+    in-out property <bool> streams-configured: false;
+    // Watchlist (linked accounts). "loading" | "content" | "empty" | "error"
+    // | "linking".
+    in-out property <string> watchlist-state: "empty";
+    in-out property <[WatchRow]> watchlist-rows: [];
+    in-out property <[string]> watchlist-hints: [];
+    in-out property <string> watchlist-message: "";
+    in-out property <string> watchlist-notice: "";
+    in-out property <[string]> watchlist-linkable: [];
+    in-out property <string> watchlist-link-url: "";
+    in-out property <string> watchlist-link-code: "";
+    in-out property <[string]> watchlist-link-status: [];
+    in-out property <int> watchlist-link-seconds: 0;
+    in-out property <int> watchlist-focus: 0;
+    // Set while a title detail was opened from the watchlist, so BACK returns.
+    in-out property <bool> watchlist-detail-open: false;
     // Subtitles (MySubs API): title search + one title's subtitle files.
     in-out property <string> subtitles-query: "";
     in-out property <string> subtitles-state: "prompt";
@@ -149,21 +197,83 @@ export component AppWindow inherits Window {
     in-out property <string> weather-error: "";
     // Settings (theme picker, persisted in redb).
     in-out property <[ThemeOption]> settings-themes: [];
+    in-out property <[AccentOption]> settings-accents: [];
     in-out property <string> settings-selected-id: "";
     in-out property <int> settings-selected-index: 0;
+    in-out property <string> settings-accent-id: "";
+    in-out property <int> settings-accent-index: 0;
+    in-out property <int> settings-glass-opacity: 65;
     in-out property <string> settings-state: "content";
     in-out property <string> settings-error: "";
+    in-out property <string> torbox-status: "none";
+    in-out property <string> torbox-plan: "";
+    in-out property <string> torbox-key-tail: "";
+    in-out property <string> torbox-error: "";
+    in-out property <string> premiumize-status: "none";
+    in-out property <string> premiumize-plan: "";
+    in-out property <string> premiumize-key-tail: "";
+    in-out property <string> premiumize-error: "";
+    in-out property <bool> account-entry: false;
+    in-out property <string> entry-target: "torbox";
+    in-out property <int> entry-draft-len: 0;
+    // Appearance beyond presets, and the home wallpaper (see appearance.rs).
+    in-out property <bool> settings-custom-active: false;
+    in-out property <[CustomRole]> settings-custom-roles: [];
+    in-out property <string> settings-adjusted: "";
+    in-out property <[color]> settings-hues: [];
+    in-out property <int> settings-hue-index: -1;
+    in-out property <[OptionRow]> settings-bg-rows: [];
+    in-out property <string> settings-export-status: "";
+    in-out property <string> settings-import-status: "";
+    in-out property <string> wallpaper-status: "";
+    in-out property <string> entry-draft-text: "";
+    in-out property <string> wallpaper-entry-error: "";
+    in-out property <image> wallpaper-image;
+    in-out property <bool> wallpaper-has: false;
+    in-out property <bool> wallpaper-fading: false;
+    in-out property <string> wallpaper-display: "cover";
+    in-out property <string> wallpaper-overlay: "auto";
+    in-out property <int> wallpaper-dim: 40;
     // AT4K-style launcher preferences, persisted in redb.
     in-out property <bool> launcher-mini-dock: false;
     in-out property <int> launcher-columns: 6;
     in-out property <bool> launcher-show-clock: true;
     in-out property <bool> launcher-show-brand: true;
     in-out property <bool> launcher-show-widgets: true;
+    in-out property <[HomeWidget]> widgets: [];
+    in-out property <string> widget-seconds-text: "";
+    in-out property <[WidgetRow]> launcher-widget-rows: [];
+    in-out property <bool> launcher-feed-entry: false;
+    in-out property <string> launcher-feed-text: "";
+    in-out property <string> launcher-feed-error: "";
     in-out property <string> launcher-state: "content";
     in-out property <string> launcher-error: "";
+    in-out property <bool> launcher-mini-mode: false;
+    // Every installed app is hidden (the Apps screen's empty state says so).
+    in-out property <bool> apps-all-hidden: false;
+    // App manager (hide, rename / icon, folders) and its entry panel.
+    in-out property <string> app-manager-title: "";
+    in-out property <[ManagerRow]> app-manager-rows: [];
+    in-out property <bool> app-manager-dual: false;
+    in-out property <bool> app-manager-nested: false;
+    in-out property <string> app-manager-state: "content";
+    in-out property <string> app-manager-error: "";
+    in-out property <int> app-manager-focus: 0;
+    in-out property <bool> app-entry: false;
+    in-out property <string> app-entry-prompt: "";
+    in-out property <bool> app-entry-is-icon: false;
+    in-out property <string> app-entry-text: "";
+    in-out property <string> app-entry-error: "";
 
     callback note-key();
     callback note-screen(string);
+    // Home ambient mode and the SYSTEM rows of Settings.
+    in-out property <bool> idle-mode: false;
+    in-out property <bool> idle-keep-clock: true;
+    in-out property <[OptionRow]> settings-system-rows: [];
+    callback home-activity();
+    callback home-back();
+    callback settings-system-step(string, int);
     callback activate-dock(int);
     callback retry-channels();
     callback launch-app(string);
@@ -171,6 +281,7 @@ export component AppWindow inherits Window {
     callback open-channel(string, string);
     callback live-filter(int);
     callback live-favorite(string, string);
+    callback live-preview-changed(int);
     callback close-player();
     callback toggle-player-pause();
     callback player-seek(float);
@@ -179,22 +290,33 @@ export component AppWindow inherits Window {
     callback guide-request();
     callback guide-retry();
     callback guide-focus-moved(int, int, length);
+    callback guide-catchup(int, int);
     // Content source callbacks.
-    callback radio-search(string);
     callback radio-retry();
     callback radio-request();
     callback radio-key(string);
     callback movies-request();
     callback movies-key(string);
     callback movies-retry();
+    callback movies-tab-picked();
     callback movie-open(string, string);
     callback movie-detail-retry();
+    callback movie-play();
     callback podcasts-request();
     callback podcasts-key(string);
     callback podcasts-retry();
     callback podcasts-open(string, string);
     callback podcast-detail-retry();
     callback podcast-play(string, string);
+    callback streams-key(string);
+    callback streams-retry();
+    callback streams-open(string, string);
+    callback streams-cancel();
+    callback watchlist-request();
+    callback watchlist-refresh();
+    callback watchlist-link(string);
+    callback watchlist-cancel-link();
+    callback watchlist-open(int);
     callback subtitles-request();
     callback subtitles-key(string);
     callback subtitles-retry();
@@ -206,12 +328,48 @@ export component AppWindow inherits Window {
     callback weather-request();
     callback weather-retry();
     callback settings-select(string);
+    callback settings-glass-adjust(int);
+    callback settings-accent-select(string);
     callback settings-retry();
+    callback torbox-open-entry();
+    callback torbox-cancel-entry();
+    callback torbox-submit();
+    callback torbox-sign-out();
+    callback torbox-key(string);
+    callback premiumize-open-entry();
+    callback premiumize-cancel-entry();
+    callback premiumize-submit();
+    callback premiumize-sign-out();
+    callback premiumize-key(string);
+    callback settings-hue-select(int);
+    callback settings-role-hue(string, int);
+    callback settings-role-cycle(string);
+    callback settings-bg-step(string, int);
+    callback settings-appearance-reset();
+    callback settings-export();
+    callback settings-import();
+    callback wallpaper-open-entry(string);
+    callback wallpaper-cancel-entry();
+    callback wallpaper-submit();
+    callback wallpaper-key(string);
     callback launcher-toggle(string);
     callback launcher-retry();
     callback open-system-settings();
     callback apps-move(string, int);
+    callback app-manager-open(string);
+    callback app-manager-activate(string, int);
+    callback app-manager-up();
+    callback app-manager-retry();
+    callback app-entry-key(string);
+    callback app-entry-submit();
+    callback app-entry-cancel();
     callback watch-next-lead(string, string);
+    callback widget-activate(int);
+    callback widget-swipe(string);
+    callback launcher-feed-open(int);
+    callback launcher-feed-key(string);
+    callback launcher-feed-submit();
+    callback launcher-feed-cancel();
     callback player-retry();
 
     // Android 16+ enforces edge-to-edge; keep interactive content and the
@@ -230,8 +388,12 @@ export component AppWindow inherits Window {
         favorite-dock: root.favorite-dock;
         favorite-dock-state: root.favorite-dock-state;
         favorite-dock-error: root.favorite-dock-error;
+        hero-image: root.hero-image;
+        hero-has-image: root.hero-has-image;
         live-channels: root.live-channels;
         live-filters: root.live-filters;
+        live-preview-logo: root.live-preview-logo;
+        live-preview-has-logo: root.live-preview-has-logo;
         live-filter-index <=> root.live-filter-index;
         clock-text: root.clock-text;
         date-text: root.date-text;
@@ -249,8 +411,10 @@ export component AppWindow inherits Window {
         player-progress: root.player-progress;
         player-paused: root.player-paused;
         player-osd: root.player-osd;
+        player-volume-level: root.player-volume-level;
         search-results: root.search-results;
         search-query: root.search-query;
+        search-history: root.search-history;
         radio-results: root.radio-results;
         radio-state: root.radio-state;
         radio-error: root.radio-error;
@@ -259,6 +423,11 @@ export component AppWindow inherits Window {
         movies-state: root.movies-state;
         movies-error: root.movies-error;
         movies-query: root.movies-query;
+        series-results: root.series-results;
+        series-state: root.series-state;
+        series-error: root.series-error;
+        movies-tab <=> root.movies-tab;
+        movies-tab-picked => { root.movies-tab-picked(); }
         movie-detail-state: root.movie-detail-state;
         movie-detail-error: root.movie-detail-error;
         movie-detail-info: root.movie-detail-info;
@@ -294,10 +463,50 @@ export component AppWindow inherits Window {
         weather-state: root.weather-state;
         weather-error: root.weather-error;
         settings-themes: root.settings-themes;
+        settings-accents: root.settings-accents;
         settings-selected-id: root.settings-selected-id;
         settings-selected-index <=> root.settings-selected-index;
+        settings-accent-id: root.settings-accent-id;
+        settings-accent-index <=> root.settings-accent-index;
+        settings-glass-opacity: root.settings-glass-opacity;
         settings-state: root.settings-state;
         settings-error: root.settings-error;
+        torbox-status: root.torbox-status;
+        torbox-plan: root.torbox-plan;
+        torbox-key-tail: root.torbox-key-tail;
+        torbox-error: root.torbox-error;
+        premiumize-status: root.premiumize-status;
+        premiumize-plan: root.premiumize-plan;
+        premiumize-key-tail: root.premiumize-key-tail;
+        premiumize-error: root.premiumize-error;
+        account-entry <=> root.account-entry;
+        entry-target <=> root.entry-target;
+        entry-draft-len: root.entry-draft-len;
+        settings-custom-active: root.settings-custom-active;
+        settings-custom-roles: root.settings-custom-roles;
+        settings-adjusted: root.settings-adjusted;
+        settings-hues: root.settings-hues;
+        settings-hue-index: root.settings-hue-index;
+        settings-bg-rows: root.settings-bg-rows;
+        settings-system-rows: root.settings-system-rows;
+        settings-system-step(id, delta) => { root.settings-system-step(id, delta); }
+        idle-mode: root.idle-mode;
+        idle-keep-clock: root.idle-keep-clock;
+        home-activity => { root.home-activity(); }
+        home-back => { root.home-back(); }
+        settings-export-status: root.settings-export-status;
+        settings-import-status: root.settings-import-status;
+        settings-export => { root.settings-export(); }
+        settings-import => { root.settings-import(); }
+        wallpaper-status: root.wallpaper-status;
+        entry-draft-text: root.entry-draft-text;
+        wallpaper-entry-error: root.wallpaper-entry-error;
+        wallpaper-image: root.wallpaper-image;
+        wallpaper-has: root.wallpaper-has;
+        wallpaper-fading: root.wallpaper-fading;
+        wallpaper-display: root.wallpaper-display;
+        wallpaper-overlay: root.wallpaper-overlay;
+        wallpaper-dim: root.wallpaper-dim;
         launcher-state: root.launcher-state;
         launcher-error: root.launcher-error;
         mini-dock: root.launcher-mini-dock;
@@ -305,6 +514,39 @@ export component AppWindow inherits Window {
         show-clock: root.launcher-show-clock;
         show-brand: root.launcher-show-brand;
         show-widgets: root.launcher-show-widgets;
+        widgets: root.widgets;
+        widget-seconds-text: root.widget-seconds-text;
+        launcher-widget-rows: root.launcher-widget-rows;
+        launcher-feed-entry: root.launcher-feed-entry;
+        launcher-feed-text: root.launcher-feed-text;
+        launcher-feed-error: root.launcher-feed-error;
+        widget-activate(index) => { root.widget-activate(index); }
+        widget-swipe(dir) => { root.widget-swipe(dir); }
+        launcher-feed-open(slot) => { root.launcher-feed-open(slot); }
+        launcher-feed-key(key) => { root.launcher-feed-key(key); }
+        launcher-feed-submit => { root.launcher-feed-submit(); }
+        launcher-feed-cancel => { root.launcher-feed-cancel(); }
+        mini-mode: root.launcher-mini-mode;
+        apps-all-hidden: root.apps-all-hidden;
+        app-manager-title: root.app-manager-title;
+        app-manager-rows: root.app-manager-rows;
+        app-manager-dual: root.app-manager-dual;
+        app-manager-nested: root.app-manager-nested;
+        app-manager-state: root.app-manager-state;
+        app-manager-error: root.app-manager-error;
+        app-manager-focus <=> root.app-manager-focus;
+        app-entry: root.app-entry;
+        app-entry-prompt: root.app-entry-prompt;
+        app-entry-is-icon: root.app-entry-is-icon;
+        app-entry-text: root.app-entry-text;
+        app-entry-error: root.app-entry-error;
+        app-manager-open(mode) => { root.app-manager-open(mode); }
+        app-manager-activate(id, action) => { root.app-manager-activate(id, action); }
+        app-manager-up => { root.app-manager-up(); }
+        app-manager-retry => { root.app-manager-retry(); }
+        app-entry-key(key) => { root.app-entry-key(key); }
+        app-entry-submit => { root.app-entry-submit(); }
+        app-entry-cancel => { root.app-entry-cancel(); }
         guide-rows: root.guide-rows;
         guide-programs: root.guide-programs;
         guide-axis: root.guide-axis;
@@ -325,10 +567,12 @@ export component AppWindow inherits Window {
         open-channel(name, url) => { root.open-channel(name, url); }
         live-filter(index) => { root.live-filter(index); }
         live-favorite(name, url) => { root.live-favorite(name, url); }
+        live-preview-changed(index) => { root.live-preview-changed(index); }
         launcher-toggle(id) => { root.launcher-toggle(id); }
         launcher-retry => { root.launcher-retry(); }
         apps-move(package, target) => { root.apps-move(package, target); }
         watch-next-lead(name, url) => { root.watch-next-lead(name, url); }
+        hero-focus(name) => { root.hero-focus(name); }
         player-retry => { root.player-retry(); }
         close-player => { root.close-player(); }
         toggle-player-pause => { root.toggle-player-pause(); }
@@ -343,6 +587,7 @@ export component AppWindow inherits Window {
         movies-retry => { root.movies-retry(); }
         movie-open(kind, id) => { root.movie-open(kind, id); }
         movie-detail-retry => { root.movie-detail-retry(); }
+        movie-play => { root.movie-play(); }
         podcasts-request => { root.podcasts-request(); }
         podcasts-key(key) => { root.podcasts-key(key); }
         podcasts-retry => { root.podcasts-retry(); }
@@ -360,29 +605,125 @@ export component AppWindow inherits Window {
         weather-request => { root.weather-request(); }
         weather-retry => { root.weather-retry(); }
         settings-select(id) => { root.settings-select(id); }
+        settings-glass-adjust(delta) => { root.settings-glass-adjust(delta); }
+        settings-accent-select(id) => { root.settings-accent-select(id); }
         settings-retry => { root.settings-retry(); }
+        torbox-open-entry => { root.torbox-open-entry(); }
+        torbox-cancel-entry => { root.torbox-cancel-entry(); }
+        torbox-submit => { root.torbox-submit(); }
+        torbox-sign-out => { root.torbox-sign-out(); }
+        torbox-key(ch) => { root.torbox-key(ch); }
+        premiumize-open-entry => { root.premiumize-open-entry(); }
+        premiumize-cancel-entry => { root.premiumize-cancel-entry(); }
+        premiumize-submit => { root.premiumize-submit(); }
+        premiumize-sign-out => { root.premiumize-sign-out(); }
+        premiumize-key(ch) => { root.premiumize-key(ch); }
+        settings-hue-select(index) => { root.settings-hue-select(index); }
+        settings-role-hue(role, delta) => { root.settings-role-hue(role, delta); }
+        settings-role-cycle(role) => { root.settings-role-cycle(role); }
+        settings-bg-step(id, delta) => { root.settings-bg-step(id, delta); }
+        settings-appearance-reset => { root.settings-appearance-reset(); }
+        wallpaper-open-entry(target) => { root.wallpaper-open-entry(target); }
+        wallpaper-cancel-entry => { root.wallpaper-cancel-entry(); }
+        wallpaper-submit => { root.wallpaper-submit(); }
+        wallpaper-key(ch) => { root.wallpaper-key(ch); }
         open-system-settings => { root.open-system-settings(); }
         guide-request => { root.guide-request(); }
         guide-retry => { root.guide-retry(); }
         guide-focus-moved(row, col, viewport) => { root.guide-focus-moved(row, col, viewport); }
+        guide-catchup(row, col) => { root.guide-catchup(row, col); }
     }
 
-    // Two compact overlay lines, bottom-left. The full gate readout stays
-    // readable without crossing into the hint bar on the right.
-    Text {
-        x: Tokens.space-7 + root.safe-area-insets.left;
-        y: parent.height - self.height - Tokens.overlay-perf-y-pad - root.safe-area-insets.bottom;
-        text: root.perf-info;
-        color: Palette.overlay-perf;
-        font-size: Tokens.type-caption;
+    // Streams sits above home with the same safe-area geometry; setting
+    // `screen` back to "home" returns focus through HomeScreen.
+    if root.screen == "streams": StreamsScreen {
+        x: home.x;
+        y: home.y;
+        width: home.width;
+        height: home.height;
+        clock-text: root.clock-text;
+        results: root.streams-results;
+        state: root.streams-state;
+        error: root.streams-error;
+        configured: root.streams-configured;
+        query <=> root.streams-query;
+        zone <=> root.streams-zone;
+        key-row <=> root.streams-key-row;
+        key-col <=> root.streams-key-col;
+        result-index <=> root.streams-result-index;
+        streams-key(key) => { root.streams-key(key); }
+        retry => { root.streams-retry(); }
+        open(title, hash) => { root.streams-open(title, hash); }
+        cancel => { root.streams-cancel(); }
+        note-key => { root.note-key(); }
+        back => { root.screen = "home"; }
     }
 
-    // Build marker, bottom-left above the perf overlay (never overlaps titles).
-    Text {
+    if root.screen == "watchlist": WatchlistScreen {
+        x: home.x;
+        y: home.y;
+        width: home.width;
+        height: home.height;
+        clock-text: root.clock-text;
+        rows: root.watchlist-rows;
+        state: root.watchlist-state;
+        message: root.watchlist-message;
+        hints: root.watchlist-hints;
+        notice: root.watchlist-notice;
+        linkable: root.watchlist-linkable;
+        link-url: root.watchlist-link-url;
+        link-code: root.watchlist-link-code;
+        link-status: root.watchlist-link-status;
+        link-seconds <=> root.watchlist-link-seconds;
+        focus-index <=> root.watchlist-focus;
+        request => { root.watchlist-request(); }
+        refresh => { root.watchlist-refresh(); }
+        link(provider) => { root.watchlist-link(provider); }
+        cancel-link => { root.watchlist-cancel-link(); }
+        open(index) => { root.watchlist-open(index); }
+        note-key => { root.note-key(); }
+        back => { root.screen = "home"; }
+    }
+
+    // The title detail backs out to Movies; redirect when it came from here.
+    changed screen => {
+        if (root.screen != "movie-detail") {
+            if (root.screen == "movies" && root.watchlist-detail-open) {
+                root.screen = "watchlist";
+            }
+            root.watchlist-detail-open = false;
+        }
+    }
+
+    // Instrumentation HUD, bottom-left: a scrim badge sitting in the strip
+    // below the bottom-anchored dock. Bare text there interleaved with the
+    // dock edge (two lines don't fit the 44px strip); the badge reads as
+    // intentional chrome on every screen and at every window size.
+    Rectangle {
         x: Tokens.space-7 + root.safe-area-insets.left;
-        y: parent.height - self.height - Tokens.overlay-build-y-pad - root.safe-area-insets.bottom;
-        text: root.build-info;
-        color: Palette.overlay-build;
-        font-size: Tokens.type-micro;
+        y: parent.height - 46px - root.safe-area-insets.bottom;
+        width: 500px;
+        height: 44px;
+        border-radius: Tokens.radius-md;
+        background: Palette.base.with-alpha(0.72);
+        border-width: 1px;
+        border-color: Palette.outline;
+
+        Text {
+            x: 12px;
+            y: 3px;
+            text: root.build-info;
+            color: Palette.overlay-build;
+            font-size: Tokens.type-micro;
+        }
+        Text {
+            x: 12px;
+            y: 22px;
+            width: parent.width - 16px;
+            text: root.perf-info;
+            color: Palette.overlay-perf;
+            font-size: Tokens.type-micro;
+            overflow: elide;
+        }
     }
 }

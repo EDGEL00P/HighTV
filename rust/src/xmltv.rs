@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 
-use crate::json::escape;
 use crate::text;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,50 +70,6 @@ pub fn parse(text: &str, wanted: &[String], now: i64, horizon: i64) -> Vec<Progr
     }
     programs.sort_by(|a, b| (a.channel.as_str(), a.start).cmp(&(b.channel.as_str(), b.start)));
     programs
-}
-
-pub fn to_json(programs: &[Program]) -> String {
-    let mut out = String::from("[");
-    for (index, program) in programs.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push_str("{\"channel\":");
-        out.push_str(&escape(&program.channel));
-        out.push_str(",\"start\":");
-        out.push_str(&program.start.to_string());
-        out.push_str(",\"stop\":");
-        out.push_str(&program.stop.to_string());
-        out.push_str(",\"title\":");
-        out.push_str(&escape(&program.title));
-        out.push_str(",\"desc\":");
-        out.push_str(&escape(&program.desc));
-        out.push_str(",\"category\":");
-        out.push_str(&escape(&program.category));
-        out.push('}');
-    }
-    out.push(']');
-    out
-}
-
-/// The answer the Android side reads for a guide load: the channel links it
-/// matched (`key` to XMLTV id) and the programmes to show.
-pub fn guide_payload(links: &[(String, String)], programs: &[Program]) -> String {
-    let mut out = String::from("{\"links\":[");
-    for (index, (key, id)) in links.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push('[');
-        out.push_str(&escape(key));
-        out.push(',');
-        out.push_str(&escape(id));
-        out.push(']');
-    }
-    out.push_str("],\"programs\":");
-    out.push_str(&to_json(programs));
-    out.push('}');
-    out
 }
 
 /// Parse the guide's `<channel>` entries: their XMLTV ids and display names.
@@ -380,7 +335,7 @@ fn element_text(body: &str, name: &str) -> Option<String> {
     }
 }
 
-fn decode_entities(value: &str) -> String {
+pub fn decode_entities(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut rest = value;
     while let Some(position) = rest.find('&') {
@@ -510,20 +465,8 @@ mod tests {
     }
 
     #[test]
-    fn entities_decode_and_json_is_escaped() {
+    fn entities_decode() {
         assert_eq!(decode_entities("A &amp; B &#65; &#x42; &lt;tag&gt;"), "A & B A B <tag>");
-        let json = to_json(&[Program {
-            channel: "one.tv".into(),
-            start: 1,
-            stop: 2,
-            title: "Quote \" here".into(),
-            desc: String::new(),
-            category: "News".into(),
-        }]);
-        assert!(json.starts_with('['));
-        assert!(json.contains("Quote \\\" here"));
-        assert!(json.contains("\"start\":1"));
-        assert!(json.contains("\"category\":\"News\""));
     }
 
     const CHANNELS: &str = r#"<tv>

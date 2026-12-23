@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="takeover_description">Lets HighTV open when you press HOME. It only acts when takeover is switched on in HighTV settings; turn this service off to restore the original launcher.</string>
+</resources>

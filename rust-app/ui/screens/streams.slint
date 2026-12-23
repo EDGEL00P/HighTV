@@ -1,0 +1,141 @@
+// The Streams screen: cached-torrent search (Zilean) in the shared
+// search-and-grid shell, OK resolves a release through the debrid and plays it.
+// Rust owns the query, the fetches and every state; "resolving" and
+// "resolve-error" are drawn here over the shell, which keeps its result cursor.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { ResultCard, SearchShell } from "../components/search-shell.slint";
+import { ErrorRow } from "../components/state.slint";
+import { HintBar } from "../components/chrome.slint";
+
+export component StreamsScreen inherits FocusScope {
+    in property <[ResultCard]> results;
+    // "prompt" | "short" | "loading" | "content" | "empty" | "error"
+    // | "resolving" | "resolve-error".
+    in property <string> state: "prompt";
+    in property <string> error;
+    // False when no Zilean instance is configured.
+    in property <bool> configured;
+    in property <string> clock-text: "";
+    in-out property <string> query: "";
+
+    callback streams-key(string);
+    callback retry();
+    callback open(string, string);
+    // Leave "resolving" / "resolve-error" and return to the list row.
+    callback cancel();
+    callback back();
+    callback note-key();
+
+    private property <bool> resolve-overlay: root.state == "resolving" || root.state == "resolve-error";
+
+    changed resolve-overlay => {
+        if (!root.resolve-overlay) { shell.focus(); }
+    }
+
+    // Shell cursor, exposed so the mount site can keep it across remounts.
+    in-out property <int> zone <=> shell.zone;
+    in-out property <int> key-row <=> shell.key-row;
+    in-out property <int> key-col <=> shell.key-col;
+    in-out property <int> result-index <=> shell.result-index;
+
+    shell := SearchShell {
+        width: root.width;
+        height: root.height;
+        eyebrow: @tr("STREAMS");
+        placeholder: @tr("Search cached releases");
+        prompt-text: root.configured ? @tr("Results appear here as you type")
+            : @tr("Results appear here as you type\nNo Zilean instance configured — set zilean-base-url");
+        empty-text: @tr("Nothing cached — try another title");
+        short-text: @tr("Keep typing to search");
+        loading-text: @tr("Searching cached releases…");
+        error-title: @tr("Couldn’t search streams");
+        error-message: root.error;
+        hint-down: @tr("OK · Type     DOWN · Releases     BACK · Home");
+        hint-type: @tr("OK · Type     BACK · Home");
+        hint-grid: @tr("OK · Play     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");
+        results: root.results;
+        state: root.resolve-overlay ? "content" : root.state;
+        clock-text: root.clock-text;
+        query <=> root.query;
+        key(key) => { root.streams-key(key); }
+        retry => { root.retry(); }
+        open(index) => {
+            if (index < root.results.length) {
+                root.open(root.results[index].title, root.results[index].key);
+            }
+        }
+        back => { root.back(); }
+        note-key => { root.note-key(); }
+    }
+
+    if root.resolve-overlay: FocusScope {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            root.note-key();
+            if (event.text == Key.Back) {
+                root.cancel();
+            }
+            // OK on a failed resolve re-runs the resolve itself (Rust keeps
+            // the last magnet); BACK still returns to the results list.
+            if (event.text == Key.Return && root.state == "resolve-error") {
+                root.retry();
+            }
+            accept
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Palette.base;
+        }
+
+        if root.state == "resolving": Rectangle {
+            x: Tokens.space-7;
+            y: Tokens.layout-body-y;
+            width: parent.width - 2 * Tokens.space-7;
+            height: Tokens.state-row-height;
+            border-radius: Tokens.radius-xl;
+            background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("Resolving with debrid…");
+
+            Text {
+                x: Tokens.space-5;
+                y: 0;
+                width: parent.width - 2 * Tokens.space-5;
+                height: parent.height;
+                text: @tr("Resolving with debrid…");
+                color: Palette.on-surface;
+font-size: Tokens.type-title;
+                font-family: "Inter Display";
+                font-weight: Tokens.weight-bold;
+                vertical-alignment: center;
+            }
+        }
+        if root.state == "resolve-error": ErrorRow {
+            x: Tokens.space-7;
+            y: Tokens.layout-body-y;
+            width: parent.width - 2 * Tokens.space-7;
+            title: @tr("Couldn’t resolve this release");
+            message: root.error;
+            retry-focused: true;
+        }
+
+        HintBar {
+            x: parent.width - self.width - Tokens.space-7;
+            y: parent.height - self.height - Tokens.hint-bar-bottom-pad;
+            hints: root.state == "resolve-error" ? @tr("OK · Retry     BACK · Results")
+                : @tr("BACK · Cancel");
+        }
+    }
+}

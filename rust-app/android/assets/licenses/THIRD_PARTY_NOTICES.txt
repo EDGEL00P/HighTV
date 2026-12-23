@@ -24,3 +24,25 @@ the distributor of this application.
 
 Other Rust crates and Slint are licensed under their respective MIT/Apache-2.0
 terms; see Cargo.lock and https://slint.dev for details.
+
+Fonts
+
+  Inter      Inter Regular, Medium, SemiBold and Inter Display Bold
+             (https://rsms.me/inter/), bundled as static instances.
+             Licensed under the SIL Open Font License 1.1; the license text is
+             provided in assets/licenses/Inter-LICENSE.txt. Manrope (also OFL)
+             was removed from the bundle and is no longer distributed.
+
+Icons
+
+  Lucide     Dock icon glyph geometry from the Lucide icon set v1.96.0
+             (https://lucide.dev), embedded as Slint Path stroke data
+             (ui/components/dock-icon.slint). Licensed under the ISC License
+             (Copyright (c) 2026 Lucide Icons and Contributors). Icons derived
+             from the Feather project (including tv, search, radio, film,
+             bookmark and others listed in the Lucide LICENSE) are additionally
+             licensed under the MIT License (Copyright (c) 2013-present Cole
+             Bemis). ISC and MIT are permissive licenses; the full texts are
+             available at https://lucide.dev/license and in the Lucide package
+             (lucide-static). No icon files are bundled; only the path data is
+             embedded.

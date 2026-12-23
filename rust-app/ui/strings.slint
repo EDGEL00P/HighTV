@@ -1,0 +1,320 @@
+// Text that Rust builds, looked up by its English source (see src/i18n.rs).
+// Slint only translates `@tr()` in markup, so each Rust-side string has one
+// line here; a key without one comes back unchanged. The table is split
+// because one long `if` chain overflows the Slint compiler's stack.
+export global Strings {
+    public pure function tr(key: string, a: string, b: string) -> string {
+        return root.table-0(key, a, b);
+    }
+
+    pure function table-0(key: string, a: string, b: string) -> string {
+        // Home dock (lib.rs)
+        if (key == "Live TV") { return @tr("Live TV"); }
+        if (key == "Guide") { return @tr("Guide"); }
+        if (key == "Radio") { return @tr("Radio"); }
+        if (key == "Movies") { return @tr("Movies"); }
+        if (key == "Movies & TV") { return @tr("Movies & TV"); }
+        if (key == "Streams") { return @tr("Streams"); }
+        if (key == "Watchlist") { return @tr("Watchlist"); }
+        if (key == "Podcasts") { return @tr("Podcasts"); }
+        if (key == "Sports") { return @tr("Sports"); }
+        if (key == "Weather") { return @tr("Weather"); }
+        if (key == "Subtitles") { return @tr("Subtitles"); }
+        if (key == "Search") { return @tr("Search"); }
+        if (key == "Apps") { return @tr("Apps"); }
+        if (key == "Launcher") { return @tr("Launcher"); }
+        if (key == "Settings") { return @tr("Settings"); }
+        // Themes, accents and custom colours
+        if (key == "Cinematic") { return @tr("Cinematic"); }
+        if (key == "OLED Black") { return @tr("OLED Black"); }
+        if (key == "High Contrast") { return @tr("High Contrast"); }
+        if (key == "Soft glow, smoked glass and orange accents") { return @tr("Soft glow, smoked glass and orange accents"); }
+        if (key == "True black backdrops for OLED panels") { return @tr("True black backdrops for OLED panels"); }
+        if (key == "Opaque surfaces, brighter text, bolder focus") { return @tr("Opaque surfaces, brighter text, bolder focus"); }
+        if (key == "Orange") { return @tr("Orange"); }
+        if (key == "Blue") { return @tr("Blue"); }
+        if (key == "Green") { return @tr("Green"); }
+        if (key == "Purple") { return @tr("Purple"); }
+        if (key == "Red") { return @tr("Red"); }
+        if (key == "Teal") { return @tr("Teal"); }
+        if (key == "Background") { return @tr("Background"); }
+        if (key == "Text") { return @tr("Text"); }
+        if (key == "Secondary text") { return @tr("Secondary text"); }
+        if (key == "Faint text") { return @tr("Faint text"); }
+        if (key == "Accent") { return @tr("Accent"); }
+        if (key == "Deep accent") { return @tr("Deep accent"); }
+        return root.table-1(key, a, b);
+    }
+
+    pure function table-1(key: string, a: string, b: string) -> string {
+        if (key == "Focus ring") { return @tr("Focus ring"); }
+        if (key == "Preset") { return @tr("Preset"); }
+        if (key == "Adjusted for contrast: {}") { return @tr("Adjusted for contrast: {}", a); }
+        // Settings option values
+        if (key == "On") { return @tr("On"); }
+        if (key == "Off") { return @tr("Off"); }
+        if (key == "Not set") { return @tr("Not set"); }
+        if (key == "None") { return @tr("None"); }
+        if (key == "Curated") { return @tr("Curated"); }
+        if (key == "Gradients") { return @tr("Gradients"); }
+        if (key == "Url") { return @tr("URL"); }
+        if (key == "Cover") { return @tr("Cover"); }
+        if (key == "Contain") { return @tr("Contain"); }
+        if (key == "Stretch") { return @tr("Stretch"); }
+        if (key == "Auto") { return @tr("Auto"); }
+        if (key == "Dark") { return @tr("Dark"); }
+        if (key == "Light") { return @tr("Light"); }
+        if (key == "Soft") { return @tr("Soft"); }
+        if (key == "Round") { return @tr("Round"); }
+        if (key == "Sharp") { return @tr("Sharp"); }
+        if (key == "Squircle") { return @tr("Squircle"); }
+        if (key == "Circle") { return @tr("Circle"); }
+        if (key == "Square") { return @tr("Square"); }
+        if (key == "Digital") { return @tr("Digital"); }
+        if (key == "Thin") { return @tr("Thin"); }
+        if (key == "Normal") { return @tr("Normal"); }
+        if (key == "Bold") { return @tr("Bold"); }
+        if (key == "Digital 2 (seconds)") { return @tr("Digital 2 (seconds)"); }
+        if (key == "On · requires Accessibility service") { return @tr("On · requires Accessibility service"); }
+        // Settings option rows and sections
+        if (key == "Wallpaper") { return @tr("Wallpaper"); }
+        if (key == "Image URL") { return @tr("Image URL"); }
+        if (key == "Subreddit") { return @tr("Subreddit"); }
+        if (key == "Shuffle delay") { return @tr("Shuffle delay"); }
+        return root.table-2(key, a, b);
+    }
+
+    pure function table-2(key: string, a: string, b: string) -> string {
+        if (key == "Display style") { return @tr("Display style"); }
+        if (key == "Overlay") { return @tr("Overlay"); }
+        if (key == "Backdrop dim") { return @tr("Backdrop dim"); }
+        if (key == "Glow") { return @tr("Glow"); }
+        if (key == "Text size") { return @tr("Text size"); }
+        if (key == "Reduce motion") { return @tr("Reduce motion"); }
+        if (key == "Corners") { return @tr("Corners"); }
+        if (key == "Icon shape") { return @tr("Icon shape"); }
+        if (key == "Accent-tinted icons") { return @tr("Accent-tinted icons"); }
+        if (key == "Clock style") { return @tr("Clock style"); }
+        if (key == "24-hour clock") { return @tr("24-hour clock"); }
+        if (key == "Show date") { return @tr("Show date"); }
+        if (key == "Focus border") { return @tr("Focus border"); }
+        if (key == "Focus glow") { return @tr("Focus glow"); }
+        if (key == "Reset appearance") { return @tr("Reset appearance"); }
+        if (key == "Idle mode") { return @tr("Idle mode"); }
+        if (key == "Keep clock") { return @tr("Keep clock"); }
+        if (key == "Override current launcher") { return @tr("Override current launcher"); }
+        if (key == "Start on boot") { return @tr("Start on boot"); }
+        if (key == "Enhanced home detection") { return @tr("Enhanced home detection"); }
+        if (key == "Open Accessibility settings") { return @tr("Open Accessibility settings"); }
+        if (key == "Language") { return @tr("Language"); }
+        if (key == "ACCESSIBILITY") { return @tr("ACCESSIBILITY"); }
+        if (key == "STYLE") { return @tr("STYLE"); }
+        if (key == "CLOCK") { return @tr("CLOCK"); }
+        if (key == "FOCUS") { return @tr("FOCUS"); }
+        if (key == "DEFAULTS") { return @tr("DEFAULTS"); }
+        if (key == "AMBIENT") { return @tr("AMBIENT"); }
+        if (key == "TAKEOVER") { return @tr("TAKEOVER"); }
+        if (key == "LANGUAGE") { return @tr("LANGUAGE"); }
+        // Input errors
+        if (key == "2–21 letters, digits or _") { return @tr("2–21 letters, digits or _"); }
+        if (key == "Enter an HTTPS image URL") { return @tr("Enter an HTTPS image URL"); }
+        return root.table-3(key, a, b);
+    }
+
+    pure function table-3(key: string, a: string, b: string) -> string {
+        if (key == "Enter an HTTPS feed URL") { return @tr("Enter an HTTPS feed URL"); }
+        if (key == "That widget is no longer a feed") { return @tr("That widget is no longer a feed"); }
+        if (key == "Enter a folder name") { return @tr("Enter a folder name"); }
+        if (key == "Too many folders") { return @tr("Too many folders"); }
+        if (key == "No such folder") { return @tr("No such folder"); }
+        if (key == "Nothing to edit") { return @tr("Nothing to edit"); }
+        // Widgets
+        if (key == "— empty —") { return @tr("— empty —"); }
+        if (key == "Date") { return @tr("Date"); }
+        if (key == "Now focused") { return @tr("Now focused"); }
+        if (key == "Clock") { return @tr("Clock"); }
+        if (key == "Clock with seconds") { return @tr("Clock with seconds"); }
+        if (key == "Thin clock") { return @tr("Thin clock"); }
+        if (key == "Calendar") { return @tr("Calendar"); }
+        if (key == "Year progress") { return @tr("Year progress"); }
+        if (key == "Storage") { return @tr("Storage"); }
+        if (key == "Memory") { return @tr("Memory"); }
+        if (key == "Yes or no") { return @tr("Yes or no"); }
+        if (key == "App shortcut") { return @tr("App shortcut"); }
+        if (key == "Channel") { return @tr("Channel"); }
+        if (key == "Continue watching") { return @tr("Continue watching"); }
+        if (key == "RSS feed") { return @tr("RSS feed"); }
+        if (key == "Podcast") { return @tr("Podcast"); }
+        if (key == "Small") { return @tr("Small"); }
+        if (key == "Big") { return @tr("Big"); }
+        if (key == "{}% of {}") { return @tr("{}% of {}", a, b); }
+        if (key == "{} days left") { return @tr("{} days left", a); }
+        if (key == "{} GB free") { return @tr("{} GB free", a); }
+        if (key == "of {} GB") { return @tr("of {} GB", a); }
+        if (key == "{} MB used") { return @tr("{} MB used", a); }
+        if (key == "of {} MB") { return @tr("of {} MB", a); }
+        if (key == "Unavailable") { return @tr("Unavailable"); }
+        // Dates
+        if (key == "Today") { return @tr("Today"); }
+        if (key == "Tomorrow") { return @tr("Tomorrow"); }
+        return root.table-4(key, a, b);
+    }
+
+    pure function table-4(key: string, a: string, b: string) -> string {
+        if (key == "Sun") { return @tr("Sun"); }
+        if (key == "Mon") { return @tr("Mon"); }
+        if (key == "Tue") { return @tr("Tue"); }
+        if (key == "Wed") { return @tr("Wed"); }
+        if (key == "Thu") { return @tr("Thu"); }
+        if (key == "Fri") { return @tr("Fri"); }
+        if (key == "Sat") { return @tr("Sat"); }
+        if (key == "Sunday") { return @tr("Sunday"); }
+        if (key == "Monday") { return @tr("Monday"); }
+        if (key == "Tuesday") { return @tr("Tuesday"); }
+        if (key == "Wednesday") { return @tr("Wednesday"); }
+        if (key == "Thursday") { return @tr("Thursday"); }
+        if (key == "Friday") { return @tr("Friday"); }
+        if (key == "Saturday") { return @tr("Saturday"); }
+        if (key == "January") { return @tr("January"); }
+        if (key == "February") { return @tr("February"); }
+        if (key == "March") { return @tr("March"); }
+        if (key == "April") { return @tr("April"); }
+        if (key == "May") { return @tr("May"); }
+        if (key == "June") { return @tr("June"); }
+        if (key == "July") { return @tr("July"); }
+        if (key == "August") { return @tr("August"); }
+        if (key == "September") { return @tr("September"); }
+        if (key == "October") { return @tr("October"); }
+        if (key == "November") { return @tr("November"); }
+        if (key == "December") { return @tr("December"); }
+        if (key == "Jan") { return @tr("Jan"); }
+        if (key == "Feb") { return @tr("Feb"); }
+        if (key == "Mar") { return @tr("Mar"); }
+        if (key == "Apr") { return @tr("Apr"); }
+        if (key == "Jun") { return @tr("Jun"); }
+        if (key == "Jul") { return @tr("Jul"); }
+        return root.table-5(key, a, b);
+    }
+
+    pure function table-5(key: string, a: string, b: string) -> string {
+        if (key == "Aug") { return @tr("Aug"); }
+        if (key == "Sep") { return @tr("Sep"); }
+        if (key == "Oct") { return @tr("Oct"); }
+        if (key == "Nov") { return @tr("Nov"); }
+        if (key == "Dec") { return @tr("Dec"); }
+        // App manager
+        if (key == "Hidden") { return @tr("Hidden"); }
+        if (key == "Shown") { return @tr("Shown"); }
+        if (key == "Name, icon") { return @tr("Name, icon"); }
+        if (key == "Name") { return @tr("Name"); }
+        if (key == "Icon") { return @tr("Icon"); }
+        if (key == "Create folder") { return @tr("Create folder"); }
+        if (key == "1 app") { return @tr("1 app"); }
+        if (key == "{} apps") { return @tr("{} apps", a); }
+        if (key == "Delete folder") { return @tr("Delete folder"); }
+        if (key == "Apps return to the grid") { return @tr("Apps return to the grid"); }
+        if (key == "Rename folder") { return @tr("Rename folder"); }
+        if (key == "Hide apps") { return @tr("Hide apps"); }
+        if (key == "Rename apps") { return @tr("Rename apps"); }
+        if (key == "Folders") { return @tr("Folders"); }
+        if (key == "Type an image URL (empty restores the app’s icon)") { return @tr("Type an image URL (empty restores the app’s icon)"); }
+        if (key == "Type a name (empty restores the original)") { return @tr("Type a name (empty restores the original)"); }
+        if (key == "Type the folder name") { return @tr("Type the folder name"); }
+        // Live TV filters
+        if (key == "All") { return @tr("All"); }
+        if (key == "Favorites") { return @tr("Favorites"); }
+        if (key == "Recent") { return @tr("Recent"); }
+        // Weather
+        if (key == "Clear sky") { return @tr("Clear sky"); }
+        if (key == "Mainly clear") { return @tr("Mainly clear"); }
+        if (key == "Partly cloudy") { return @tr("Partly cloudy"); }
+        if (key == "Overcast") { return @tr("Overcast"); }
+        if (key == "Fog") { return @tr("Fog"); }
+        if (key == "Rime fog") { return @tr("Rime fog"); }
+        if (key == "Light drizzle") { return @tr("Light drizzle"); }
+        return root.table-6(key, a, b);
+    }
+
+    pure function table-6(key: string, a: string, b: string) -> string {
+        if (key == "Drizzle") { return @tr("Drizzle"); }
+        if (key == "Dense drizzle") { return @tr("Dense drizzle"); }
+        if (key == "Freezing drizzle") { return @tr("Freezing drizzle"); }
+        if (key == "Light rain") { return @tr("Light rain"); }
+        if (key == "Rain") { return @tr("Rain"); }
+        if (key == "Heavy rain") { return @tr("Heavy rain"); }
+        if (key == "Freezing rain") { return @tr("Freezing rain"); }
+        if (key == "Light snow") { return @tr("Light snow"); }
+        if (key == "Snow") { return @tr("Snow"); }
+        if (key == "Heavy snow") { return @tr("Heavy snow"); }
+        if (key == "Snow grains") { return @tr("Snow grains"); }
+        if (key == "Rain showers") { return @tr("Rain showers"); }
+        if (key == "Violent showers") { return @tr("Violent showers"); }
+        if (key == "Snow showers") { return @tr("Snow showers"); }
+        if (key == "Thunderstorm") { return @tr("Thunderstorm"); }
+        if (key == "Thunderstorm with hail") { return @tr("Thunderstorm with hail"); }
+        if (key == "Unsettled") { return @tr("Unsettled"); }
+        if (key == "Low {}°") { return @tr("Low {}°", a); }
+        if (key == "Feels like {}°") { return @tr("Feels like {}°", a); }
+        if (key == "Humidity {}%") { return @tr("Humidity {}%", a); }
+        if (key == "Wind {} km/h") { return @tr("Wind {} km/h", a); }
+        if (key == "Couldn’t find your location") { return @tr("Couldn’t find your location"); }
+        // Guide
+        if (key == "{} channels · {} programmes") { return @tr("{} channels · {} programmes", a, b); }
+        if (key == "Add a guide link to your playlist (x-tvg-url) to see what’s on") { return @tr("Add a guide link to your playlist (x-tvg-url) to see what’s on"); }
+        if (key == "Channels are still loading · open the Guide again in a moment") { return @tr("Channels are still loading · open the Guide again in a moment"); }
+        if (key == "No programmes for your channels in this guide") { return @tr("No programmes for your channels in this guide"); }
+        // Watchlist
+        if (key == "Couldn’t load your watchlists") { return @tr("Couldn’t load your watchlists"); }
+        if (key == "Requesting a sign-in code…") { return @tr("Requesting a sign-in code…"); }
+        if (key == "Opening {}…") { return @tr("Opening {}…", a); }
+        if (key == "No match found for {}") { return @tr("No match found for {}", a); }
+        if (key == "Couldn’t search for {}") { return @tr("Couldn’t search for {}", a); }
+        if (key == "Set trakt-client-id and trakt-client-secret") { return @tr("Set trakt-client-id and trakt-client-secret"); }
+        return root.table-7(key, a, b);
+    }
+
+    pure function table-7(key: string, a: string, b: string) -> string {
+        if (key == "Not linked — choose Link Trakt") { return @tr("Not linked — choose Link Trakt"); }
+        if (key == "Set simkl-client-id") { return @tr("Set simkl-client-id"); }
+        if (key == "Not linked — choose Link Simkl") { return @tr("Not linked — choose Link Simkl"); }
+        if (key == "Set tmdb-access-token") { return @tr("Set tmdb-access-token"); }
+        if (key == "Set tvdb-key (and tvdb-pin)") { return @tr("Set tvdb-key (and tvdb-pin)"); }
+        if (key == "Linked") { return @tr("Linked"); }
+        if (key == "Sign-in was denied") { return @tr("Sign-in was denied"); }
+        if (key == "The code expired") { return @tr("The code expired"); }
+        // Results, streams and player
+        if (key == "Movie") { return @tr("Movie"); }
+        if (key == "Series") { return @tr("Series"); }
+        if (key == "{} subtitles") { return @tr("{} subtitles", a); }
+        if (key == "1 download") { return @tr("1 download"); }
+        if (key == "{} downloads") { return @tr("{} downloads", a); }
+        if (key == "{} · similar") { return @tr("{} · similar", a); }
+        if (key == "Magnet link") { return @tr("Magnet link"); }
+        if (key == "Size unknown") { return @tr("Size unknown"); }
+        if (key == "{} · Cached") { return @tr("{} · Cached", a); }
+        if (key == "No debrid account — sign in under Settings") { return @tr("No debrid account — sign in under Settings"); }
+        if (key == "Seek back 10s") { return @tr("Seek back 10s"); }
+        if (key == "Seek forward 10s") { return @tr("Seek forward 10s"); }
+        if (key == "Volume {}%") { return @tr("Volume {}%", a); }
+        if (key == "Premium") { return @tr("Premium"); }
+        if (key == "Free") { return @tr("Free"); }
+        // Wallpaper and backup
+        if (key == "Loading…") { return @tr("Loading…"); }
+        if (key == "Couldn’t load the image") { return @tr("Couldn’t load the image"); }
+        if (key == "Saved {}") { return @tr("Saved {}", a); }
+        if (key == "Restored {} settings groups") { return @tr("Restored {} settings groups", a); }
+        if (key == "Not a HighTV settings file") { return @tr("Not a HighTV settings file"); }
+        if (key == "Unsupported settings file") { return @tr("Unsupported settings file"); }
+        if (key == "Damaged settings file ({})") { return @tr("Damaged settings file ({})", a); }
+        if (key == "The file holds no settings") { return @tr("The file holds no settings"); }
+        if (key == "No settings store") { return @tr("No settings store"); }
+        return root.table-8(key, a, b);
+    }
+
+    pure function table-8(key: string, a: string, b: string) -> string {
+        if (key == "No backup folder") { return @tr("No backup folder"); }
+        if (key == "No {} to import") { return @tr("No {} to import", a); }
+        if (key == "Settings file is too large") { return @tr("Settings file is too large"); }
+        return key;
+    }
+}

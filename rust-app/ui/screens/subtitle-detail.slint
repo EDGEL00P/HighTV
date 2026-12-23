@@ -5,7 +5,7 @@
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
-import { RetryPill } from "../components/state.slint";
+import { ErrorRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
 
 export struct SubtitleRow {
@@ -150,42 +150,13 @@ export component SubtitleDetailScreen inherits FocusScope {
             font-size: Tokens.type-body;
         }
 
-        if root.state == "error": Rectangle {
+        if root.state == "error": ErrorRow {
             x: 0;
             y: 0;
             width: parent.width;
-            height: Tokens.movie-detail-card-height;
-            border-radius: Tokens.radius-xl;
-            background: Palette.surface;
-            border-width: 1px;
-            border-color: Palette.outline;
-            accessible-role: groupbox;
-            accessible-label: @tr("Couldn't load subtitles");
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-title;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-title-height;
-                text: @tr("Couldn't load subtitles");
-                color: Palette.on-surface;
-                font-size: Tokens.type-title;
-                font-weight: Tokens.weight-bold;
-            }
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-message;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-message-height;
-                text: root.error;
-                color: Palette.on-surface-faint;
-                font-size: Tokens.type-caption;
-                overflow: elide;
-            }
-            RetryPill {
-                x: Tokens.retry-button-x;
-                y: Tokens.retry-button-y;
-                focused: true;
-            }
+            title: @tr("Couldn’t load subtitles");
+            message: root.error;
+            retry-focused: true;
         }
 
         for entry[i] in root.subtitles: Rectangle {
@@ -204,7 +175,7 @@ export component SubtitleDetailScreen inherits FocusScope {
             accessible-role: list-item;
             accessible-label: entry.language + ", " + entry.detail;
             accessible-item-selected: root.state == "content" && root.focus-index == i;
-            animate background { duration: Tokens.focus-duration; }
+            animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
             Text {
                 x: Tokens.space-4;

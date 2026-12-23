@@ -1,0 +1,42 @@
+// One "label ... value" row (settings options, app manager rows).
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+
+export component ValueRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> focused;
+
+    border-radius: Tokens.radius-md;
+    background: root.focused ? Palette.inverse-surface : Palette.surface;
+    border-width: root.focused ? Tokens.focus-ring-width : 1px;
+    border-color: root.focused ? Palette.focus-ring : Palette.outline;
+    accessible-role: button;
+    accessible-label: root.label + ", " + root.value;
+
+    Text {
+        x: Tokens.space-5;
+        y: 0;
+        width: parent.width * 0.4;
+        height: parent.height;
+        text: root.label;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+        font-size: Tokens.type-body;
+        font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: parent.width * 0.4 + Tokens.space-6;
+        y: 0;
+        width: parent.width * 0.6 - Tokens.space-6 - Tokens.space-7;
+        height: parent.height;
+        text: root.value;
+        color: root.focused ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+        font-size: Tokens.type-caption;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

@@ -1,0 +1,960 @@
+//! The user's look as one value (JSON under the `appearance` key in redb) and
+//! the Settings wiring that edits it. `theme.rs` turns it into a palette,
+//! `wallpaper.rs` fetches the background image.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use crate::takeover::Takeover;
+use crate::theme::{self, AccentId, ThemeId};
+use crate::{config, home, i18n, prefs, wallpaper, AccentOption, AppWindow, CustomRole, OptionRow};
+
+const PROVIDERS: [&str; 5] = ["none", "curated", "gradients", "url", "subreddit"];
+const DISPLAYS: [&str; 3] = ["cover", "contain", "stretch"];
+const OVERLAYS: [&str; 3] = ["auto", "dark", "light"];
+const SHUFFLE_MINUTES: [u32; 5] = [0, 1, 5, 15, 60];
+// In each list the first entry is the fallback for an unknown stored value.
+const TEXT_SCALES: [u8; 4] = [100, 90, 110, 125];
+const CORNERS: [&str; 3] = ["soft", "round", "sharp"];
+const ICON_SHAPES: [&str; 3] = ["squircle", "circle", "square"];
+const CLOCK_STYLES: [&str; 3] = ["digital", "digital2", "thin"];
+const FOCUS_BORDERS: [u8; 3] = [0, 1, 2];
+/// Step of the dim and glow rows, in percent.
+const PERCENT_STEP: i32 = 10;
+/// Ambient mode delay in minutes, 0 = off.
+const IDLE_MINUTES: [u8; 4] = [0, 5, 10, 20];
+/// Longest wallpaper URL the entry panel accepts.
+const URL_MAX: usize = 512;
+const SUBREDDIT_MAX: usize = 21;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WallpaperCfg {
+    /// "none" | "curated" | "gradients" | "url" | "subreddit".
+    pub provider: String,
+    pub url: String,
+    pub subreddit: String,
+    /// Minutes between picks, 0 = off.
+    pub shuffle_min: u32,
+    /// "cover" | "contain" | "stretch".
+    pub display: String,
+    /// "auto" | "dark" | "light".
+    pub overlay: String,
+    /// 100 hides the image behind the gradient.
+    pub dim: u8,
+    /// Backdrop glow, `theme::GLOW_DEFAULT` = the preset.
+    pub glow: u8,
+    /// Current `theme::GRADIENTS` entry.
+    pub gradient: u8,
+}
+
+impl Default for WallpaperCfg {
+    fn default() -> Self {
+        Self {
+            provider: "none".into(),
+            url: String::new(),
+            subreddit: String::new(),
+            shuffle_min: 0,
+            display: "cover".into(),
+            overlay: "auto".into(),
+            dim: 40,
+            glow: theme::GLOW_DEFAULT,
+            gradient: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    /// A `ThemeId` name.
+    pub base_preset: String,
+    /// Palette role -> `[hue step, lightness index, saturation index]`.
+    pub overrides: BTreeMap<String, [u8; 3]>,
+    /// `None` = the default orange swatch.
+    pub accent_hue: Option<u16>,
+    /// Panel opacity percent (Cinematic only).
+    pub glass: u8,
+    pub wallpaper: WallpaperCfg,
+    /// Percent: 90, 100, 110 or 125.
+    pub text_scale: u8,
+    /// "sharp" | "soft" | "round".
+    pub corner_style: String,
+    /// "square" | "squircle" | "circle".
+    pub icon_shape: String,
+    /// Accent-colored monograms and dock glyphs.
+    pub icon_tint: bool,
+    pub motion_reduce: bool,
+    /// "digital" | "digital2" (seconds) | "thin".
+    pub clock_style: String,
+    pub clock_24h: bool,
+    pub clock_show_date: bool,
+    /// Focus ring: 0 off, 1 normal, 2 bold.
+    pub focus_border: u8,
+    /// Focus halo strength, `theme::GLOW_DEFAULT` = the preset.
+    pub focus_glow: u8,
+    /// Roles the contrast clamp changed on the last apply.
+    pub adjusted_roles: Vec<String>,
+    /// Dim the home screen after this many minutes without input, 0 = off.
+    pub idle_minutes: u8,
+    pub idle_keep_clock: bool,
+    pub takeover: Takeover,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            base_preset: ThemeId::Cinematic.as_str().into(),
+            overrides: BTreeMap::new(),
+            accent_hue: None,
+            glass: theme::GLASS_DEFAULT,
+            wallpaper: WallpaperCfg::default(),
+            text_scale: TEXT_SCALES[0],
+            corner_style: CORNERS[0].into(),
+            icon_shape: ICON_SHAPES[0].into(),
+            icon_tint: false,
+            motion_reduce: false,
+            clock_style: CLOCK_STYLES[0].into(),
+            clock_24h: true,
+            clock_show_date: false,
+            focus_border: 1,
+            focus_glow: theme::GLOW_DEFAULT,
+            adjusted_roles: Vec::new(),
+            idle_minutes: IDLE_MINUTES[0],
+            idle_keep_clock: true,
+            takeover: Takeover::default(),
+        }
+    }
+}
+
+fn keep_known(value: &mut String, known: &[&str]) {
+    if !known.contains(&value.as_str()) {
+        *value = known[0].to_string();
+    }
+}
+
+/// The neighbour of `current` in `options`, wrapping both ways.
+fn cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: i32) -> T {
+    let index = options.iter().position(|o| *o == current).unwrap_or(0) as i32;
+    options[(index + delta.signum()).rem_euclid(options.len() as i32) as usize]
+}
+
+fn on_off(on: bool) -> String {
+    i18n::t(if on { "On" } else { "Off" })
+}
+
+/// One Settings option row; `section` is set on the first row of a group.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Row {
+    pub section: &'static str,
+    pub id: &'static str,
+    pub label: &'static str,
+    pub value: String,
+}
+
+fn row(id: &'static str, label: &'static str, value: String) -> Row {
+    first_row("", id, label, value)
+}
+
+fn first_row(section: &'static str, id: &'static str, label: &'static str, value: String) -> Row {
+    Row { section, id, label, value }
+}
+
+/// A stored option word as shown: capitalised, then translated.
+fn title(word: &str) -> String {
+    i18n::t(&capitalized(word))
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+impl Appearance {
+    /// A missing or corrupt value is the default look; a hand-edited one is
+    /// brought back into range.
+    pub fn parse(raw: Option<String>) -> Self {
+        let Some(raw) = raw else {
+            return Self::default();
+        };
+        match serde_json::from_str::<Self>(&raw) {
+            Ok(appearance) => appearance.sanitized(),
+            Err(err) => {
+                log::warn!("appearance: ignoring unusable preferences ({err}); using defaults");
+                Self::default()
+            }
+        }
+    }
+
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string(self).map_err(|e| e.to_string())
+    }
+
+    fn sanitized(mut self) -> Self {
+        if ThemeId::parse(&self.base_preset).is_none() {
+            self.base_preset = ThemeId::Cinematic.as_str().into();
+        }
+        self.overrides
+            .retain(|role, _| theme::CUSTOM_ROLES.iter().any(|(known, _)| known == role));
+        for indices in self.overrides.values_mut() {
+            *indices = theme::clamp_indices(*indices);
+        }
+        self.accent_hue = self.accent_hue.map(|hue| hue % 360);
+        self.glass = theme::clamp_glass(self.glass as i32);
+        let w = &mut self.wallpaper;
+        keep_known(&mut w.provider, &PROVIDERS);
+        keep_known(&mut w.display, &DISPLAYS);
+        keep_known(&mut w.overlay, &OVERLAYS);
+        if !SHUFFLE_MINUTES.contains(&w.shuffle_min) {
+            w.shuffle_min = 0;
+        }
+        w.dim = w.dim.min(100);
+        w.glow = w.glow.min(100);
+        w.gradient %= theme::GRADIENTS.len() as u8;
+        if !TEXT_SCALES.contains(&self.text_scale) {
+            self.text_scale = TEXT_SCALES[0];
+        }
+        keep_known(&mut self.corner_style, &CORNERS);
+        keep_known(&mut self.icon_shape, &ICON_SHAPES);
+        keep_known(&mut self.clock_style, &CLOCK_STYLES);
+        self.focus_border = self.focus_border.min(2);
+        self.focus_glow = self.focus_glow.min(100);
+        if !IDLE_MINUTES.contains(&self.idle_minutes) {
+            self.idle_minutes = IDLE_MINUTES[0];
+        }
+        self
+    }
+
+    /// The top-bar clock in the chosen format.
+    pub fn clock_label(&self, epoch: i64, utc_offset: i64) -> String {
+        home::wall_clock(epoch, utc_offset, self.clock_24h, self.clock_style == "digital2")
+    }
+
+    /// Picking a preset card drops the custom colors.
+    pub fn select_preset(&mut self, id: ThemeId) {
+        self.base_preset = id.as_str().into();
+        self.overrides.clear();
+    }
+
+    /// Picking an accent drops the custom accent colors that would hide it.
+    pub fn select_accent(&mut self, hue: u16) {
+        self.accent_hue = Some(hue % 360);
+        for role in ["accent", "accent-deep", "focus-ring-accent"] {
+            self.overrides.remove(role);
+        }
+    }
+
+    /// The indexes an edit of `role` starts from.
+    fn role_indices(&self, role: &str) -> Option<[u8; 3]> {
+        if let Some(indices) = self.overrides.get(role) {
+            return Some(*indices);
+        }
+        let mut palette = theme::resolve_appearance(self).0;
+        palette
+            .role_mut(role)
+            .map(|color| theme::nearest_indices(role, *color))
+    }
+
+    pub fn turn_role_hue(&mut self, role: &str, delta: i32) {
+        if let Some([hue, light, saturation]) = self.role_indices(role) {
+            let hue = (hue as i32 + delta).rem_euclid(24) as u8;
+            self.overrides.insert(role.into(), [hue, light, saturation]);
+        }
+    }
+
+    /// Next lightness level; wrapping it moves on to the next saturation.
+    pub fn cycle_role_level(&mut self, role: &str) {
+        if let Some([hue, mut light, mut saturation]) = self.role_indices(role) {
+            light = (light + 1) % 5;
+            if light == 0 {
+                saturation = (saturation + 1) % 3;
+            }
+            self.overrides.insert(role.into(), [hue, light, saturation]);
+        }
+    }
+
+    /// LEFT/RIGHT (or OK, as `+1`) on an option row. `false` = no change.
+    pub fn step_option(&mut self, id: &str, delta: i32) -> bool {
+        let percent = |value: u8| (value as i32 + delta.signum() * PERCENT_STEP).clamp(0, 100) as u8;
+        let before = self.clone();
+        let w = &mut self.wallpaper;
+        match id {
+            "provider" => {
+                w.provider = cycle(&PROVIDERS, w.provider.as_str(), delta).to_string();
+                // Each visit to "gradients" shows the next one.
+                if w.provider == "gradients" {
+                    w.gradient = (w.gradient + 1) % theme::GRADIENTS.len() as u8;
+                }
+            }
+            "shuffle" => w.shuffle_min = cycle(&SHUFFLE_MINUTES, w.shuffle_min, delta),
+            "display" => w.display = cycle(&DISPLAYS, w.display.as_str(), delta).to_string(),
+            "overlay" => w.overlay = cycle(&OVERLAYS, w.overlay.as_str(), delta).to_string(),
+            "dim" => w.dim = percent(w.dim),
+            "glow" => w.glow = percent(w.glow),
+            // RIGHT goes up in size.
+            "text-scale" => self.text_scale = cycle(&[90, 100, 110, 125], self.text_scale, delta),
+            "motion" => self.motion_reduce = !self.motion_reduce,
+            "corner" => {
+                self.corner_style = cycle(&CORNERS, self.corner_style.as_str(), delta).to_string()
+            }
+            "icon-shape" => {
+                self.icon_shape = cycle(&ICON_SHAPES, self.icon_shape.as_str(), delta).to_string()
+            }
+            "icon-tint" => self.icon_tint = !self.icon_tint,
+            "clock-style" => {
+                self.clock_style = cycle(&CLOCK_STYLES, self.clock_style.as_str(), delta).to_string()
+            }
+            "clock-24h" => self.clock_24h = !self.clock_24h,
+            "clock-date" => self.clock_show_date = !self.clock_show_date,
+            "focus-border" => self.focus_border = cycle(&FOCUS_BORDERS, self.focus_border, delta),
+            "focus-glow" => self.focus_glow = percent(self.focus_glow),
+            "idle-minutes" => self.idle_minutes = cycle(&IDLE_MINUTES, self.idle_minutes, delta),
+            "idle-keep-clock" => self.idle_keep_clock = !self.idle_keep_clock,
+            _ => return self.takeover.toggle(id),
+        }
+        *self != before
+    }
+
+    /// The option rows under BACKGROUND and the groups that follow it.
+    pub fn option_rows(&self) -> Vec<Row> {
+        let w = &self.wallpaper;
+        let or_unset = |value: &str| {
+            if value.is_empty() {
+                i18n::t("Not set")
+            } else {
+                value.to_string()
+            }
+        };
+        let mut rows = vec![row("provider", "Wallpaper", title(&w.provider))];
+        match w.provider.as_str() {
+            "url" => rows.push(row("url", "Image URL", or_unset(&w.url))),
+            "subreddit" => rows.push(row("subreddit", "Subreddit", or_unset(&w.subreddit))),
+            _ => {}
+        }
+        let shuffle = match w.shuffle_min {
+            0 => i18n::t("Off"),
+            minutes => format!("{minutes} min"),
+        };
+        let clock = match self.clock_style.as_str() {
+            "digital2" => i18n::t("Digital 2 (seconds)"),
+            style => title(style),
+        };
+        let border = ["Off", "Normal", "Bold"][self.focus_border.min(2) as usize];
+        rows.extend([
+            row("shuffle", "Shuffle delay", shuffle),
+            row("display", "Display style", title(&w.display)),
+            row("overlay", "Overlay", title(&w.overlay)),
+            row("dim", "Backdrop dim", format!("{}%", w.dim)),
+            row("glow", "Glow", format!("{}%", w.glow)),
+            first_row("ACCESSIBILITY", "text-scale", "Text size", format!("{}%", self.text_scale)),
+            row("motion", "Reduce motion", on_off(self.motion_reduce)),
+            first_row("STYLE", "corner", "Corners", title(&self.corner_style)),
+            row("icon-shape", "Icon shape", title(&self.icon_shape)),
+            row("icon-tint", "Accent-tinted icons", on_off(self.icon_tint)),
+            first_row("CLOCK", "clock-style", "Clock style", clock),
+            row("clock-24h", "24-hour clock", on_off(self.clock_24h)),
+            row("clock-date", "Show date", on_off(self.clock_show_date)),
+            first_row("FOCUS", "focus-border", "Focus border", i18n::t(border)),
+            row("focus-glow", "Focus glow", format!("{}%", self.focus_glow)),
+            first_row("DEFAULTS", "reset", "Reset appearance", String::new()),
+        ]);
+        rows
+    }
+
+    /// The rows under SYSTEM: the launcher screen, then the AMBIENT and
+    /// TAKEOVER groups.
+    pub fn system_rows(&self) -> Vec<Row> {
+        let delay = match self.idle_minutes {
+            0 => i18n::t("Off"),
+            minutes => format!("{minutes} min"),
+        };
+        let t = &self.takeover;
+        // Takeover only works once the Accessibility service is enabled.
+        let needs_service = |on: bool| {
+            if on {
+                i18n::t("On · requires Accessibility service")
+            } else {
+                on_off(on)
+            }
+        };
+        vec![
+            // Opened by the screen itself; it has no value to step.
+            row("launcher-settings", "Launcher settings", String::new()),
+            first_row("AMBIENT", "idle-minutes", "Idle mode", delay),
+            row("idle-keep-clock", "Keep clock", on_off(self.idle_keep_clock)),
+            first_row(
+                "TAKEOVER",
+                "takeover-home",
+                "Override current launcher",
+                needs_service(t.override_home),
+            ),
+            row("takeover-boot", "Start on boot", needs_service(t.start_on_boot)),
+            row("takeover-enhanced", "Enhanced home detection", needs_service(t.enhanced)),
+            row("takeover-open", "Open Accessibility settings", String::new()),
+        ]
+    }
+
+    /// Store a typed wallpaper source. `target` is the entry-target name.
+    pub fn set_source(&mut self, target: &str, draft: &str) -> Result<(), String> {
+        let draft = draft.trim();
+        if target == "wallpaper-subreddit" {
+            if !wallpaper::is_subreddit_name(draft) {
+                return Err("2–21 letters, digits or _".into());
+            }
+            self.wallpaper.subreddit = draft.to_string();
+        } else {
+            let url = if draft.contains("://") {
+                draft.to_string()
+            } else {
+                format!("https://{draft}")
+            };
+            if draft.is_empty() || !wallpaper::is_https(&url) {
+                return Err("Enter an HTTPS image URL".into());
+            }
+            self.wallpaper.url = url;
+        }
+        Ok(())
+    }
+}
+
+pub type Shared = Arc<Mutex<Appearance>>;
+
+/// Load, apply explicit launch requests (which are saved) and paint the
+/// palette and cached wallpaper.
+pub fn start(ui: &AppWindow, cfg: &config::RuntimeConfig) -> Shared {
+    let mut a = prefs::load_appearance();
+    let saved = a.clone();
+    let (theme_id, theme_explicit) =
+        theme::resolve(cfg.theme_request.as_deref(), ThemeId::parse(&a.base_preset));
+    a.base_preset = theme_id.as_str().into();
+    if let Some(value) = cfg.glass_request.as_deref().and_then(|raw| raw.trim().parse().ok()) {
+        a.glass = theme::clamp_glass(value);
+    }
+    if let Some(id) = cfg.accent_request.as_deref().and_then(AccentId::parse) {
+        a.select_accent(id.hue());
+    }
+    a.adjusted_roles = theme::apply_appearance(ui, &a);
+    // The Java side's copy may be stale (cleared data, older install).
+    a.takeover.sync();
+    if a != saved {
+        if let Err(err) = prefs::save_appearance(&a) {
+            log::warn!("appearance: could not save preference: {err}");
+        }
+    }
+    log::info!(
+        "startup: theme {} (explicit={theme_explicit}) glass {}% accent hue {:?}",
+        theme_id.as_str(),
+        a.glass,
+        a.accent_hue
+    );
+    wallpaper::restore(ui, &a.wallpaper);
+    Arc::new(Mutex::new(a))
+}
+
+/// Push the Settings screen's view of the appearance.
+fn publish(ui: &AppWindow, a: &Appearance) {
+    let id = ThemeId::parse(&a.base_preset).unwrap_or(ThemeId::Cinematic);
+    let index = ThemeId::ALL.iter().position(|t| *t == id).unwrap_or(0);
+    ui.set_settings_selected_id(id.as_str().into());
+    ui.set_settings_selected_index(index as i32);
+    let hue = a.accent_hue.unwrap_or(AccentId::Orange.hue());
+    let swatch = AccentId::from_hue(hue);
+    ui.set_settings_accent_id(swatch.map_or("", AccentId::as_str).into());
+    ui.set_settings_accent_index(swatch.map_or(0, AccentId::index) as i32);
+    ui.set_settings_hue_index(if hue.is_multiple_of(15) { (hue / 15) as i32 } else { -1 });
+    ui.set_settings_glass_opacity(a.glass as i32);
+    ui.set_wallpaper_display(a.wallpaper.display.as_str().into());
+    ui.set_wallpaper_overlay(a.wallpaper.overlay.as_str().into());
+    ui.set_wallpaper_dim(a.wallpaper.dim as i32);
+
+    ui.set_settings_custom_active(!a.overrides.is_empty());
+    let mut palette = theme::resolve_appearance(a).0;
+    let roles: Vec<CustomRole> = theme::CUSTOM_ROLES
+        .iter()
+        .map(|(role, label)| CustomRole {
+            id: (*role).into(),
+            label: i18n::t(label).into(),
+            color: palette.role_mut(role).map(|c| (*c).into()).unwrap_or_default(),
+            readout: match a.overrides.get(*role) {
+                Some([hue, light, saturation]) => {
+                    format!("H {}°  L {}/5  S {}/3", *hue as u16 * 15, light + 1, saturation + 1)
+                }
+                None => i18n::t("Preset"),
+            }
+            .into(),
+        })
+        .collect();
+    ui.set_settings_custom_roles(ModelRc::new(VecModel::from(roles)));
+    let adjusted = if a.adjusted_roles.is_empty() {
+        String::new()
+    } else {
+        i18n::t1("Adjusted for contrast: {}", a.adjusted_roles.join(", "))
+    };
+    ui.set_settings_adjusted(adjusted.into());
+    ui.set_settings_bg_rows(option_model(a.option_rows()));
+    ui.set_settings_system_rows(option_model(a.system_rows()));
+    ui.set_idle_keep_clock(a.idle_keep_clock);
+}
+
+fn option_model(rows: Vec<Row>) -> ModelRc<OptionRow> {
+    let mut offset = 0;
+    let rows: Vec<OptionRow> = rows
+        .into_iter()
+        .map(|row| {
+            offset += i32::from(!row.section.is_empty());
+            OptionRow {
+                id: row.id.into(),
+                label: i18n::t(row.label).into(),
+                value: row.value.into(),
+                section: i18n::t(row.section).into(),
+                offset,
+            }
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+/// Apply, show and persist; a failed save lands the screen's error state.
+fn commit(ui: &AppWindow, a: &mut Appearance) {
+    a.adjusted_roles = theme::apply_appearance(ui, a);
+    publish(ui, a);
+    match prefs::save_appearance(a) {
+        Ok(()) => {
+            ui.set_settings_error("".into());
+            ui.set_settings_state("content".into());
+        }
+        Err(error) => {
+            log::warn!("appearance: save failed: {error}");
+            ui.set_settings_error(error.into());
+            ui.set_settings_state("error".into());
+        }
+    }
+}
+
+/// A callback body that edits the appearance on the UI thread. `edit` returns
+/// `false` when nothing changed; a new wallpaper source is fetched.
+fn editor(ui: &AppWindow, shared: &Shared) -> impl Fn(&dyn Fn(&mut Appearance) -> bool) + 'static {
+    let weak = ui.as_weak();
+    let shared = Arc::clone(shared);
+    move |edit| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut a = shared.lock().unwrap();
+        let before = a.wallpaper.clone();
+        let takeover = a.takeover;
+        if !edit(&mut a) {
+            return;
+        }
+        commit(&ui, &mut a);
+        if a.takeover != takeover {
+            a.takeover.sync();
+        }
+        let w = &a.wallpaper;
+        if (&w.provider, &w.url, &w.subreddit) != (&before.provider, &before.url, &before.subreddit) {
+            wallpaper::source_changed(&ui, w);
+        }
+        drop(a);
+    }
+}
+
+fn swatch_options() -> Vec<AccentOption> {
+    AccentId::ALL
+        .iter()
+        .map(|a| AccentOption {
+            id: a.as_str().into(),
+            label: i18n::t(a.label()).into(),
+            color: a.colors().0.into(),
+        })
+        .collect()
+}
+
+/// The accent swatches, named in the current language.
+pub fn publish_accents(ui: &AppWindow) {
+    ui.set_settings_accents(ModelRc::new(VecModel::from(swatch_options())));
+}
+
+/// Wire the APPEARANCE section of Settings.
+pub fn wire(ui: &AppWindow, shared: &Shared) {
+    publish_accents(ui);
+    let hues: Vec<slint::Color> = (0..24)
+        .map(|step| theme::accent_from_hue(step * 15).0.into())
+        .collect();
+    ui.set_settings_hues(ModelRc::new(VecModel::from(hues)));
+    publish(ui, &shared.lock().unwrap());
+    ui.set_settings_state("content".into());
+
+    let edit = editor(ui, shared);
+    ui.on_settings_select(move |id| {
+        edit(&|a| ThemeId::parse(&id).map(|id| a.select_preset(id)).is_some())
+    });
+    let edit = editor(ui, shared);
+    ui.on_settings_accent_select(move |id| {
+        edit(&|a| AccentId::parse(&id).map(|id| a.select_accent(id.hue())).is_some())
+    });
+    let edit = editor(ui, shared);
+    ui.on_settings_hue_select(move |index| {
+        edit(&|a| {
+            a.select_accent(index.clamp(0, 23) as u16 * 15);
+            true
+        })
+    });
+    let edit = editor(ui, shared);
+    ui.on_settings_glass_adjust(move |delta| {
+        edit(&|a| {
+            // OLED Black and High Contrast are fixed-transparency presets.
+            if ThemeId::parse(&a.base_preset) != Some(ThemeId::Cinematic) {
+                log::info!("glass: {} preset ignores opacity", a.base_preset);
+                return false;
+            }
+            let next = theme::clamp_glass(a.glass as i32 + delta);
+            std::mem::replace(&mut a.glass, next) != next
+        })
+    });
+    let edit = editor(ui, shared);
+    ui.on_settings_role_hue(move |role, delta| {
+        edit(&|a| {
+            a.turn_role_hue(&role, delta);
+            true
+        })
+    });
+    let edit = editor(ui, shared);
+    ui.on_settings_role_cycle(move |role| {
+        edit(&|a| {
+            a.cycle_role_level(&role);
+            true
+        })
+    });
+    let edit = editor(ui, shared);
+    ui.on_settings_bg_step(move |id, delta| edit(&|a| a.step_option(&id, delta)));
+    let edit = editor(ui, shared);
+    ui.on_settings_appearance_reset(move || {
+        edit(&|a| {
+            // Takeover is not part of the look: kept.
+            *a = Appearance {
+                takeover: a.takeover,
+                ..Appearance::default()
+            };
+            true
+        })
+    });
+    let edit = editor(ui, shared);
+    ui.on_settings_system_step(move |id, delta| {
+        if id == "takeover-open" {
+            open_accessibility_settings();
+        } else {
+            edit(&|a| a.step_option(&id, delta));
+        }
+    });
+    let edit = editor(ui, shared);
+    ui.on_settings_retry(move || edit(&|_| true));
+
+    wire_entry(ui, shared);
+}
+
+fn open_accessibility_settings() {
+    #[cfg(target_os = "android")]
+    log::info!("accessibility settings: {}", crate::android::launch_accessibility_settings());
+    #[cfg(not(target_os = "android"))]
+    log::warn!("accessibility settings need Android");
+}
+
+/// Re-read the saved appearance (after a settings import) and apply it.
+pub fn reload(ui: &AppWindow, shared: &Shared) {
+    editor(ui, shared)(&|a| {
+        *a = prefs::load_appearance();
+        true
+    });
+}
+
+/// Wallpaper source entry, sharing the account key-entry panel.
+fn wire_entry(ui: &AppWindow, shared: &Shared) {
+    let draft: Arc<Mutex<String>> = Arc::default();
+    fn show(ui: &AppWindow, draft: &str) {
+        ui.set_entry_draft_len(draft.chars().count() as i32);
+        ui.set_entry_draft_text(draft.into());
+        ui.set_wallpaper_entry_error("".into());
+    }
+    {
+        let weak = ui.as_weak();
+        let draft = Arc::clone(&draft);
+        let shared = Arc::clone(shared);
+        ui.on_wallpaper_open_entry(move |target: SharedString| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let mut draft = draft.lock().unwrap();
+            let w = shared.lock().unwrap().wallpaper.clone();
+            // Start from the current value so a typo is a fix, not a retype.
+            *draft = if target == "wallpaper-subreddit" { w.subreddit } else { w.url };
+            show(&ui, &draft);
+            ui.set_entry_target(target);
+            ui.set_account_entry(true);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let draft = Arc::clone(&draft);
+        ui.on_wallpaper_key(move |key| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let max = if ui.get_entry_target() == "wallpaper-subreddit" {
+                SUBREDDIT_MAX
+            } else {
+                URL_MAX
+            };
+            let mut draft = draft.lock().unwrap();
+            crate::edit_key_draft(&mut draft, &key, max);
+            show(&ui, &draft);
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let draft = Arc::clone(&draft);
+        let edit = editor(ui, shared);
+        ui.on_wallpaper_submit(move || {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let target = ui.get_entry_target();
+            let typed = draft.lock().unwrap().clone();
+            let mut candidate = Appearance::default();
+            if let Err(error) = candidate.set_source(&target, &typed) {
+                ui.set_wallpaper_entry_error(i18n::t(&error).into());
+                return;
+            }
+            ui.set_account_entry(false);
+            edit(&|a| a.set_source(&target, &typed).is_ok());
+        });
+    }
+    let weak = ui.as_weak();
+    ui.on_wallpaper_cancel_entry(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_account_entry(false);
+        }
+    });
+}
+
+/// Called at minute boundaries: move on to the next wallpaper when due.
+pub fn shuffle_tick(ui: &AppWindow, shared: &Shared) {
+    let mut a = shared.lock().unwrap();
+    if !wallpaper::shuffle_due(a.wallpaper.shuffle_min) {
+        return;
+    }
+    match a.wallpaper.provider.as_str() {
+        "gradients" => {
+            a.wallpaper.gradient = (a.wallpaper.gradient + 1) % theme::GRADIENTS.len() as u8;
+            // Not `commit`: a timer must not move the Settings screen's state.
+            a.adjusted_roles = theme::apply_appearance(ui, &a);
+            if let Err(err) = prefs::save_appearance(&a) {
+                log::warn!("appearance: save failed: {err}");
+            }
+        }
+        "curated" | "url" | "subreddit" => wallpaper::fetch(ui, &a.wallpaper),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_and_hand_edited_values_are_normalized() {
+        let a = Appearance::parse(Some(
+            r#"{"base_preset":"solarized","glass":5,"accent_hue":725,
+                "overrides":{"nope":[1,1,1],"accent":[99,99,99]},
+                "wallpaper":{"provider":"ftp","shuffle_min":7,"dim":250}}"#
+                .into(),
+        ));
+        assert_eq!(a.base_preset, "cinematic");
+        assert_eq!(a.glass, theme::GLASS_MIN);
+        assert_eq!(a.accent_hue, Some(5));
+        assert_eq!(a.overrides.len(), 1);
+        assert_eq!(a.overrides["accent"], [3, 4, 2]);
+        assert_eq!(a.wallpaper.provider, "none");
+        assert_eq!((a.wallpaper.shuffle_min, a.wallpaper.dim), (0, 100));
+        assert_eq!(a.wallpaper.display, "cover");
+    }
+
+    #[test]
+    fn preset_and_accent_picks_drop_the_overrides_they_replace() {
+        let mut a = Appearance::default();
+        a.turn_role_hue("accent", 1);
+        a.turn_role_hue("on-surface", 1);
+        a.select_accent(AccentId::Blue.hue());
+        assert_eq!(a.overrides.keys().collect::<Vec<_>>(), ["on-surface"]);
+        a.select_preset(ThemeId::Oled);
+        assert!(a.overrides.is_empty());
+        assert_eq!(a.accent_hue, Some(211), "the accent survives a preset change");
+    }
+
+    #[test]
+    fn role_edits_start_at_the_current_color_and_reach_every_level() {
+        let mut a = Appearance::default();
+        a.turn_role_hue("accent", 1);
+        // Cinematic orange is near hue step 2 (30°); one turn lands on 3.
+        assert_eq!(a.overrides["accent"][0], 3);
+        let start = a.overrides["accent"];
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..15 {
+            a.cycle_role_level("accent");
+            let [hue, light, saturation] = a.overrides["accent"];
+            assert_eq!(hue, start[0]);
+            seen.insert((light, saturation));
+        }
+        assert_eq!(seen.len(), 15);
+        assert_eq!(a.overrides["accent"], start);
+    }
+
+    #[test]
+    fn provider_cycle_order_and_shuffle_off_by_default() {
+        let mut a = Appearance::default();
+        for expected in ["curated", "gradients", "url", "subreddit", "none"] {
+            assert!(a.step_option("provider", 1));
+            assert_eq!(a.wallpaper.provider, expected);
+        }
+        // A missing value and Reset (`Appearance::default`) are both Off.
+        assert_eq!(Appearance::default().wallpaper.shuffle_min, 0);
+        assert_eq!(Appearance::parse(Some(r#"{"wallpaper":{}}"#.into())).wallpaper.shuffle_min, 0);
+    }
+
+    #[test]
+    fn option_rows_follow_the_provider_and_step() {
+        let mut a = Appearance::default();
+        let ids = |a: &Appearance| a.option_rows().iter().map(|r| r.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(&a),
+            [
+                "provider", "shuffle", "display", "overlay", "dim", "glow", "text-scale", "motion",
+                "corner", "icon-shape", "icon-tint", "clock-style", "clock-24h", "clock-date",
+                "focus-border", "focus-glow", "reset",
+            ]
+        );
+        let sections: Vec<_> =
+            a.option_rows().iter().map(|r| r.section).filter(|s| !s.is_empty()).collect();
+        assert_eq!(sections, ["ACCESSIBILITY", "STYLE", "CLOCK", "FOCUS", "DEFAULTS"]);
+        assert!(a.step_option("provider", -1));
+        assert_eq!(a.wallpaper.provider, "subreddit");
+        assert_eq!(ids(&a)[1], "subreddit");
+        assert!(a.step_option("provider", -1));
+        assert_eq!(ids(&a)[1], "url");
+        assert!(a.step_option("shuffle", -1));
+        assert_eq!(a.wallpaper.shuffle_min, 60);
+        assert!(a.step_option("dim", 1));
+        assert_eq!(a.wallpaper.dim, 50);
+        for _ in 0..10 {
+            a.step_option("glow", 1);
+        }
+        assert_eq!(a.wallpaper.glow, 100);
+        assert!(!a.step_option("glow", 1), "clamped step is no change");
+        assert!(!a.step_option("reset", 1));
+    }
+
+    #[test]
+    fn look_knobs_cycle_and_persist() {
+        let mut a = Appearance::default();
+        for expected in [110, 125, 90, 100] {
+            assert!(a.step_option("text-scale", 1));
+            assert_eq!(a.text_scale, expected);
+        }
+        assert!(a.step_option("text-scale", -1));
+        assert_eq!(a.text_scale, 90);
+        for id in [
+            "motion", "corner", "icon-shape", "icon-tint", "clock-style", "clock-24h",
+            "clock-date", "focus-border", "focus-glow",
+        ] {
+            assert!(a.step_option(id, 1), "{id}");
+        }
+        assert_eq!(
+            (a.corner_style.as_str(), a.icon_shape.as_str(), a.clock_style.as_str()),
+            ("round", "circle", "digital2")
+        );
+        assert_eq!(
+            (a.motion_reduce, a.icon_tint, a.clock_24h, a.clock_show_date),
+            (true, true, false, true)
+        );
+        assert_eq!((a.focus_border, a.focus_glow), (2, 60));
+        assert_eq!(Appearance::parse(Some(a.to_json().unwrap())), a);
+    }
+
+    #[test]
+    fn unusable_look_knobs_fall_back_to_defaults() {
+        let a = Appearance::parse(Some(
+            r#"{"text_scale":101,"corner_style":"x","icon_shape":"hex","clock_style":"",
+                "focus_border":9,"focus_glow":200}"#
+                .into(),
+        ));
+        let d = Appearance::default();
+        assert_eq!(
+            (a.text_scale, a.corner_style, a.icon_shape, a.clock_style),
+            (d.text_scale, d.corner_style, d.icon_shape, d.clock_style)
+        );
+        assert_eq!((a.focus_border, a.focus_glow), (2, 100));
+    }
+
+    #[test]
+    fn clock_label_follows_style_and_24h() {
+        let mut a = Appearance::default();
+        let evening = 21 * 3600 + 5 * 60 + 9;
+        assert_eq!(a.clock_label(evening, 0), "21:05");
+        a.clock_24h = false;
+        assert_eq!(a.clock_label(evening, 0), "9:05 PM");
+        assert_eq!(a.clock_label(0, 0), "12:00 AM");
+        a.clock_style = "digital2".into();
+        assert_eq!(a.clock_label(evening, 0), "9:05:09 PM");
+    }
+
+    #[test]
+    fn ambient_and_takeover_default_off_persist_and_sanitize() {
+        let mut a = Appearance::default();
+        assert_eq!((a.idle_minutes, a.idle_keep_clock), (0, true));
+        assert_eq!(a.takeover, Takeover::default());
+        for expected in [5, 10, 20, 0] {
+            assert!(a.step_option("idle-minutes", 1));
+            assert_eq!(a.idle_minutes, expected);
+        }
+        assert!(a.step_option("idle-minutes", -1));
+        assert!(a.step_option("idle-keep-clock", 1));
+        for id in ["takeover-home", "takeover-boot", "takeover-enhanced"] {
+            assert!(a.step_option(id, 1), "{id}");
+        }
+        assert!(!a.step_option("takeover-open", 1));
+        assert!(!a.step_option("launcher-settings", 1));
+        assert_eq!(Appearance::parse(Some(a.to_json().unwrap())), a);
+        let ids: Vec<_> = a.system_rows().iter().map(|r| r.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "launcher-settings", "idle-minutes", "idle-keep-clock", "takeover-home", "takeover-boot",
+                "takeover-enhanced", "takeover-open",
+            ]
+        );
+        assert_eq!(a.system_rows()[3].value, "On · requires Accessibility service");
+
+        let odd = Appearance::parse(Some(r#"{"idle_minutes":7,"takeover":{}}"#.into()));
+        assert_eq!((odd.idle_minutes, odd.takeover), (0, Takeover::default()));
+        // A wrongly typed switch makes the value unusable: everything off.
+        let bad = Appearance::parse(Some(r#"{"takeover":{"override_home":"yes"}}"#.into()));
+        assert_eq!(bad, Appearance::default());
+    }
+
+    #[test]
+    fn typed_sources_are_validated() {
+        let mut a = Appearance::default();
+        a.set_source("wallpaper-url", "example.com/a.jpg").unwrap();
+        assert_eq!(a.wallpaper.url, "https://example.com/a.jpg");
+        assert!(a.set_source("wallpaper-url", "http://example.com/a.jpg").is_err());
+        assert!(a.set_source("wallpaper-url", "  ").is_err());
+        a.set_source("wallpaper-subreddit", "EarthPorn").unwrap();
+        assert!(a.set_source("wallpaper-subreddit", "a b").is_err());
+        assert_eq!(a.wallpaper.subreddit, "EarthPorn");
+    }
+}

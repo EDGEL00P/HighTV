@@ -194,7 +194,7 @@ impl Podcasts {
         let url = format!(
             "{}/search?term={}&entity=podcast&limit={}",
             self.base,
-            percent_encoding::utf8_percent_encode(query, percent_encoding::NON_ALPHANUMERIC),
+            crate::home::encode_query(query),
             limit
         );
         let response: SearchResponse = client

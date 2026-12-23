@@ -20,6 +20,12 @@ export component SubtitlesScreen inherits FocusScope {
     callback back();
     callback note-key();
 
+    // Shell cursor, exposed so the mount site can keep it across remounts.
+    in-out property <int> zone <=> shell.zone;
+    in-out property <int> key-row <=> shell.key-row;
+    in-out property <int> key-col <=> shell.key-col;
+    in-out property <int> result-index <=> shell.result-index;
+
     shell := SearchShell {
         width: root.width;
         height: root.height;
@@ -29,10 +35,8 @@ export component SubtitlesScreen inherits FocusScope {
         empty-text: root.query == "" ? @tr("No titles available") : @tr("No subtitles match your search");
         short-text: @tr("Keep typing to search");
         loading-text: @tr("Searching subtitles…");
-        error-title: @tr("Couldn't search subtitles");
+        error-title: @tr("Couldn’t search subtitles");
         error-message: root.error;
-        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
-        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
         hint-down: @tr("OK · Subtitles     DOWN · Pick     BACK · Home");
         hint-type: @tr("OK · Type     BACK · Home");
         hint-grid: @tr("OK · Subtitles     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");

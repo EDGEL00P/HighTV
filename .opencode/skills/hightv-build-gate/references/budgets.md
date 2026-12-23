@@ -28,7 +28,7 @@ number or a screenshot — "feels fine" is not a gate.
 ## Data (every screen)
 
 - No mocks in shipped rungs
-- Disk cache + TTL: playlist 12 h · EPG 6 h · TMDB/Cinemeta 30 d ·
+- Disk cache + TTL: playlist 12 h · EPG 6 h · StreamX 30 d ·
   weather 30 min · sports 60 s · podcasts 7 d
 - Offline: last-good cache + banner; errors surface with retry, never silent
 - All four states: loading / content / empty / error

@@ -3,19 +3,35 @@
 // focus, and ships all four states.
 //
 // Reference grid.jpg: six-column 16:9 grid, focused tile scaled with a white
-// ring + halo, translucent rounded container around the top row.
+// ring + halo, translucent rounded container around the top row. A folder is
+// one tile; OK opens its apps in a sheet over the grid and BACK closes it.
 
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
 import { Tile } from "../components/tile.slint";
-import { Skeleton } from "../components/media.slint";
-import { RetryPill } from "../components/state.slint";
+import { ErrorRow, SkeletonRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
+import { PillChip } from "../components/pill.slint";
 
-export struct AppInfo {
+// An app inside a folder.
+export struct FolderApp {
     package: string,
     label: string,
+    icon: image,
+    has-icon: bool,
+}
+
+export struct AppInfo {
+    // Empty for a folder tile.
+    package: string,
+    label: string,
+    // Launcher icon from PackageManager, filled in by Rust as the fetch
+    // completes (has-icon gates the artwork; without it the label shows).
+    icon: image,
+    has-icon: bool,
+    is-folder: bool,
+    members: [FolderApp],
 }
 
 export component AppsScreen inherits FocusScope {
@@ -36,23 +52,46 @@ export component AppsScreen inherits FocusScope {
     // sits at the target flat index and persists the order immediately.
     callback move-app(string, int);
 
-    // AT4K's app reordering: MENU enters/leaves move mode, arrows swap the
-    // focused tile with its neighbour, OK/BACK leaves. Rust owns the order.
+    // AT4K's app reordering: MENU (or the Arrange pill — remotes without a
+    // MENU key) enters/leaves move mode, arrows swap the focused tile with
+    // its neighbour, OK/BACK leaves. Rust owns the order.
     in-out property <bool> move-mode: false;
+    // The Arrange pill holds focus: Up from the grid's top row reaches it,
+    // Down/OK leave it.
+    in-out property <bool> arrange-focus: false;
 
-    // Six columns by default; the Launcher setting can request seven.
+    // Six columns by default; the Launcher setting can request five or seven.
     in property <int> columns: 6;
-    private property <length> tile-width: root.columns == 6
-        ? Tokens.app-tile-width : Tokens.app-tile-width-wide;
-    private property <length> tile-height: root.columns == 6
-        ? Tokens.app-tile-height : Tokens.app-tile-height-wide;
-    private property <length> tile-gap: root.columns == 6
-        ? Tokens.app-tile-gap : Tokens.app-tile-gap-wide;
+    // Mini mode: tiles at ~70%.
+    in property <bool> mini;
+    // Nothing to show because every app is hidden.
+    in property <bool> all-hidden;
+    private property <float> tile-scale: root.mini ? Tokens.app-tile-mini-scale : 1.0;
+    private property <length> tile-width: min(
+        root.columns == 5 ? Tokens.app-tile-width-large
+            : root.columns == 6 ? Tokens.app-tile-width : Tokens.app-tile-width-wide,
+        (root.width - 2 * Tokens.space-7 - (root.columns - 1) * root.tile-gap)
+            / root.columns) * root.tile-scale;
+    private property <length> tile-height: (root.columns == 5 ? Tokens.app-tile-height-large
+        : root.columns == 6 ? Tokens.app-tile-height : Tokens.app-tile-height-wide) * root.tile-scale;
+    private property <length> tile-gap: root.columns == 5 ? Tokens.app-tile-gap-large
+        : root.columns == 6 ? Tokens.app-tile-gap : Tokens.app-tile-gap-wide;
     private property <length> pitch-x: root.tile-width + root.tile-gap;
     private property <length> pitch-y: root.tile-height + root.tile-gap;
     private property <int> rows: max(1, Math.floor((root.apps.length + root.columns - 1) / root.columns));
     private property <length> content-height: root.rows * root.pitch-y;
     private property <length> viewport: root.height - Tokens.layout-apps-viewport-pad;
+
+    // The open folder's tile index (-1 = closed) and the cursor inside it.
+    private property <int> folder-open: -1;
+    private property <int> folder-focus: 0;
+    private property <int> folder-first-row: 0;
+    private property <[FolderApp]> folder-apps: root.folder-open >= 0 && root.folder-open < root.apps.length
+        ? root.apps[root.folder-open].members : [];
+    // 540dp: 384px of sheet, 4 rows; 480dp: 324px, 3 rows.
+    private property <int> folder-rows: max(1, Math.floor(
+        (root.height - Tokens.layout-body-y - Tokens.settings-view-bottom-pad + root.tile-gap)
+            / root.pitch-y));
 
     // Grabbing focus on creation is what makes Back return the shell usable:
     // the home scope refocuses itself when this screen goes away.
@@ -67,8 +106,7 @@ export component AppsScreen inherits FocusScope {
         root.focus-row * root.columns + root.focus-col
     }
 
-    // The flat index an arrow swaps with in move mode; -1 when that arrow
-    // cannot move the focused tile (edge of the grid).
+    // The flat index an arrow points at in move mode; -1 at the grid's edge.
     function move-target(key: string) -> int {
         let flat = root.focused-flat();
         (key == Key.LeftArrow && flat > 0) ? flat - 1
@@ -77,8 +115,43 @@ export component AppsScreen inherits FocusScope {
             : ((key == Key.DownArrow && flat + root.columns < root.apps.length) ? flat + root.columns : -1)))
     }
 
+    function open-folder(index: int) {
+        root.folder-focus = 0;
+        root.folder-first-row = 0;
+        root.folder-open = index;
+    }
+
+    function folder-key(text: string) {
+        let count = root.folder-apps.length;
+        if (text == Key.Back) {
+            root.folder-open = -1;
+        } else if (text == Key.Return) {
+            if (root.folder-focus < count) {
+                root.launch(root.folder-apps[root.folder-focus].package);
+            }
+        } else {
+            if (text == Key.LeftArrow && root.folder-focus > 0) {
+                root.folder-focus = root.folder-focus - 1;
+            } else if (text == Key.RightArrow && root.folder-focus < count - 1) {
+                root.folder-focus = root.folder-focus + 1;
+            } else if (text == Key.UpArrow && root.folder-focus >= root.columns) {
+                root.folder-focus = root.folder-focus - root.columns;
+            } else if (text == Key.DownArrow
+                && Math.floor(root.folder-focus / root.columns) < Math.floor((count - 1) / root.columns)) {
+                root.folder-focus = min(root.folder-focus + root.columns, count - 1);
+            }
+            root.folder-first-row = max(
+                min(root.folder-first-row, Math.floor(root.folder-focus / root.columns)),
+                Math.floor(root.folder-focus / root.columns) - root.folder-rows + 1);
+        }
+    }
+
     // Keep focus on a real tile whenever the app list or state changes.
     function clamp-focus() {
+        if (root.folder-open >= 0
+            && (root.folder-open >= root.apps.length || !root.apps[root.folder-open].is-folder)) {
+            root.folder-open = -1;
+        }
         if (root.state != "content" || root.apps.length == 0) {
             root.focus-row = 0;
             root.focus-col = 0;
@@ -98,7 +171,10 @@ export component AppsScreen inherits FocusScope {
 
     key-pressed(event) => {
         root.note-key();
-        if (event.text == Key.Back) {
+        if (root.folder-open >= 0) {
+            root.folder-key(event.text);
+            accept
+        } else if (event.text == Key.Back) {
             // BACK inside move mode cancels it; a second BACK leaves the screen.
             if (root.move-mode) {
                 root.move-mode = false;
@@ -108,18 +184,36 @@ export component AppsScreen inherits FocusScope {
             accept
         } else if (event.text == Key.Menu && root.state == "content" && root.apps.length > 1) {
             root.move-mode = !root.move-mode;
+            root.arrange-focus = false;
             accept
         } else if (root.move-mode && root.state == "content") {
             if (event.text == Key.Return) {
                 root.move-mode = false;
             } else {
                 let target = root.move-target(event.text);
-                if (target >= 0) {
-                    root.move-app(root.apps[root.focused-flat()].package, target);
+                // Folders stay put: arrows on one only move the focus, and
+                // an app cannot swap into a folder's slot.
+                if (target >= 0 && (root.apps[root.focused-flat()].is-folder
+                    || !root.apps[target].is-folder)) {
+                    if (!root.apps[root.focused-flat()].is-folder) {
+                        root.move-app(root.apps[root.focused-flat()].package, target);
+                    }
                     root.focus-row = Math.floor(target / root.columns);
                     root.focus-col = Math.mod(target, root.columns);
                     root.fix-scroll();
                 }
+            }
+            accept
+        } else if (root.arrange-focus) {
+            // The pill owns the D-pad: DOWN returns to the grid, OK toggles
+            // move mode, LEFT/RIGHT hold.
+            if (event.text == Key.DownArrow) {
+                root.arrange-focus = false;
+                root.focus-row = 0;
+                root.fix-scroll();
+            } else if (event.text == Key.Return) {
+                root.arrange-focus = false;
+                root.move-mode = true;
             }
             accept
         } else if (event.text == Key.LeftArrow) {
@@ -131,7 +225,13 @@ export component AppsScreen inherits FocusScope {
             }
             accept
         } else if (event.text == Key.UpArrow) {
-            if (root.focus-row > 0) { root.focus-row = root.focus-row - 1; root.fix-scroll(); }
+            if (root.focus-row > 0) {
+                root.focus-row = root.focus-row - 1;
+                root.fix-scroll();
+            } else if (root.state == "content" && root.apps.length > 1) {
+                // No MENU key? The pill is the on-screen arrange entry.
+                root.arrange-focus = true;
+            }
             accept
         } else if (event.text == Key.DownArrow) {
             if ((root.focus-row + 1) * root.columns < root.apps.length) {
@@ -143,8 +243,12 @@ export component AppsScreen inherits FocusScope {
         } else if (event.text == Key.Return) {
             if (root.state == "error") {
                 root.retry();
-            } else if (root.state == "content" && root.focus-row * root.columns + root.focus-col < root.apps.length) {
-                root.launch(root.apps[root.focus-row * root.columns + root.focus-col].package);
+            } else if (root.state == "content" && root.focused-flat() < root.apps.length) {
+                if (root.apps[root.focused-flat()].is-folder) {
+                    root.open-folder(root.focused-flat());
+                } else {
+                    root.launch(root.apps[root.focused-flat()].package);
+                }
             }
             accept
         } else {
@@ -188,6 +292,17 @@ export component AppsScreen inherits FocusScope {
         clock-text: root.clock-text;
     }
 
+    // Arrange pill: the on-screen route into move mode for remotes without
+    // a MENU key (Up from the grid's top row focuses it).
+    if root.state == "content" && root.apps.length > 1: PillChip {
+        x: root.width - self.width - Tokens.space-7;
+        y: Tokens.top-bar-height + Tokens.space-2;
+        width: 148px;
+        height: Tokens.live-action-height;
+        text: root.move-mode ? @tr("Done") : @tr("Arrange");
+        focused: root.arrange-focus;
+    }
+
     // Body: exactly one state.
     Rectangle {
         x: 0;
@@ -195,20 +310,17 @@ export component AppsScreen inherits FocusScope {
         width: root.width;
         height: root.height - Tokens.layout-apps-body-top;
 
-        if root.state == "loading": Rectangle {
+        if root.state == "loading": SkeletonRow {
             x: Tokens.space-7;
             y: 0;
             width: root.width - 2 * Tokens.space-7;
             height: Tokens.layout-apps-skeleton-height;
-            accessible-role: groupbox;
-            accessible-label: @tr("Loading apps");
-            for i in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Skeleton {
-                x: Math.mod(i, root.columns) * root.pitch-x;
-                y: Math.floor(i / root.columns) * root.pitch-y;
-                width: root.tile-width;
-                height: root.tile-height;
-                skeleton-radius: Tokens.radius-md;
-            }
+            label: @tr("Loading apps");
+            skeleton-count: 2 * root.columns;
+            skeleton-columns: root.columns;
+            skeleton-width: root.tile-width;
+            skeleton-height: root.tile-height;
+            skeleton-gap: root.tile-gap;
         }
 
         if root.state == "empty": Rectangle {
@@ -217,7 +329,7 @@ export component AppsScreen inherits FocusScope {
             width: root.width - 2 * Tokens.space-7;
             height: Tokens.empty-box-height;
             border-radius: Tokens.radius-xl;
-            background: Palette.surface;
+            background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
             border-width: 1px;
             border-color: Palette.outline;
             accessible-role: groupbox;
@@ -227,9 +339,10 @@ export component AppsScreen inherits FocusScope {
                 y: Tokens.error-text-y-title;
                 width: parent.width - Tokens.card-text-inset;
                 height: Tokens.card-title-height;
-                text: @tr("No TV apps found");
+                text: root.all-hidden ? @tr("All apps are hidden") : @tr("No TV apps found");
                 color: Palette.on-surface;
-                font-size: Tokens.type-title;
+font-size: Tokens.type-title;
+                font-family: "Inter Display";
                 font-weight: Tokens.weight-bold;
             }
             Text {
@@ -237,49 +350,21 @@ export component AppsScreen inherits FocusScope {
                 y: Tokens.card-body-y;
                 width: parent.width - Tokens.card-text-inset;
                 height: Tokens.card-body-height;
-                text: @tr("Install Leanback apps from the Play Store");
+                text: root.all-hidden ? @tr("Unhide them in Launcher settings")
+                    : @tr("Install Leanback apps from the Play Store");
                 color: Palette.on-surface-faint;
                 font-size: Tokens.type-caption;
                 overflow: elide;
             }
         }
 
-        if root.state == "error": Rectangle {
+        if root.state == "error": ErrorRow {
             x: Tokens.space-7;
-            y: (root.viewport - Tokens.error-box-height-apps) / 2;
+            y: (root.viewport - Tokens.state-row-height) / 2;
             width: root.width - 2 * Tokens.space-7;
-            height: Tokens.error-box-height-apps;
-            border-radius: Tokens.radius-xl;
-            background: Palette.surface;
-            border-width: 1px;
-            border-color: Palette.outline;
-            accessible-role: groupbox;
-            accessible-label: @tr("Could not list apps");
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-title;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-title-height;
-                text: @tr("Couldn't list apps");
-                color: Palette.on-surface;
-                font-size: Tokens.type-title;
-                font-weight: Tokens.weight-bold;
-            }
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-message;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-message-height;
-                text: root.error;
-                color: Palette.on-surface-faint;
-                font-size: Tokens.type-caption;
-                overflow: elide;
-            }
-            RetryPill {
-                x: Tokens.retry-button-x;
-                y: Tokens.retry-button-y;
-                focused: true;
-            }
+            title: @tr("Couldn’t list apps");
+            message: root.error;
+            retry-focused: true;
         }
 
         if root.state == "content": Rectangle {
@@ -293,7 +378,7 @@ export component AppsScreen inherits FocusScope {
                 x: -Tokens.layout-apps-container-x-pad;
                 y: -Tokens.layout-apps-container-y-pad - root.scroll;
                 width: parent.width + Tokens.layout-apps-container-x-pad * 2;
-                height: Tokens.app-tile-height + Tokens.layout-apps-container-height-pad;
+                height: root.tile-height + Tokens.layout-apps-container-height-pad;
                 border-radius: Tokens.radius-xl;
                 background: Palette.surface-sunken;
                 border-width: 1px;
@@ -310,7 +395,12 @@ export component AppsScreen inherits FocusScope {
                 visible: Math.floor(i / root.columns) * root.pitch-y - root.scroll > -root.pitch-y
                     && Math.floor(i / root.columns) * root.pitch-y - root.scroll < root.viewport;
                 label: app.label;
-                focused: root.focus-row == Math.floor(i / root.columns) && root.focus-col == Math.mod(i, root.columns);
+                icon: app.is-folder ? "folder" : "";
+                artwork: app.icon;
+                has-artwork: app.has-icon;
+                focused: !root.arrange-focus
+                    && root.focus-row == Math.floor(i / root.columns)
+                    && root.focus-col == Math.mod(i, root.columns);
             }
 
             // Move mode marker: accent ring + MOVE badge on the tile being
@@ -321,7 +411,9 @@ export component AppsScreen inherits FocusScope {
                 y: Math.floor(self.flat / root.columns) * root.pitch-y - root.scroll;
                 width: root.tile-width;
                 height: root.tile-height;
-                border-radius: Tokens.radius-lg;
+                // Follows the marked tile's mask (plate shape or glass card).
+                border-radius: root.apps[self.flat].has-icon
+                    ? Tokens.icon-radius(min(self.width, self.height)) : Tokens.radius-lg;
                 border-width: 3px;
                 border-color: Palette.accent;
                 background: transparent;
@@ -349,12 +441,64 @@ export component AppsScreen inherits FocusScope {
         }
     }
 
+    // The open folder: a glass sheet with its own windowed grid.
+    if root.folder-open >= 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Palette.backdrop-apps-bottom;
+        accessible-role: groupbox;
+        accessible-label: title.text;
+
+        Rectangle {
+            x: Tokens.space-5;
+            y: Tokens.space-5;
+            width: parent.width - 2 * Tokens.space-5;
+            height: parent.height - 2 * Tokens.space-5;
+            border-radius: Tokens.radius-xl;
+            background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+            border-width: 1px;
+            border-color: Palette.outline;
+        }
+
+        title := Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-screen-title-y;
+            width: parent.width - 2 * Tokens.space-7;
+            height: Tokens.layout-screen-title-height;
+            text: root.folder-open >= 0 && root.folder-open < root.apps.length
+                ? root.apps[root.folder-open].label : "";
+            color: Palette.on-surface;
+            font-size: Tokens.type-heading;
+            font-weight: Tokens.weight-black;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Only the rows that fit are instantiated.
+        for slot in min(root.folder-rows * root.columns,
+            max(root.folder-apps.length - root.folder-first-row * root.columns, 0)): Tile {
+            private property <int> index: root.folder-first-row * root.columns + slot;
+            private property <FolderApp> app: root.folder-apps[self.index];
+            x: Tokens.space-7 + Math.mod(slot, root.columns) * root.pitch-x;
+            y: Tokens.layout-body-y + Math.floor(slot / root.columns) * root.pitch-y;
+            width: root.tile-width;
+            height: root.tile-height;
+            label: self.app.label;
+            artwork: self.app.icon;
+            has-artwork: self.app.has-icon;
+            focused: root.folder-focus == self.index;
+        }
+    }
+
     HintBar {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
-        hints: root.move-mode ? @tr("← → ↑ ↓ · Swap     OK · Done")
+        hints: root.folder-open >= 0 ? @tr("OK · Open     ← → ↑ ↓ · Move     BACK · Apps")
+            : root.move-mode ? @tr("← → ↑ ↓ · Swap     OK · Done")
             : root.state == "error" ? @tr("OK · Retry     BACK · Home")
-            : root.state == "content" ? @tr("OK · Open     ← → ↑ ↓ · Move     MENU · Arrange     BACK · Home")
+            : root.state == "content" ? @tr("OK · Open     ← → ↑ ↓ · Move     ↑ · Arrange     BACK · Home")
             : @tr("BACK · Home");
     }
 }

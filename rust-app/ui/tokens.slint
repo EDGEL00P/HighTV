@@ -4,19 +4,43 @@
 // here. See docs/TOKENS-2026-AUDIT.md for the token model and audit.
 
 export global Tokens {
-    // ---- Typography (Manrope) ----
-    out property <length> type-display: 38px;
-    out property <length> type-heading: 24px;
-    out property <length> type-title: 18px;
-    out property <length> type-body: 15px;
-    out property <length> type-label: 13px;
-    out property <length> type-caption: 12px;
-    out property <length> type-micro: 11px;
-    out property <length> type-clock: 22px;
+    // ---- Look knobs ----
+    // Rust writes these from the saved appearance (`theme::apply_appearance`);
+    // the sizes below multiply by them.
+    in-out property <float> font-scale: 1.0;
+    // 0 sharp, 1 soft, 1.6 round.
+    in-out property <float> corner-scale: 1.0;
+    // "square" | "squircle" | "circle".
+    in-out property <string> icon-shape: "squircle";
+    in-out property <bool> icon-tint: false;
+    in-out property <bool> motion-reduce: false;
+    // "digital" | "digital2" | "thin".
+    in-out property <string> clock-style: "digital";
+    in-out property <bool> clock-show-date: false;
+    // 0 off, 1 normal, 2 bold.
+    in-out property <float> focus-border-scale: 1.0;
+    out property <length> focus-ring-width: 2px * Tokens.focus-border-scale;
+
+    // Corner radius of a `size` wide icon or badge in the chosen shape.
+    public pure function icon-radius(size: length) -> length {
+        return Tokens.icon-shape == "square" ? 0px
+            : Tokens.icon-shape == "circle" ? size / 2
+            : min(Tokens.radius-lg, size / 2);
+    }
+
+    // ---- Typography (Inter; large titles use the "Inter Display" cut) ----
+    out property <length> type-display: 38px * Tokens.font-scale;
+    out property <length> type-heading: 24px * Tokens.font-scale;
+    out property <length> type-title: 18px * Tokens.font-scale;
+    out property <length> type-body: 15px * Tokens.font-scale;
+    out property <length> type-label: 13px * Tokens.font-scale;
+    out property <length> type-caption: 12px * Tokens.font-scale;
+    out property <length> type-micro: 11px * Tokens.font-scale;
+    out property <length> type-clock: 22px * Tokens.font-scale;
     out property <int> weight-regular: 400;
     out property <int> weight-medium: 500;
-    out property <int> weight-bold: 700;
-    out property <int> weight-black: 800;
+    out property <int> weight-bold: 600;
+    out property <int> weight-black: 600;
 
     // ---- Spacing scale ----
     out property <length> space-1: 4px;
@@ -28,15 +52,17 @@ export global Tokens {
     out property <length> space-7: 48px;
 
     // ---- Radii ----
-    out property <length> radius-sm: 8px;
-    out property <length> radius-md: 10px;
-    out property <length> radius-lg: 14px;
-    out property <length> radius-xl: 20px;
-    out property <length> radius-pill: 999px;
+    out property <length> radius-md: 10px * Tokens.corner-scale;
+    out property <length> radius-lg: 14px * Tokens.corner-scale;
+    out property <length> radius-xl: 20px * Tokens.corner-scale;
+    out property <length> radius-pill: 999px * Tokens.corner-scale;
 
     // ---- Motion ----
     out property <duration> focus-duration: 140ms;
-    out property <duration> reveal-duration: 220ms;
+
+    // Ambient mode: how far the home content fades, and how fast.
+    out property <float> idle-opacity: 0.25;
+    out property <duration> idle-fade-duration: 600ms;
 
     // ---- Focus treatment ----
     // The software tier degrades to a border (no scale, no glow).
@@ -45,7 +71,6 @@ export global Tokens {
     // Shelf cards sit 8px under an eyebrow; a softer grow keeps the ring off
     // the label above.
     out property <float> shelf-focus-scale: 1.06;
-    out property <float> hero-focus-scale: 1.02;
     // ---- Component sizing ----
     // Slint reports the Android TV window as 960x540 dp at density 2+.
     out property <length> tile-width: 172px;
@@ -63,17 +88,33 @@ export global Tokens {
     out property <length> app-tile-height: 74px;
     out property <length> app-tile-gap: 14px;
     // Seven-column variant: 7 * 112 + 6 * 10 = 844px inside the 864px body.
+    // Five columns.
+    out property <length> app-tile-width-large: 160px;
+    out property <length> app-tile-height-large: 90px;
+    out property <length> app-tile-gap-large: 16px;
+    out property <float> app-tile-mini-scale: 0.7;
+    // Real app icon side as a share of its plate's shorter edge.
     out property <length> app-tile-width-wide: 112px;
     out property <length> app-tile-height-wide: 70px;
     out property <length> app-tile-gap-wide: 10px;
-    out property <length> card-width: 128px;
-    out property <length> card-height: 72px;
-    out property <length> card-pitch-x: 139px;
-    out property <length> card-pitch-y: 104px;
     out property <length> dock-width: 118px;
     out property <length> dock-height: 66px;
     out property <length> dock-gap: 12px;
     out property <length> dock-pitch: 130px;
+    // The dock is one glass strip: padding, a group caption band, the tiles.
+    // 4 + 14 + 52 + 4 = 74 at the reference window; 2 + 12 + 46 + 2 = 62 on
+    // short ones, so the strip stays above the hint bar.
+    out property <length> dock-strip-pad: 4px;
+    out property <length> dock-strip-pad-compact: 2px;
+    out property <length> dock-strip-pad-x: 12px;
+    out property <length> dock-header-height: 14px;
+    out property <length> dock-header-height-compact: 12px;
+    out property <length> dock-header-gap: 2px;
+    out property <length> dock-tile-height: 52px;
+    out property <length> dock-tile-height-compact: 46px;
+    // Movies / TV Shows segmented pill beside the query line.
+    out property <length> segment-width: 112px;
+    out property <length> segment-pad: 3px;
     // Mini dock: compact tiles and a tighter pitch, same centered viewport.
     out property <length> dock-width-mini: 84px;
     out property <length> dock-height-mini: 44px;
@@ -84,27 +125,42 @@ export global Tokens {
     out property <length> dock-visible-width: 898px;
 
     // ---- Layout positions (dp) ----
-    // Vertical rhythm: FAVORITES eyebrow 68 · favorites shelf 84-168 ·
-    // WATCH NEXT eyebrow 176 · watch shelf 192-276 · playlist eyebrow 284 ·
-    // Channels title 298 · channel rail 324-421 · dock 430-496. Every band
-    // clears the previous one — no card overlaps a header or the next row.
+    // Reference design window: 960x540 dp (1080p TV at density 2, 4K at
+    // density 4). Screens reproduce it exactly there; other window sizes
+    // clamp against these values with min() and edge anchors (see
+    // home.slint), so nothing clips on short windows — 720p boxes report
+    // 854x480 dp.
     out property <length> layout-section-header-y: 68px;
     out property <length> layout-section-title-y: 88px;
     out property <length> layout-favorite-dock-y: 84px;
-    out property <length> layout-favorite-dock-height: 84px;
+    // Dock: bottom edge offset (430 = 540 - 110). Bottom-anchored so the dock
+    // is on-screen at any window height.
+    out property <length> layout-dock-bottom-offset: 110px;
+    // Short windows (854x480 dp and under ~520x?): a smaller bottom offset
+    // plus compact shelves let favorites/watch/channels/dock all fit.
+    out property <length> layout-dock-bottom-offset-compact: 96px;
+    out property <length> shelf-compact-height: 72px;
+    // Channel tiles -> dock top gap at the reference window
+    // (324 + 97 + 9 = 430): the rail clamps to dock-y - tile-height - this.
+    out property <length> layout-rail-dock-gap: 9px;
     out property <length> layout-channel-rail-y: 324px;
     out property <length> layout-channel-rail-height: 112px;
     out property <length> layout-channel-viewport: 600px;
-    out property <length> layout-widget-x: 672px;
+    // Right-hand widget column: fixed reference width, right-anchored in
+    // home.slint (672 = 960 - 240 - 48 at the reference window).
+    out property <length> layout-widget-width: 240px;
     out property <length> layout-widget-y-date: 76px;
-    out property <length> layout-widget-y-now: 196px;
+    out property <length> layout-widget-gap: 12px;
     out property <length> layout-widget-height: 108px;
+    out property <length> layout-widget-height-small: 80px;
+    // Calendar card: first week row below the title and weekday header.
+    out property <length> widget-grid-top: 33px;
+    out property <length> widget-value-size: 26px * Tokens.font-scale;
     out property <length> layout-featured-y: 192px;
-    out property <length> layout-featured-height: 84px;
-    out property <length> layout-featured-radius: 18px;
     out property <length> layout-featured-width-pad: 96px;
-    out property <length> layout-dock-y: 430px;
-    out property <length> layout-dock-height-pad: 12px;
+    // Dock viewport side gap at the reference window (960 - 898 = 62 = 2*31):
+    // the centered dock viewport clamps to width - 2 * this.
+    out property <length> layout-dock-side-gap: 31px;
     out property <length> layout-hint-bar-y-pad: 14px;
     out property <length> layout-grid-top: 146px;
     out property <length> layout-list-top: 146px;
@@ -118,7 +174,6 @@ export global Tokens {
     out property <length> layout-apps-container-x-pad: 16px;
     out property <length> layout-apps-container-height-pad: 28px;
     out property <length> layout-keyboard-y: 102px;
-    out property <length> layout-keyboard-width: 861px;
     out property <length> layout-keyboard-height: 184px;
     out property <length> layout-results-y: 300px;
     out property <length> layout-search-header-y: 24px;
@@ -136,7 +191,6 @@ export global Tokens {
     out property <length> error-message-width: 480px;
     out property <length> error-message-height: 18px;
     out property <length> error-box-height-live: 172px;
-    out property <length> error-box-height-apps: 172px;
     out property <length> empty-box-height: 148px;
     out property <length> retry-button-width: 104px;
     out property <length> retry-button-height: 38px;
@@ -161,8 +215,6 @@ export global Tokens {
     out property <length> player-error-card-height: 190px;
     out property <length> player-error-message-height: 20px;
     out property <length> hint-bar-bottom-pad: 18px;
-    out property <length> overlay-perf-y-pad: 16px;
-    out property <length> overlay-build-y-pad: 42px;
     out property <length> ruler-y-pad: 26px;
     out property <length> ruler-label-width: 80px;
     out property <length> row-height: 48px;
@@ -172,16 +224,12 @@ export global Tokens {
     out property <length> block-height-pad: 18px;
     out property <length> row-band-height-pad: 8px;
     out property <length> now-line-width: 2px;
-    out property <length> skeleton-row-height: 52px;
     out property <length> text-width-pad-120: 120px;
     out property <length> text-width-pad-200: 200px;
-    out property <length> guide-data-area-x-pad: 2px;
     out property <length> key-cap-width: 78px;
     out property <length> key-cap-height: 40px;
     out property <length> key-pitch-x: 87px;
     out property <length> key-pitch-y: 48px;
-    out property <length> keyboard-columns: 10px;
-    out property <length> result-columns: 6px;
     out property <length> result-viewport: 168px;
     out property <length> tile-padding: 10px;
     out property <float> tile-scrim-y-ratio: 0.42;
@@ -209,8 +257,6 @@ export global Tokens {
     out property <length> hint-bar-letter-spacing: 0.6px;
     out property <length> state-row-height: 112px;
     out property <length> state-message-width: 360px;
-    out property <length> state-retry-width: 96px;
-    out property <length> state-retry-height: 36px;
     out property <float> backdrop-key-light-x-ratio: 0.46;
     out property <float> backdrop-key-light-y-ratio: -0.55;
     out property <float> backdrop-key-light-width-ratio: 0.85;
@@ -224,22 +270,11 @@ export global Tokens {
     out property <float> backdrop-vignette-y-ratio: 0.42;
     out property <float> backdrop-vignette-height-ratio: 0.58;
     out property <length> focus-halo-extra: 10px;
-    out property <length> focus-halo-radius-extra: 4px;
-    out property <length> focus-halo-border-width: 2px;
-
-    // ---- Featured panel ----
-    out property <length> featured-padding: 18px;
-    out property <length> featured-padding-top: 10px;
-    out property <length> featured-inner-width-pad: 36px;
-    out property <length> featured-inner-height: 76px;
-    out property <length> featured-title-font-size: 34px;
-    out property <length> featured-title-height: 42px;
-    out property <length> featured-subtitle-height: 18px;
-    out property <float> featured-scrim-y-ratio: 0.55;
-    out property <float> featured-scrim-height-ratio: 0.45;
+    out property <length> focus-halo-radius-extra: 4px * Tokens.corner-scale;
+    out property <length> focus-halo-border-width: 2px * Tokens.focus-border-scale;
 
     // ---- Widget value size ----
-    out property <length> widget-value-size-now: 19px;
+    out property <length> widget-value-size-now: 19px * Tokens.font-scale;
 
     // ---- Shared screen chrome ----
     out property <length> layout-header-y: 30px;
@@ -273,7 +308,7 @@ export global Tokens {
 
     // ---- Guide programme block ----
     out property <length> block-glow-inset: 4px;
-    out property <length> block-glow-radius: 18px;
+    out property <length> block-glow-radius: 18px * Tokens.corner-scale;
     out property <length> block-progress-inset: 2px;
     out property <length> block-progress-bottom: 7px;
     out property <length> block-progress-height: 3px;
@@ -310,21 +345,18 @@ export global Tokens {
     out property <length> event-row-pitch: 58px;
     out property <length> event-detail-width: 300px;
     out property <length> event-time-width: 170px;
-    out property <length> weather-city-y: 40px;
-    out property <length> weather-city-height: 44px;
     out property <length> weather-temp-y: 84px;
     out property <length> weather-temp-height: 88px;
-    out property <length> weather-temp-size: 72px;
+    out property <length> weather-temp-size: 72px * Tokens.font-scale;
     out property <length> weather-condition-x: 300px;
     out property <length> weather-condition-y: 96px;
     out property <length> weather-feels-y: 134px;
     out property <length> weather-region-y: 160px;
-    out property <length> weather-stats-y: 184px;
     out property <length> weather-forecast-y: 232px;
     out property <length> weather-day-width: 148px;
     out property <length> weather-day-height: 176px;
     out property <length> weather-day-gap: 14px;
-    out property <length> weather-day-temp-size: 20px;
+    out property <length> weather-day-temp-size: 20px * Tokens.font-scale;
     out property <length> podcast-row-height: 54px;
     out property <length> podcast-row-pitch: 60px;
     out property <length> podcast-row-meta-width: 200px;
@@ -332,24 +364,40 @@ export global Tokens {
     out property <length> settings-theme-height: 108px;
     out property <length> settings-theme-gap: 16px;
     out property <length> settings-theme-pad: 16px;
-    out property <length> settings-section-y: 88px;
+    // Settings: a scroll viewport starting at `settings-view-y`; row positions
+    // inside it are derived in settings.slint.
+    out property <length> settings-view-y: 96px;
+    out property <length> settings-view-bottom-pad: 44px;
     out property <length> settings-section-height: 18px;
-    out property <length> settings-system-label-y: 224px;
-    out property <length> settings-system-y: 248px;
+    out property <length> settings-sublabel-height: 14px;
+    out property <length> settings-swatch-size: 48px;
+    out property <length> settings-swatch-gap: 12px;
+    out property <length> settings-glass-row-height: 48px;
+    out property <int> glass-step: 5;
     out property <length> settings-row-width: 560px;
     out property <length> settings-row-height: 56px;
+    out property <length> settings-hue-size: 28px;
+    out property <length> settings-hue-gap: 4px;
+    out property <length> settings-bg-row-height: 40px;
+    out property <length> settings-warning-height: 36px;
+    out property <length> settings-role-row-height: 36px;
+    out property <length> settings-symbol-width: 40px;
+    // Home wallpaper: cross-fade time and the scrim strength per overlay style.
+    out property <duration> wallpaper-fade-duration: 600ms;
+    out property <float> wallpaper-scrim-auto: 0.45;
+    out property <float> wallpaper-scrim-dark: 0.3;
+    out property <float> wallpaper-scrim-light: 0.15;
 
     // ---- Launcher settings ----
     // Five AT4K behaviour rows under the screen title. Row pitch is 52px so
     // the list ends above the hint bar on the 960x540 logical window.
     out property <length> launcher-section-y: 88px;
     out property <length> launcher-section-height: 18px;
-    out property <length> launcher-body-y: 112px;
     out property <length> launcher-row-width: 760px;
     out property <length> launcher-row-height: 44px;
     out property <length> launcher-row-pitch: 52px;
     out property <length> launcher-row-label-width: 480px;
     out property <length> launcher-value-width: 140px;
     out property <length> launcher-row-pad: 20px;
-    out property <length> launcher-description-height: 14px;
+    out property <length> launcher-description-height: 16px;
 }

@@ -155,7 +155,7 @@ impl MySubs {
         let url = format!(
             "{}/api/v1/search?q={}&page=1",
             self.base,
-            percent_encoding::utf8_percent_encode(query, percent_encoding::NON_ALPHANUMERIC)
+            crate::home::encode_query(query)
         );
         let response: SearchResponse = client
             .get(&url)
@@ -185,7 +185,7 @@ impl MySubs {
         let url = format!(
             "{}/api/v1/titles/{}/subtitles?page=1",
             self.base,
-            percent_encoding::utf8_percent_encode(slug, percent_encoding::NON_ALPHANUMERIC)
+            crate::home::encode_query(slug)
         );
         let response: TitleSubtitlesResponse = client
             .get(&url)

@@ -1,0 +1,159 @@
+// The on-screen text entry panel (account keys, wallpaper sources, app and
+// folder names, icon URLs): prompt, draft, status, keyboard and a submit row.
+// Rust owns the draft; this owns the cursor. The host screen keeps it
+// instantiated, forwards its keys to `handle-key` and calls `reset` on open.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Keyboard } from "keyboard.slint";
+import { PillChip } from "pill.slint";
+
+export component TextEntry inherits Rectangle {
+    in property <string> prompt;
+    // Secrets show one dot per character instead of the text.
+    in property <bool> masked;
+    in property <int> draft-len;
+    in property <string> draft-text;
+    in property <string> status;
+    in property <bool> status-error;
+    // Characters the shared keyboard lacks, as extra pills.
+    in property <[string]> symbols;
+
+    // 0 = keyboard, 1 = the submit pill and symbols (entry-col 0 = submit,
+    // then one per symbol).
+    out property <int> entry-zone: 0;
+    out property <int> entry-col: 0;
+    private property <int> key-row: 0;
+    private property <int> key-col: 0;
+
+    out property <string> hints: root.entry-zone == 1
+        ? (root.entry-col > 0 ? @tr("OK · Type     ← → · Symbol     ↑ · Keys     BACK · Cancel")
+            : @tr("OK · Submit     ↑ · Keys     BACK · Cancel"))
+        : @tr("OK · Type     ↓ · Submit     BACK · Cancel");
+
+    callback typed(string);
+    callback submit();
+
+    public function reset() {
+        root.entry-zone = 0;
+        root.entry-col = 0;
+        root.key-row = 0;
+        root.key-col = 0;
+        kb.lowercase = true;
+    }
+
+    // The fourth keyboard row holds 8 keys (41 keys in 11 columns).
+    pure function last-col(row: int) -> int {
+        row == 3 ? 7 : 10
+    }
+
+    public function handle-key(text: string) {
+        if (root.entry-zone == 1) {
+            if (text == Key.UpArrow) {
+                root.entry-zone = 0;
+            } else if (text == Key.LeftArrow) {
+                if (root.entry-col > 0) { root.entry-col = root.entry-col - 1; }
+            } else if (text == Key.RightArrow) {
+                if (root.entry-col < root.symbols.length) { root.entry-col = root.entry-col + 1; }
+            } else if (text == Key.Return) {
+                if (root.entry-col == 0) {
+                    root.submit();
+                } else {
+                    root.typed(root.symbols[root.entry-col - 1]);
+                }
+            }
+        } else if (text == Key.LeftArrow) {
+            if (root.key-col > 0) { root.key-col = root.key-col - 1; }
+        } else if (text == Key.RightArrow) {
+            if (root.key-col < root.last-col(root.key-row)) { root.key-col = root.key-col + 1; }
+        } else if (text == Key.UpArrow) {
+            if (root.key-row > 0) { root.key-row = root.key-row - 1; }
+        } else if (text == Key.DownArrow) {
+            if (root.key-row < 3) {
+                root.key-row = root.key-row + 1;
+                root.key-col = min(root.key-col, root.last-col(root.key-row));
+            } else {
+                root.entry-zone = 1;
+            }
+        } else if (text == Key.Return) {
+            if (kb.focused-key == "ABC") {
+                kb.lowercase = !kb.lowercase;
+            } else {
+                root.typed(kb.focused-key);
+            }
+        }
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: 22px;
+        text: root.prompt;
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-body;
+        accessible-label: self.text + ", " + @tr("{} characters typed", root.draft-len);
+    }
+
+    if !root.masked: Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y + 30px;
+        width: root.width - 2 * Tokens.space-7;
+        height: 24px;
+        text: root.draft-text;
+        color: Palette.on-surface;
+        font-size: Tokens.type-body;
+        overflow: elide;
+    }
+
+    // Masked draft: one dot per typed character (the row shows up to 64).
+    for dot in root.masked ? min(root.draft-len, 64) : 0: Rectangle {
+        x: Tokens.space-7 + dot * 12px;
+        y: Tokens.layout-body-y + 38px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Palette.on-surface;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y + 64px;
+        width: root.width - 2 * Tokens.space-7;
+        height: 20px;
+        text: root.status;
+        color: root.status-error ? Palette.danger : Palette.on-surface-faint;
+        font-size: Tokens.type-caption;
+        overflow: elide;
+    }
+
+    kb := Keyboard {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y + 92px;
+        available-width: root.width;
+        columns: 11;
+        case-toggle: true;
+        lowercase: true;
+        active: root.entry-zone == 0;
+        focus-row: root.key-row;
+        focus-col: root.key-col;
+    }
+
+    PillChip {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y + 284px;
+        width: 160px;
+        height: 36px;
+        text: @tr("Submit");
+        focused: root.entry-zone == 1 && root.entry-col == 0;
+    }
+
+    for symbol[i] in root.symbols: PillChip {
+        x: Tokens.space-7 + 160px + Tokens.space-4 + i * (Tokens.settings-symbol-width + Tokens.space-1);
+        y: Tokens.layout-body-y + 284px;
+        width: Tokens.settings-symbol-width;
+        height: 36px;
+        text: symbol;
+        focused: root.entry-zone == 1 && root.entry-col == i + 1;
+    }
+}

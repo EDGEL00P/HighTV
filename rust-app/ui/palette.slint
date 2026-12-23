@@ -13,24 +13,30 @@
 
 export global Palette {
     // ---- Foundation surface hierarchy ----
-    in-out property <color> base: #06080D;
-    in-out property <color> surface: #1B1F2ACC;
-    in-out property <color> surface-raised: #262D3DCC;
-    in-out property <color> surface-sunken: #141824B3;
+    in-out property <color> base: #0A0A0A;
+    in-out property <color> surface: #FFFFFF12;
+    in-out property <color> surface-raised: #FFFFFF1F;
+    in-out property <color> surface-sunken: #FFFFFF0A;
+    // Frosted glass (tvOS dark material): a faint white tint so the wallpaper
+    // supplies the colour, stronger at the top so light catches the panel, plus a 1px top-edge highlight the panel
+    // components draw. The home wallpaper behind it is pre-blurred.
+    in-out property <color> glass-from: #FFFFFF14;
+    in-out property <color> glass-to: #FFFFFF0A;
+    in-out property <color> glass-edge: #FFFFFF47;
 
     // ---- Content on surfaces (contrast-checked in theme.rs tests) ----
     in-out property <color> on-surface: #FFFFFF;
-    in-out property <color> on-surface-dim: #B9C0CC;
-    in-out property <color> on-surface-faint: #8E97A6;
+    in-out property <color> on-surface-dim: #CCCCD1;
+    in-out property <color> on-surface-faint: #A5A5AA;
 
     // ---- Inverse / focus pill (focused list rows, keys, retry) ----
     in-out property <color> inverse-surface: #FFFFFF;
-    in-out property <color> on-inverse-surface: #0C0F15;
-    in-out property <color> on-inverse-surface-dim: #4E5665;
+    in-out property <color> on-inverse-surface: #0E0E0F;
+    in-out property <color> on-inverse-surface-dim: #55555A;
 
     // ---- Outlines and focus indicators ----
-    in-out property <color> outline: #FFFFFF1A;
-    in-out property <color> outline-strong: #FFFFFF2E;
+    in-out property <color> outline: #FFFFFF2E;
+    in-out property <color> outline-strong: #FFFFFF47;
     in-out property <color> focus-ring: #FFFFFF;
     in-out property <color> focus-ring-accent: #D96A1F;
     in-out property <color> focus-halo-fill: #FFFFFF1A;
@@ -54,15 +60,15 @@ export global Palette {
     in-out property <color> skeleton-strong: #FFFFFF1C;
 
     // ---- Artwork fallbacks and featured panel ----
-    in-out property <color> artwork-from: #182338;
-    in-out property <color> artwork-to: #0A0E17;
-    in-out property <color> featured-from: #213A5CFF;
-    in-out property <color> featured-to: #0B1018FF;
+    in-out property <color> artwork-from: #28282B;
+    in-out property <color> artwork-to: #101011;
+    in-out property <color> featured-from: #333336FF;
+    in-out property <color> featured-to: #0F0F10FF;
 
     // ---- Scrims over artwork ----
-    in-out property <color> scrim-transparent: #05070B00;
-    in-out property <color> scrim: #05070BD9;
-    in-out property <color> scrim-strong: #05070BE6;
+    in-out property <color> scrim-transparent: #05050500;
+    in-out property <color> scrim: #050505D9;
+    in-out property <color> scrim-strong: #050505E6;
 
     // ---- Video / player ----
     in-out property <color> video-black: #000000;
@@ -70,32 +76,32 @@ export global Palette {
     in-out property <color> video-scrim: #000000B3;
 
     // ---- Overlay readouts ----
-    in-out property <color> overlay-perf: #7A808A;
-    in-out property <color> overlay-build: #80868F;
+    in-out property <color> overlay-perf: #808083;
+    in-out property <color> overlay-build: #86868B;
 
-    // ---- Per-screen backdrop fields (each screen keeps its own tint) ----
-    in-out property <color> backdrop-home-top: #16233B;
-    in-out property <color> backdrop-home-bottom: #070A11;
-    in-out property <color> backdrop-home-a: #2E6B8C3D;
+    // ---- Per-screen backdrop fields (neutral; only the warm "b" glow tints) ----
+    in-out property <color> backdrop-home-top: #1C1C1E;
+    in-out property <color> backdrop-home-bottom: #080808;
+    in-out property <color> backdrop-home-a: #FFFFFF12;
     in-out property <color> backdrop-home-b: #FF9A3C26;
-    in-out property <color> backdrop-live-top: #123029;
-    in-out property <color> backdrop-live-bottom: #060C0A;
-    in-out property <color> backdrop-live-a: #1F7A5A3D;
+    in-out property <color> backdrop-live-top: #1C1C1E;
+    in-out property <color> backdrop-live-bottom: #080808;
+    in-out property <color> backdrop-live-a: #FFFFFF12;
     in-out property <color> backdrop-live-b: #FF9A3C1C;
-    in-out property <color> backdrop-guide-top: #1B2A22;
-    in-out property <color> backdrop-guide-bottom: #070A0B;
-    in-out property <color> backdrop-guide-a: #2E8B573D;
+    in-out property <color> backdrop-guide-top: #1C1C1E;
+    in-out property <color> backdrop-guide-bottom: #080808;
+    in-out property <color> backdrop-guide-a: #FFFFFF12;
     in-out property <color> backdrop-guide-b: #FFB35C26;
-    in-out property <color> backdrop-apps-top: #141C2E;
-    in-out property <color> backdrop-apps-bottom: #070A11;
-    in-out property <color> backdrop-apps-a: #3E5D9A3A;
+    in-out property <color> backdrop-apps-top: #1C1C1E;
+    in-out property <color> backdrop-apps-bottom: #080808;
+    in-out property <color> backdrop-apps-a: #FFFFFF12;
     in-out property <color> backdrop-apps-b: #FF9A3C1A;
-    in-out property <color> backdrop-search-top: #151C33;
-    in-out property <color> backdrop-search-bottom: #070A11;
-    in-out property <color> backdrop-search-a: #4A5DB03A;
+    in-out property <color> backdrop-search-top: #1C1C1E;
+    in-out property <color> backdrop-search-bottom: #080808;
+    in-out property <color> backdrop-search-a: #FFFFFF12;
     in-out property <color> backdrop-search-b: #FF9A3C1C;
-    in-out property <color> backdrop-radio-top: #261A33;
-    in-out property <color> backdrop-radio-bottom: #08070E;
-    in-out property <color> backdrop-radio-a: #7B4FD63D;
+    in-out property <color> backdrop-radio-top: #1C1C1E;
+    in-out property <color> backdrop-radio-bottom: #080808;
+    in-out property <color> backdrop-radio-a: #FFFFFF12;
     in-out property <color> backdrop-radio-b: #FF9A3C22;
 }

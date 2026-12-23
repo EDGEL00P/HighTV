@@ -1,0 +1,401 @@
+// The Watchlist screen: the linked accounts' watchlists (Trakt, Simkl, TMDb,
+// TheTVDB) merged into one D-pad list. OK opens a title through the Movies
+// detail flow; "Link" rows start a device-code sign-in. Rust owns every state.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+import { PillChip } from "../components/pill.slint";
+
+export struct WatchRow {
+    // "trakt" | "simkl" | "tmdb" | "tvdb".
+    provider: string,
+    title: string,
+    year: string,
+    // "movie" | "series".
+    kind: string,
+}
+
+export component WatchlistScreen inherits FocusScope {
+    in property <[WatchRow]> rows;
+    // "loading" | "content" | "empty" | "error" | "linking".
+    in property <string> state: "empty";
+    // Why the error state is showing.
+    in property <string> message;
+    // One line per provider that needs attention.
+    in property <[string]> hints;
+    // Transient, non-fatal line (opening a title, no match, sign-in failed).
+    in property <string> notice;
+    // Providers that can be signed in from here ("trakt" / "simkl").
+    in property <[string]> linkable;
+    in property <string> link-url;
+    in property <string> link-code;
+    in property <[string]> link-status;
+    in-out property <int> link-seconds;
+    in property <string> clock-text: "";
+
+    // Cursor over the rows, then the link rows. Rust-window owned so it
+    // survives a visit to the title detail.
+    in-out property <int> focus-index: 0;
+    // The Refresh pill holds focus (the last index): remotes without a MENU
+    // key reach it with Down from the final row; OK re-syncs every account.
+    in-out property <bool> refresh-focus: false;
+
+    // Load on entry (Rust skips it when the list is already shown).
+    callback request();
+    // MENU: fetch every account again.
+    callback refresh();
+    callback link(string);
+    callback cancel-link();
+    callback open(int);
+    callback back();
+    callback note-key();
+
+    private property <int> row-count: root.state == "content" ? root.rows.length : 0;
+    private property <bool> list-visible: root.state == "content" || root.state == "empty" || root.state == "error";
+    private property <int> item-count: root.list-visible ? root.row-count + root.linkable.length : 0;
+    private property <length> line-height: Tokens.card-message-height;
+    private property <int> message-lines: root.state == "content" ? 0 : 1;
+    private property <int> status-lines: root.hints.length + (root.notice != "" ? 1 : 0) + root.message-lines;
+    private property <length> list-top: Tokens.layout-body-y + root.status-lines * root.line-height + Tokens.space-2;
+    private property <length> viewport: root.height - root.list-top - Tokens.layout-body-bottom-pad;
+    private property <length> scroll: max(0px, min(
+        (root.focus-index - 2) * Tokens.podcast-row-pitch,
+        root.item-count * Tokens.podcast-row-pitch - root.viewport));
+
+    init => {
+        root.focus();
+        root.request();
+    }
+
+    function clamp-focus() {
+        // While loading the list is empty; keep the cursor for when it returns.
+        if (root.item-count > 0) {
+            root.focus-index = min(max(root.focus-index, 0), root.item-count - 1);
+        }
+    }
+
+    changed item-count => { root.clamp-focus(); }
+
+    function row-visible(i: int) -> bool {
+        // Fully inside the viewport: no clip layer.
+        i * Tokens.podcast-row-pitch - root.scroll >= 0px
+            && i * Tokens.podcast-row-pitch - root.scroll + Tokens.podcast-row-height <= root.viewport
+    }
+
+    function badge(provider: string) -> string {
+        provider == "trakt" ? "TRAKT" : provider == "simkl" ? "SIMKL" : provider == "tmdb" ? "TMDB" : "TVDB"
+    }
+
+    function provider-name(provider: string) -> string {
+        provider == "trakt" ? "Trakt" : "Simkl"
+    }
+
+    Timer {
+        interval: 1s;
+        running: root.state == "linking" && root.link-seconds > 0;
+        triggered => { root.link-seconds = root.link-seconds - 1; }
+    }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            if (root.state == "linking") { root.cancel-link(); } else { root.back(); }
+            accept
+        } else if (root.state == "linking") {
+            accept
+        } else if (event.text == Key.Menu) {
+            root.refresh();
+            accept
+        } else if (root.refresh-focus) {
+            // The pill owns the D-pad: UP returns to the list, OK refreshes.
+            if (event.text == Key.UpArrow) {
+                root.refresh-focus = false;
+                root.focus-index = max(root.item-count - 1, 0);
+            } else if (event.text == Key.Return) {
+                root.refresh-focus = false;
+                root.refresh();
+            }
+            accept
+        } else if (event.text == Key.UpArrow) {
+            if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; }
+            accept
+        } else if (event.text == Key.DownArrow) {
+            if (root.focus-index < root.item-count - 1) {
+                root.focus-index = root.focus-index + 1;
+            } else if (root.list-visible) {
+                root.refresh-focus = true;
+            }
+            accept
+        } else if (event.text == Key.Return) {
+            if (root.focus-index < root.row-count) {
+                root.open(root.focus-index);
+            } else if (root.focus-index < root.item-count) {
+                root.link(root.linkable[root.focus-index - root.row-count]);
+            } else if (root.state == "error") {
+                root.refresh();
+            }
+            accept
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-radio-top;
+        bottom: Palette.backdrop-radio-bottom;
+        glow-a: Palette.backdrop-radio-a;
+        glow-b: Palette.backdrop-radio-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-search-header-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-search-header-height;
+        text: @tr("YOUR ACCOUNTS");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-micro;
+        font-weight: Tokens.weight-bold;
+        letter-spacing: Tokens.eyebrow-letter-spacing;
+    }
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-screen-title-y;
+        width: Tokens.layout-search-header-width;
+        height: Tokens.layout-screen-title-height;
+        text: @tr("Watchlist");
+        color: Palette.on-surface;
+        font-size: Tokens.type-heading;
+        font-weight: Tokens.weight-black;
+        vertical-alignment: center;
+    }
+
+    if root.state == "loading": Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.loading-text-height;
+        accessible-role: progress-indicator;
+        accessible-label: @tr("Loading your watchlists…");
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: @tr("Loading your watchlists…");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-body;
+        }
+    }
+
+    if root.state == "empty" || root.state == "error": Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: root.line-height;
+        text: root.state == "error" ? root.message : @tr("Nothing on your watchlists");
+        color: root.state == "error" ? Palette.danger : Palette.on-surface;
+        font-size: Tokens.type-body;
+        font-weight: Tokens.weight-bold;
+        overflow: elide;
+    }
+
+    if root.list-visible && root.notice != "": Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y + root.message-lines * root.line-height;
+        width: root.width - 2 * Tokens.space-7;
+        height: root.line-height;
+        text: root.notice;
+        color: Palette.accent;
+        font-size: Tokens.type-caption;
+        font-weight: Tokens.weight-bold;
+        overflow: elide;
+    }
+
+    for hint[i] in root.hints: Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y + (i + root.message-lines + (root.notice != "" ? 1 : 0)) * root.line-height;
+        width: root.width - 2 * Tokens.space-7;
+        height: root.line-height;
+        visible: root.list-visible;
+        text: hint;
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-caption;
+        overflow: elide;
+    }
+
+    for row[i] in root.rows: Rectangle {
+        property <bool> focused: root.focus-index == i && !root.refresh-focus;
+        x: Tokens.space-7;
+        y: root.list-top + i * Tokens.podcast-row-pitch - root.scroll;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.podcast-row-height;
+        visible: root.state == "content" && root.row-visible(i);
+        border-radius: Tokens.radius-pill;
+        background: self.focused ? Palette.inverse-surface : Palette.surface-sunken;
+        border-width: self.focused ? 0px : 1px;
+        border-color: Palette.outline;
+        accessible-role: list-item;
+        accessible-label: row.title + " " + row.year + " " + root.badge(row.provider);
+        accessible-item-selected: self.focused;
+        animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
+
+        // Opaque badge, so it reads the same on the focused (white) row.
+        Rectangle {
+            x: Tokens.space-3;
+            y: (parent.height - self.height) / 2;
+            width: 64px;
+            height: 24px;
+            border-radius: Tokens.radius-pill;
+            background: Palette.base;
+            Text {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.badge(row.provider);
+                color: row.provider == "trakt" ? Palette.accent
+                    : row.provider == "simkl" ? Palette.success
+                    : row.provider == "tvdb" ? Palette.warning : Palette.on-surface-dim;
+                font-size: Tokens.type-micro;
+                font-weight: Tokens.weight-bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: Tokens.space-3 + 64px + Tokens.space-3;
+            y: 0;
+            width: parent.width - self.x - 140px - Tokens.space-4;
+            height: parent.height;
+            text: row.title;
+            color: parent.focused ? Palette.on-inverse-surface : Palette.on-surface;
+            font-size: Tokens.type-label;
+            font-weight: parent.focused ? Tokens.weight-black : Tokens.weight-bold;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: parent.width - 140px - Tokens.space-4;
+            y: 0;
+            width: 140px;
+            height: parent.height;
+            text: (row.year != "" ? row.year + " · " : "") + (row.kind == "series" ? @tr("Series") : @tr("Movie"));
+            color: parent.focused ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    for provider[i] in root.linkable: Rectangle {
+        property <int> slot: root.row-count + i;
+        property <bool> focused: root.focus-index == self.slot && !root.refresh-focus;
+        x: Tokens.space-7;
+        y: root.list-top + self.slot * Tokens.podcast-row-pitch - root.scroll;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.podcast-row-height;
+        visible: root.list-visible && root.row-visible(self.slot);
+        border-radius: Tokens.radius-pill;
+        background: self.focused ? Palette.inverse-surface : Palette.surface-raised;
+        border-width: self.focused ? 0px : 1px;
+        border-color: Palette.outline;
+        accessible-role: button;
+        accessible-label: "Link " + root.provider-name(provider);
+        animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
+
+        Text {
+            x: Tokens.space-4;
+            y: 0;
+            width: parent.width - 2 * Tokens.space-4;
+            height: parent.height;
+            text: "Link " + root.provider-name(provider);
+            color: parent.focused ? Palette.on-inverse-surface : Palette.on-surface;
+            font-size: Tokens.type-label;
+            font-weight: Tokens.weight-black;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.state == "linking": Rectangle {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.width - 2 * Tokens.space-7;
+        height: Tokens.movie-detail-card-height;
+        border-radius: Tokens.radius-xl;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: 1px;
+        border-color: Palette.outline;
+        accessible-role: groupbox;
+        accessible-label: "Go to " + root.link-url + " and enter " + root.link-code;
+
+        VerticalLayout {
+            padding: Tokens.space-5;
+            spacing: Tokens.space-3;
+            alignment: start;
+            Text {
+                text: "Go to " + root.link-url + " and enter";
+                color: Palette.on-surface;
+font-size: Tokens.type-title;
+                font-family: "Inter Display";
+                font-weight: Tokens.weight-bold;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.link-code;
+                color: Palette.accent;
+                font-size: Tokens.type-display;
+                font-weight: Tokens.weight-black;
+            }
+            Text {
+                // Fixed-width m:ss.
+                text: root.link-seconds > 0
+                    ? "Code expires in " + floor(root.link-seconds / 60) + ":"
+                        + (mod(root.link-seconds, 60) < 10 ? "0" : "") + mod(root.link-seconds, 60)
+                    : "Code expired";
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-body;
+            }
+            for line in root.link-status: Text {
+                text: line;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Refresh pill: the on-screen route to the MENU refresh for remotes
+    // without a MENU key (Down from the last row focuses it). Shown wherever
+    // the key path accepts the refresh (content, empty, error).
+    if root.list-visible: PillChip {
+        x: root.width - self.width - Tokens.space-7;
+        y: Tokens.top-bar-height + Tokens.space-2;
+        width: 148px;
+        height: Tokens.live-action-height;
+        text: @tr("Refresh");
+        focused: root.refresh-focus;
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.state == "linking" ? @tr("BACK · Cancel")
+            : root.state == "loading" ? @tr("BACK · Home")
+            : root.state == "content" ? @tr("OK · Open     ↑ ↓ · Browse     ↓ to end · Refresh     BACK · Home")
+            : @tr("OK · Select     ↓ to end · Refresh     BACK · Home");
+    }
+}

@@ -179,7 +179,7 @@ pub fn stream_url(
 }
 
 /// The `#EXTM3U`-equivalent for a panel: channels plus an empty guide list, so
-/// the same `store`, filter and JSON writer serve both sources.
+/// both sources hand the launcher the same type.
 pub fn to_playlist(channels: Vec<Channel>) -> crate::m3u::Playlist {
     crate::m3u::Playlist {
         channels,
@@ -269,6 +269,8 @@ pub fn parse_live_streams(
             kind: "live".to_string(),
             user_agent: String::new(),
             referrer: String::new(),
+            catchup_days: None,
+            catchup_source: None,
         });
     }
     Some(channels)
@@ -305,6 +307,8 @@ pub fn parse_vod_streams(
             kind: "movie".to_string(),
             user_agent: String::new(),
             referrer: String::new(),
+            catchup_days: None,
+            catchup_source: None,
         });
     }
     Some(channels)
@@ -339,6 +343,8 @@ pub fn parse_series(
             kind: "series".to_string(),
             user_agent: String::new(),
             referrer: String::new(),
+            catchup_days: None,
+            catchup_source: None,
         });
     }
     Some(channels)
@@ -509,14 +515,12 @@ mod tests {
     }
 
     #[test]
-    fn xtream_reuses_the_m3u_channel_type_for_the_shared_store() {
+    fn xtream_reuses_the_m3u_playlist_type() {
         let json = r#"[{"name":"One","stream_id":"1"}]"#;
         let channels = parse_live_streams(json, &creds(), &HashMap::new()).expect("valid array");
         let playlist = to_playlist(channels);
         assert_eq!(playlist.channels.len(), 1);
+        assert_eq!(playlist.channels[0].name, "One");
         assert!(playlist.guides.is_empty());
-        // The same writer the M3U path uses must accept it.
-        let json = crate::m3u::to_json(&playlist, 1);
-        assert!(json.contains("\"One\""));
     }
 }

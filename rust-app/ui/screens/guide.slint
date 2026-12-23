@@ -13,14 +13,17 @@
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
-import { Skeleton } from "../components/media.slint";
-import { RetryPill } from "../components/state.slint";
+import { RetryPill, SkeletonRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
 
 export struct GuideRow {
     name: string,
     url: string,
     program-count: int,
+    // Per block position: ended, and the channel can replay it.
+    catchup: [bool],
+    logo: image,
+    has-logo: bool,
 }
 
 export struct GuideProgram {
@@ -68,10 +71,10 @@ component ProgramBlock inherits Rectangle {
         border-radius: Tokens.radius-md;
         background: root.focused ? Palette.surface-raised
             : (root.program.live ? Palette.surface : Palette.surface-sunken);
-        border-width: root.focused ? 2px : 1px;
+        border-width: root.focused ? Tokens.focus-ring-width : 1px;
         border-color: root.focused ? Palette.accent
             : (root.program.live ? Palette.accent-deep : Palette.outline);
-        animate background { duration: Tokens.focus-duration; }
+        animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
         // Live progress bar along the bottom edge.
         if root.program.live: Rectangle {
@@ -143,7 +146,12 @@ export component GuideScreen inherits FocusScope {
     // The focused block changed: row, position, and the visible timeline width.
     callback focus-moved(int, int, length);
     callback open(string, string);
+    // OK on a replayable past block: row, position.
+    callback guide-catchup(int, int);
 
+    private property <bool> focused-catchup: root.state == "content"
+        && root.focus-row < root.rows.length
+        && root.rows[root.focus-row].catchup[root.focus-col];
     private property <length> grid-left: Tokens.space-7;
     private property <length> channel-column: Tokens.channel-column-width;
     private property <length> row-height: Tokens.row-height;
@@ -151,7 +159,7 @@ export component GuideScreen inherits FocusScope {
     private property <length> viewport: root.height - root.grid-top - Tokens.row-height;
     private property <length> column-viewport: root.width - root.grid-left - root.channel-column - Tokens.space-7;
 
-    init => { root.focus(); root.request(); }
+    init => { root.focus(); root.clamp-focus(); root.request(); }
 
     // The focused row stays roughly centered vertically.
     function fix-scroll() {
@@ -214,6 +222,8 @@ export component GuideScreen inherits FocusScope {
         } else if (event.text == Key.Return) {
             if (root.state == "error") {
                 root.retry();
+            } else if (root.focused-catchup) {
+                root.guide-catchup(root.focus-row, root.focus-col);
             } else if (root.state == "content" && root.focus-row < root.rows.length) {
                 root.open(root.rows[root.focus-row].name, root.rows[root.focus-row].url);
             }
@@ -274,7 +284,10 @@ export component GuideScreen inherits FocusScope {
             text: label;
             color: Palette.on-surface-faint;
             font-size: Tokens.type-micro;
-            visible: self.x > -root.guide-slot-width / 2 && self.x < root.column-viewport;
+            // Fully-inside only: a half-out label used to draw past the
+            // ruler origin into the header/channel-chips zone.
+            visible: i * root.guide-slot-width - root.column-scroll >= 0px
+                && i * root.guide-slot-width - root.column-scroll + Tokens.ruler-label-width <= root.column-viewport;
         }
     }
 
@@ -305,10 +318,27 @@ export component GuideScreen inherits FocusScope {
                 accessible-label: row.name;
                 accessible-item-selected: i == root.focus-row;
 
-                Text {
+                if row.has-logo: Rectangle {
                     x: Tokens.space-3;
+                    y: (parent.height - 20px) / 2;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 10px;
+                    clip: true;
+                    background: Palette.surface-sunken;
+                    Image {
+                        x: 2px;
+                        y: 2px;
+                        width: 16px;
+                        height: 16px;
+                        source: row.logo;
+                        image-fit: contain;
+                    }
+                }
+                Text {
+                    x: row.has-logo ? Tokens.space-3 + 26px : Tokens.space-3;
                     y: 0;
-                    width: parent.width - Tokens.space-3 - Tokens.space-2;
+                    width: parent.width - (row.has-logo ? Tokens.space-3 + 26px : Tokens.space-3) - Tokens.space-2;
                     height: parent.height;
                     text: row.name;
                     color: i == root.focus-row ? Palette.on-surface : Palette.on-surface-dim;
@@ -348,15 +378,20 @@ export component GuideScreen inherits FocusScope {
             for program in root.programs: ProgramBlock {
                 program: program;
                 focused: program.row == root.focus-row && program.position == root.focus-col;
-                x: program.x - root.column-scroll;
+                // Geometry clamping instead of clip: no extra GPU layer. A
+                // block is cut exactly at the timeline boundary by shrinking
+                // x/width — its left overflow used to draw over the channel-
+                // chips column (this container stacks on top of it), its
+                // right overflow past the timeline edge.
+                x: max(0px, program.x - root.column-scroll);
                 y: program.row * root.row-height - root.row-scroll + Tokens.block-y-offset;
-                width: program.width;
+                width: max(0px, min(program.width + min(0px, program.x - root.column-scroll),
+                    root.column-viewport - max(0px, program.x - root.column-scroll)));
                 height: root.row-height - Tokens.block-height-pad;
-                // Geometry hiding instead of clip: no extra GPU layer.
-                visible: program.row * root.row-height - root.row-scroll > -root.row-height
-                    && program.row * root.row-height - root.row-scroll < root.viewport
+                visible: program.x - root.column-scroll < root.column-viewport
                     && program.x - root.column-scroll + program.width > 0px
-                    && program.x - root.column-scroll < root.column-viewport;
+                    && program.row * root.row-height - root.row-scroll > -root.row-height
+                    && program.row * root.row-height - root.row-scroll < root.viewport;
             }
         }
 
@@ -371,20 +406,17 @@ export component GuideScreen inherits FocusScope {
     }
 
     // Data states, exactly one at a time. They share the grid area.
-    if root.state == "loading": Rectangle {
-        accessible-role: progress-indicator;
-        accessible-label: @tr("Loading guide");
+    if root.state == "loading": SkeletonRow {
         x: root.grid-left;
         y: root.grid-top;
         width: root.width - 2 * root.grid-left;
         height: root.viewport;
-            for i in [0, 1, 2, 3, 4, 5]: Skeleton {
-            x: 0;
-            y: i * root.row-height;
-            width: parent.width;
-            height: Tokens.row-height;
-            skeleton-radius: Tokens.radius-md;
-        }
+        label: @tr("Loading guide");
+        skeleton-count: 6;
+        skeleton-columns: 1;
+        skeleton-width: root.width - 2 * root.grid-left;
+        skeleton-height: Tokens.row-height;
+        skeleton-gap: root.row-height - Tokens.row-height;
     }
 
     if root.state == "empty": Rectangle {
@@ -393,7 +425,7 @@ export component GuideScreen inherits FocusScope {
         width: root.width - 2 * root.grid-left;
         height: root.viewport;
         border-radius: Tokens.radius-xl;
-        background: Palette.surface;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
         border-width: 1px;
         border-color: Palette.outline;
         VerticalLayout {
@@ -428,7 +460,7 @@ export component GuideScreen inherits FocusScope {
         width: root.width - 2 * root.grid-left;
         height: root.viewport;
         border-radius: Tokens.radius-xl;
-        background: Palette.surface;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
         border-width: 1px;
         border-color: Palette.outline;
         VerticalLayout {
@@ -437,7 +469,7 @@ export component GuideScreen inherits FocusScope {
             alignment: center;
             spacing: Tokens.space-3;
             Text {
-                text: @tr("Couldn't load the guide");
+                text: @tr("Couldn’t load the guide");
                 color: Palette.on-surface;
                 font-size: Tokens.type-heading;
                 font-weight: Tokens.weight-bold;
@@ -462,6 +494,7 @@ export component GuideScreen inherits FocusScope {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
         hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
+            : root.focused-catchup ? @tr("OK · Watch from start     ← → ↑ ↓ · Move     BACK · Home")
             : root.state == "content" ? @tr("OK · Watch     ← → ↑ ↓ · Move     BACK · Home")
             : @tr("BACK · Home");
     }

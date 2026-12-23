@@ -1,153 +1,155 @@
-// Dock iconography: one component, every dock destination, drawn from plain
-// rectangles and bordered circles only — no image assets, no Paths, no
-// transforms (the software renderer degrades those) — so every renderer tier
-// draws them identically.
+// Dock iconography: real stroke-based glyph geometry from the Lucide icon
+// set v1.96.0 (ISC license; icons derived from Feather are additionally MIT),
+// rendered through Slint `Path` elements — no image assets, no transforms.
+// This replaces the hand-drawn rect/circle glyphs (user-rejected: not real
+// tvOS-style iconography).
 //
-// Sizing: draw inside a 28x28 box (the caller positions it); every shape is
-// placed in those coordinates. `icon` names match DockEntry.screen values;
-// "app" is the generic package-launch tile.
+// Style: monochrome thin-line glyphs on Lucide's 24x24 design grid. The
+// caller sizes a square box; Slint fits the viewbox into (size - stroke) and
+// insets by half the stroke (Path::fitted_path_events), so every glyph keeps
+// its proportions at any tile size, mini dock included. `stroke-width` scales
+// with the box (`s`), floored so the mini dock does not fade to hairlines.
+//
+// Renderer note: the software tier only rasterizes Path elements with the
+// `software-renderer-path` feature enabled (rust-app/Cargo.toml); it gates
+// `i-slint-core/path` + zeno/lyon_path in one go. Host check:
+// `HIGH_TV_RENDERER=software` runs this tier on the PC. `icon` names match
+// DockEntry.screen values; "app" is the generic package-launch tile.
 
 import { Palette } from "../palette.slint";
+
+// One Lucide glyph: stroked SVG path data on the 24-unit grid.
+component LucideGlyph inherits Path {
+    in property <color> ink;
+    in property <string> d;
+    commands: root.d;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: root.ink;
+    // Shared stroke weight on the 28-unit box, floored like the dock strips.
+    stroke-width: max(1.5px, 1.75 * (self.width / 28));
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    anti-alias: true;
+}
 
 export component DockIcon inherits Rectangle {
     in property <string> icon: "";
     in property <color> icon-color: Palette.on-surface-dim;
+    // One design unit of the 28x28 grid, so the icon scales with its box.
+    private property <length> u: self.width / 28;
     background: transparent;
 
-    // live: broadcast — outer ring + solid dot.
-    if root.icon == "live": Rectangle {
-        x: 3px; y: 3px; width: 22px; height: 22px;
-        border-radius: self.width / 2;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 10px; height: 10px;
-            border-radius: self.width / 2;
-            background: root.icon-color;
-        }
+    // live: tv — antenna over a screen (Lucide `tv`).
+    if root.icon == "live": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M17 2l-5 5-5-5 M4 7H20A2 2 0 0 1 22 9V20A2 2 0 0 1 20 22H4A2 2 0 0 1 2 20V9A2 2 0 0 1 4 7Z";
     }
 
-    // guide: calendar — page with binding rings and a marked day.
-    if root.icon == "guide": Rectangle {
-        x: 4px; y: 4px; width: 20px; height: 20px;
-        border-radius: 3px;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle { x: 8px; y: 10px; width: 12px; height: 5px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 7px; y: 1px; width: 2px; height: 6px; background: root.icon-color; }
-        Rectangle { x: 19px; y: 1px; width: 2px; height: 6px; background: root.icon-color; }
+    // guide: calendar-days (Lucide).
+    if root.icon == "guide": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M8 2v3 M16 2v3 M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z M3 9h18 M8 13h.01 M12 13h.01 M16 13h.01 M8 17h.01 M12 17h.01 M16 17h.01";
     }
 
-    // radio: equalizer — four bars, varied heights.
-    if root.icon == "radio": Rectangle {
-        x: 2px; y: 8px; width: 4px; height: 12px; border-radius: 2px; background: root.icon-color;
-        Rectangle { x: 8.5px; y: 4px; width: 4px; height: 20px; border-radius: 2px; background: root.icon-color; }
-        Rectangle { x: 15px; y: 6px; width: 4px; height: 16px; border-radius: 2px; background: root.icon-color; }
-        Rectangle { x: 21.5px; y: 2px; width: 4px; height: 24px; border-radius: 2px; background: root.icon-color; }
+    // radio: broadcast waves around a dot (Lucide `radio`).
+    if root.icon == "radio": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M16.247 7.761a6 6 0 0 1 0 8.478 M19.075 4.933a10 10 0 0 1 0 14.134 M4.925 19.067a10 10 0 0 1 0-14.134 M7.753 16.239a6 6 0 0 1 0-8.478 M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0";
     }
 
-    // movies: film frame with sprocket marks.
-    if root.icon == "movies": Rectangle {
-        x: 2px; y: 6px; width: 24px; height: 16px;
-        border-radius: 2px;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle { x: 6px; y: 17px; width: 4px; height: 3px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 12px; y: 17px; width: 4px; height: 3px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 18px; y: 17px; width: 4px; height: 3px; border-radius: 1px; background: root.icon-color; }
+    // movies: film strip (Lucide `film`).
+    if root.icon == "movies": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z M7 3v18 M3 7.5h4 M3 12h18 M3 16.5h4 M17 3v18 M17 7.5h4 M17 16.5h4";
     }
 
-    // podcasts: microphone — capsule, stem, base.
-    if root.icon == "podcasts": Rectangle {
-        x: 9px; y: 3px; width: 10px; height: 14px;
-        border-radius: 5px;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle { x: 13px; y: 17px; width: 2px; height: 5px; background: root.icon-color; }
-        Rectangle { x: 7px; y: 22px; width: 14px; height: 2px; border-radius: 1px; background: root.icon-color; }
+    // streams: magnet (Lucide).
+    if root.icon == "streams": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M12 15l4 4 M2.352 10.648a1.205 1.205 0 0 0 0 1.704l2.296 2.296a1.205 1.205 0 0 0 1.704 0l6.029-6.029a1 1 0 1 1 3 3l-6.029 6.029a1.205 1.205 0 0 0 0 1.704l2.296 2.296a1.205 1.205 0 0 0 1.704 0l6.365-6.367A1 1 0 0 0 8.716 4.282z M5 8l4 4";
     }
 
-    // sports: ball — ring with an offset inner ring.
-    if root.icon == "sports": Rectangle {
-        x: 4px; y: 4px; width: 20px; height: 20px;
-        border-radius: self.width / 2;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle {
-            x: 10px; y: 10px; width: 8px; height: 8px;
-            border-radius: self.width / 2;
-            border-width: 2px;
-            border-color: root.icon-color;
-        }
+    // watchlist: bookmark (Lucide).
+    if root.icon == "watchlist": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z";
     }
 
-    // weather: sun — ring with four rays.
-    if root.icon == "weather": Rectangle {
-        x: 8px; y: 8px; width: 12px; height: 12px;
-        border-radius: self.width / 2;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle { x: 13px; y: 1px; width: 2px; height: 5px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 13px; y: 22px; width: 2px; height: 5px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 1px; y: 13px; width: 5px; height: 2px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 22px; y: 13px; width: 5px; height: 2px; border-radius: 1px; background: root.icon-color; }
+    // podcasts: podcast waves over a capsule (Lucide `podcast`).
+    if root.icon == "podcasts": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M12 17v4 M18 11a6 6 0 0 0-3-5.197 M2 11a10 10 0 0 1 5-8.662 M22 11a10 10 0 0 0-5-8.662 M6 11a6 6 0 0 1 3-5.197 M9 21h6 M12 9H12A2 2 0 0 1 14 11V15A2 2 0 0 1 12 17H12A2 2 0 0 1 10 15V11A2 2 0 0 1 12 9Z";
     }
 
-    // subtitles: caption box with two text marks.
-    if root.icon == "subtitles": Rectangle {
-        x: 2px; y: 5px; width: 24px; height: 18px;
-        border-radius: 3px;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle { x: 6px; y: 17px; width: 6px; height: 3px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 14px; y: 17px; width: 6px; height: 3px; border-radius: 1px; background: root.icon-color; }
+    // sports: trophy (Lucide).
+    if root.icon == "sports": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2 M14 14.66V17a1 1 0 0 0 1 1 2 2 0 0 1 2 2v2 M17.916 10H19.5A2.5 2.5 0 0 0 22 7.5V5a1 1 0 0 0-1-1h-3 M4 22h16 M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z M6.084 10H4.5A2.5 2.5 0 0 1 2 7.5V5a1 1 0 0 1 1-1h3";
     }
 
-    // search: magnifier — ring with a stub handle. No rotation: the software
-    // renderer degrades transforms, and a vertical handle reads the same.
-    if root.icon == "search": Rectangle {
-        x: 3px; y: 3px; width: 15px; height: 15px;
-        border-radius: self.width / 2;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle { x: 16px; y: 15px; width: 3px; height: 9px; border-radius: 1.5px; background: root.icon-color; }
+    // weather: cloud-sun (Lucide).
+    if root.icon == "weather": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M12 2v2 M4.93 4.93l1.41 1.41 M20 12h2 M19.07 4.93l-1.41 1.41 M15.947 12.65a4 4 0 0 0-5.925-4.128 M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6";
     }
 
-    // apps: 2x2 grid of squares.
-    if root.icon == "apps": Rectangle {
-        x: 3px; y: 3px; width: 10px; height: 10px; border-radius: 2px; background: root.icon-color;
-        Rectangle { x: 15px; y: 3px; width: 10px; height: 10px; border-radius: 2px; background: root.icon-color; }
-        Rectangle { x: 3px; y: 15px; width: 10px; height: 10px; border-radius: 2px; background: root.icon-color; }
-        Rectangle { x: 15px; y: 15px; width: 10px; height: 10px; border-radius: 2px; background: root.icon-color; }
+    // subtitles: captions box (Lucide `captions`).
+    if root.icon == "subtitles": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M5 5H19A2 2 0 0 1 21 7V17A2 2 0 0 1 19 19H5A2 2 0 0 1 3 17V7A2 2 0 0 1 5 5Z M7 15h4m4 0h2M7 11h2m4 0h4";
     }
 
-    // settings: three slider lines with offset knobs.
-    if root.icon == "settings": Rectangle {
-        Rectangle { x: 5px; y: 5px; width: 18px; height: 2px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 5px; y: 13px; width: 18px; height: 2px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 5px; y: 21px; width: 18px; height: 2px; border-radius: 1px; background: root.icon-color; }
-        Rectangle { x: 11px; y: 3px; width: 6px; height: 6px; border-radius: self.width / 2; background: root.icon-color; }
-        Rectangle { x: 7px; y: 11px; width: 6px; height: 6px; border-radius: self.width / 2; background: root.icon-color; }
-        Rectangle { x: 15px; y: 19px; width: 6px; height: 6px; border-radius: self.width / 2; background: root.icon-color; }
+    // search: magnifier (Lucide).
+    if root.icon == "search": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M21 21l-4.34-4.34 M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0";
     }
 
-    // launcher-settings: power — ring with a line breaking the top.
-    if root.icon == "launcher-settings": Rectangle {
-        x: 6px; y: 8px; width: 16px; height: 16px;
-        border-radius: self.width / 2;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle { x: 13px; y: 2px; width: 2px; height: 9px; border-radius: 1px; background: root.icon-color; }
+    // apps: layout-grid (Lucide).
+    if root.icon == "apps": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M4 3H9A1 1 0 0 1 10 4V9A1 1 0 0 1 9 10H4A1 1 0 0 1 3 9V4A1 1 0 0 1 4 3Z M15 3H20A1 1 0 0 1 21 4V9A1 1 0 0 1 20 10H15A1 1 0 0 1 14 9V4A1 1 0 0 1 15 3Z M15 14H20A1 1 0 0 1 21 15V20A1 1 0 0 1 20 21H15A1 1 0 0 1 14 20V15A1 1 0 0 1 15 14Z M4 14H9A1 1 0 0 1 10 15V20A1 1 0 0 1 9 21H4A1 1 0 0 1 3 20V15A1 1 0 0 1 4 14Z";
     }
 
-    // app: generic package tile — box with an inner block.
-    if root.icon == "app": Rectangle {
-        x: 5px; y: 5px; width: 18px; height: 18px;
-        border-radius: 4px;
-        border-width: 2px;
-        border-color: root.icon-color;
-        Rectangle { x: 10px; y: 10px; width: 8px; height: 8px; border-radius: 2px; background: root.icon-color; }
+    // settings: gear (Lucide `settings`).
+    if root.icon == "settings": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
+    }
+
+    // launcher-settings: sliders-horizontal (Lucide).
+    if root.icon == "launcher-settings": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M10 5H3 M12 19H3 M14 3v4 M16 17v4 M21 12h-9 M21 19h-5 M21 5h-7 M8 10v4 M8 12H3";
+    }
+
+    // folder: tab over a body (Lucide `folder`).
+    if root.icon == "folder": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z";
+    }
+
+    // app: generic package tile — app-window (Lucide).
+    if root.icon == "app": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M4 4H20A2 2 0 0 1 22 6V18A2 2 0 0 1 20 20H4A2 2 0 0 1 2 18V6A2 2 0 0 1 4 4Z M14 4v4 M18 4v4 M2 8h20";
     }
 }

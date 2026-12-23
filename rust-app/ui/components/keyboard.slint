@@ -1,4 +1,5 @@
 // Shared on-screen keyboard: 10 x 4 keys (A-Z, 0-9, DEL, CLR, space, hyphen).
+// With `case-toggle` (and 11 columns) a 41st key switches letter case.
 // The screen owns zone/focus state; this component renders the keys and
 // exposes the key under the current cursor. OK is handled by the screen
 // (it decides what typing a key means), so both Search and Radio reuse it.
@@ -19,14 +20,14 @@ component KeyCap inherits Rectangle {
     background: root.focused ? Palette.inverse-surface : Palette.surface-sunken;
     border-width: root.focused ? 0px : 1px;
     border-color: Palette.outline;
-    animate background { duration: Tokens.focus-duration; }
+    animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
     Text {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
-        text: root.label;
+        text: root.label == " " ? @tr("SPACE") : root.label;
         color: root.focused ? Palette.on-inverse-surface : Palette.on-surface-dim;
         font-size: Tokens.type-label;
         font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
@@ -39,28 +40,59 @@ export component Keyboard inherits Rectangle {
     // True while the keyboard owns D-pad focus (keys show the white pill).
     in property <bool> active;
     in property <int> columns: 10;
+    // The parent screen's width: the pitch compresses against it so all
+    // columns stay on-screen on narrow windows. (The keyboard's own width is
+    // derived from the pitch, so it cannot be used here.)
+    in property <length> available-width;
     in property <int> focus-row: 0;
     in property <int> focus-col: 0;
+    // Opt-in 41st key; the consumer flips `lowercase` when it is pressed
+    // (it emits "ABC" in either case). Such consumers set `columns: 11`.
+    in property <bool> case-toggle;
+    in-out property <bool> lowercase;
     out property <string> focused-key: root.keys[root.focus-row * root.columns + root.focus-col];
 
-    width: Tokens.layout-keyboard-width;
+    // Width tracks the responsive key pitch: exactly the reference 861px on
+    // the 960dp window, narrower on small windows (854dp boxes) so all ten
+    // columns stay on-screen.
+    width: (root.columns - 1) * root.key-pitch-x + Tokens.key-cap-width;
     height: Tokens.layout-keyboard-height;
     background: transparent;
 
     private property <int> key-rows: 4;
-    private property <length> key-pitch-x: Tokens.key-pitch-x;
+    // Key pitch compresses to the available width before keys ever overlap:
+    // exactly 87px at 960dp, floored at the key-cap width so caps never
+    // collide.
+    private property <length> key-pitch-x: max(Tokens.key-cap-width,
+        min(Tokens.key-pitch-x,
+            (root.available-width - 2 * Tokens.space-7 - Tokens.key-cap-width)
+                / max(root.columns - 1, 1)));
     private property <length> key-pitch-y: Tokens.key-pitch-y;
-    private property <[string]> keys: [
+    private property <[string]> upper-keys: [
         "A", "B", "C", "D", "E", "F", "G", "H", "I", "J",
         "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T",
         "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3",
         "4", "5", "6", "7", "8", "9", "DEL", "CLR", " ", "-"
     ];
+    private property <[string]> upper-toggle-keys: [
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J",
+        "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T",
+        "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3",
+        "4", "5", "6", "7", "8", "9", "DEL", "CLR", " ", "-", "ABC"
+    ];
+    private property <[string]> lower-toggle-keys: [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j",
+        "k", "l", "m", "n", "o", "p", "q", "r", "s", "t",
+        "u", "v", "w", "x", "y", "z", "0", "1", "2", "3",
+        "4", "5", "6", "7", "8", "9", "DEL", "CLR", " ", "-", "ABC"
+    ];
+    private property <[string]> keys: !root.case-toggle ? root.upper-keys
+        : root.lowercase ? root.lower-toggle-keys : root.upper-toggle-keys;
 
     for key[row-col] in root.keys: KeyCap {
         x: Math.mod(row-col, root.columns) * root.key-pitch-x;
         y: Math.floor(row-col / root.columns) * root.key-pitch-y;
-        label: key;
+        label: key == "ABC" && !root.lowercase ? "abc" : key;
         focused: root.active
             && root.focus-row == Math.floor(row-col / root.columns)
             && root.focus-col == Math.mod(row-col, root.columns);

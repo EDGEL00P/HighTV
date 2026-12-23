@@ -5,7 +5,7 @@
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
-import { RetryPill } from "../components/state.slint";
+import { ErrorRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
 
 export struct WeatherDay {
@@ -114,48 +114,13 @@ export component WeatherScreen inherits FocusScope {
         }
     }
 
-    if root.state == "error": Rectangle {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        Rectangle {
-            x: Tokens.space-7;
-            y: Tokens.layout-body-y;
-            width: parent.width - 2 * Tokens.space-7;
-            height: Tokens.movie-detail-card-height;
-            border-radius: Tokens.radius-xl;
-            background: Palette.surface;
-            border-width: 1px;
-            border-color: Palette.outline;
-            accessible-role: groupbox;
-            accessible-label: @tr("Couldn't load weather");
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-title;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-title-height;
-                text: @tr("Couldn't load the forecast");
-                color: Palette.on-surface;
-                font-size: Tokens.type-title;
-                font-weight: Tokens.weight-bold;
-            }
-            Text {
-                x: Tokens.error-text-x;
-                y: Tokens.error-text-y-message;
-                width: parent.width - Tokens.card-text-inset;
-                height: Tokens.card-message-height;
-                text: root.error;
-                color: Palette.on-surface-faint;
-                font-size: Tokens.type-caption;
-                overflow: elide;
-            }
-            RetryPill {
-                x: Tokens.retry-button-x;
-                y: Tokens.retry-button-y;
-                focused: true;
-            }
-        }
+    if root.state == "error": ErrorRow {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.width - 2 * Tokens.space-7;
+        title: @tr("Couldn’t load the forecast");
+        message: root.error;
+        retry-focused: true;
     }
 
     if root.state == "content": Rectangle {
@@ -233,7 +198,7 @@ export component WeatherScreen inherits FocusScope {
             width: Tokens.weather-day-width;
             height: Tokens.weather-day-height;
             border-radius: Tokens.radius-xl;
-            background: Palette.surface;
+            background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
             border-width: 1px;
             border-color: Palette.outline;
             accessible-role: groupbox;

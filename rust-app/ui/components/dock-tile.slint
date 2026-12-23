@@ -1,0 +1,59 @@
+// A home dock tile inside the dock's glass strip: icon over label with no card
+// of its own. Focus adds a soft fill, the ring and a small grow that stays
+// inside the strip (no halo).
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { DockIcon } from "dock-icon.slint";
+
+export component DockTile inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> focused;
+    private property <length> icon-size: min(28px, round(root.height / 1px * 0.42) * 1px);
+
+    accessible-role: button;
+    accessible-label: root.label;
+    background: transparent;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.focused ? parent.width * Tokens.shelf-focus-scale : parent.width;
+        height: root.focused ? parent.height * Tokens.shelf-focus-scale : parent.height;
+        animate width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        border-radius: Tokens.radius-lg;
+        background: root.focused ? Palette.surface : transparent;
+        border-width: root.focused ? Tokens.focus-ring-width : 0px;
+        border-color: Palette.focus-ring;
+
+        VerticalLayout {
+            alignment: center;
+            padding-left: Tokens.tile-padding;
+            padding-right: Tokens.tile-padding;
+            spacing: 2px;
+            // A fixed-size child needs its own row to sit centred.
+            HorizontalLayout {
+                alignment: center;
+                DockIcon {
+                    width: root.icon-size;
+                    height: root.icon-size;
+                    icon-color: Tokens.icon-tint ? Palette.accent
+                        : root.focused ? Palette.on-surface : Palette.on-surface-dim;
+                    icon: root.icon;
+                }
+            }
+            // tvOS dock language: icons only; the label appears on the focused
+            // tile, where the ring gives it room. Accessibility keeps the name.
+            if root.focused: Text {
+                text: root.label;
+                color: Palette.on-surface;
+                font-size: Tokens.type-label;
+                font-weight: Tokens.weight-bold;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}

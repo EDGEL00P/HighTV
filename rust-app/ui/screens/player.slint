@@ -24,6 +24,8 @@ export component PlayerScreen inherits FocusScope {
     in property <bool> paused: false;
     // Transient seek/volume feedback; Rust clears it (see PLAYER_OSD_MS).
     in property <string> osd: "";
+    // 0-100 for a volume OSD; negative when the OSD is about something else.
+    in property <float> volume-level: -1;
 
     callback back();
     callback toggle-pause();
@@ -91,10 +93,31 @@ export component PlayerScreen inherits FocusScope {
         y: root.height - Tokens.player-scrim-height - Tokens.space-4 - 4px;
         width: root.width - 2 * Tokens.space-7;
         height: 4px;
+        // Seek/volume feedback: the bar glows while the OSD is up.
+        Rectangle {
+            x: -Tokens.space-1;
+            y: -Tokens.space-1;
+            width: parent.width + 2 * Tokens.space-1;
+            height: parent.height + 2 * Tokens.space-1;
+            border-radius: self.height / 2;
+            background: Palette.accent-halo-rim;
+            opacity: root.osd != "" ? 1.0 : 0.0;
+            animate opacity { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
+        }
         ProgressBar {
             width: parent.width;
             height: parent.height;
             value: root.progress;
+        }
+        // Thumb at the playhead.
+        Rectangle {
+            x: parent.width * max(0.0, min(1.0, root.progress)) - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            border-radius: self.width / 2;
+            background: Palette.on-surface;
+            accessible-role: none;
         }
     }
 
@@ -117,6 +140,21 @@ export component PlayerScreen inherits FocusScope {
         width: root.width;
         height: root.height;
         background: Palette.video-scrim;
+        // Pause glyph: two rounded bars in a glass circle above the label.
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height / 2 - 24px - Tokens.space-2 - self.height;
+            width: 64px;
+            height: 64px;
+            border-radius: self.width / 2;
+            background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+            border-width: 1px;
+            border-color: Palette.glass-edge;
+            accessible-role: image;
+            accessible-label: @tr("Paused");
+            Rectangle { x: 22px; y: 20px; width: 7px; height: 24px; border-radius: 3px; background: Palette.on-surface; }
+            Rectangle { x: 35px; y: 20px; width: 7px; height: 24px; border-radius: 3px; background: Palette.on-surface; }
+        }
         Text {
             x: 0;
             y: root.height / 2 - 24px;
@@ -124,7 +162,8 @@ export component PlayerScreen inherits FocusScope {
             height: 48px;
             text: @tr("Paused");
             color: Palette.on-surface;
-            font-size: Tokens.type-title;
+font-size: Tokens.type-title;
+            font-family: "Inter Display";
             font-weight: Tokens.weight-black;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -140,10 +179,34 @@ export component PlayerScreen inherits FocusScope {
         height: 48px;
         text: root.osd;
         color: Palette.on-surface;
-        font-size: Tokens.type-title;
+font-size: Tokens.type-title;
+        font-family: "Inter Display";
         font-weight: Tokens.weight-black;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+
+    // Volume bar under the OSD line. Always present so it can fade both ways.
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height / 2 + 92px;
+        width: 240px;
+        height: 6px;
+        border-radius: self.height / 2;
+        background: Palette.track;
+        opacity: root.state == "playing" && root.osd != "" && root.volume-level >= 0 ? 1.0 : 0.0;
+        animate opacity { duration: Tokens.motion-reduce ? 0ms : 200ms; }
+        accessible-role: progress-indicator;
+        accessible-label: @tr("Volume");
+        accessible-value: root.volume-level >= 0 ? round(root.volume-level) : "";
+        Rectangle {
+            x: 0;
+            width: parent.width * max(0.0, min(1.0, root.volume-level / 100));
+            height: parent.height;
+            border-radius: self.height / 2;
+            background: Palette.accent;
+            animate width { duration: Tokens.motion-reduce ? 0ms : 200ms; }
+        }
     }
 
     // Bottom scrim so the title and hint stay readable over bright frames.
@@ -177,6 +240,27 @@ export component PlayerScreen inherits FocusScope {
         font-size: Tokens.type-body;
     }
 
+    // Pulsing dots: each one trails the previous. animation-tick() keeps frames
+    // coming only while this exists.
+    if root.state == "loading": Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: 48px;
+        height: 10px;
+        accessible-role: progress-indicator;
+        accessible-label: @tr("Opening…");
+        for i in 3: Rectangle {
+            x: i * 19px;
+            y: 0;
+            width: 10px;
+            height: 10px;
+            border-radius: self.width / 2;
+            background: Palette.on-surface;
+            opacity: Tokens.motion-reduce ? 1.0
+                    : 0.25 + 0.75 * max(0.0, sin((animation-tick() / 1ms * 0.3 - i * 60) * 1deg));
+        }
+    }
+
     if root.state == "idle": Text {
         x: Tokens.space-7;
         y: Tokens.player-title-y;
@@ -196,11 +280,11 @@ export component PlayerScreen inherits FocusScope {
         width: Tokens.player-error-card-width;
         height: Tokens.player-error-card-height;
         border-radius: Tokens.radius-xl;
-        background: Palette.surface;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
         border-width: 1px;
         border-color: Palette.outline;
         accessible-role: groupbox;
-        accessible-label: @tr("Couldn't play this channel");
+        accessible-label: @tr("Couldn’t play this channel");
         Text {
             x: Tokens.space-5;
             y: Tokens.space-4;
@@ -216,7 +300,7 @@ export component PlayerScreen inherits FocusScope {
             y: Tokens.space-4 + Tokens.type-caption + Tokens.space-2;
             width: parent.width - Tokens.space-5 * 2;
             height: Tokens.type-heading * 1.5;
-            text: @tr("Couldn't play this channel");
+            text: @tr("Couldn’t play this channel");
             color: Palette.on-surface;
             font-size: Tokens.type-heading;
             font-weight: Tokens.weight-bold;
@@ -234,7 +318,7 @@ export component PlayerScreen inherits FocusScope {
         }
         RetryPill {
             x: Tokens.space-5;
-            y: parent.height - Tokens.retry-button-y - Tokens.space-4;
+            y: parent.height - Tokens.retry-button-height - Tokens.space-4;
             focused: true;
         }
     }
@@ -243,6 +327,7 @@ export component PlayerScreen inherits FocusScope {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
         hints: root.state == "error" ? @tr("OK · Retry     BACK · Close")
+            : root.state == "playing" && root.paused ? @tr("OK · Play     LEFT/RIGHT · Seek     UP/DOWN · Volume     BACK · Close")
             : root.state == "playing" ? @tr("OK · Pause     LEFT/RIGHT · Seek     UP/DOWN · Volume     BACK · Close")
             : @tr("BACK · Close");
     }

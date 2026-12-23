@@ -1,0 +1,37 @@
+// A focusable pill chip: filter chips and preview-pane actions. The screen owns
+// focus and keys; this only draws the states.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+
+export component PillChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> focused;
+    in property <TextHorizontalAlignment> text-alignment: center;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected || root.focused;
+
+    border-radius: Tokens.radius-pill;
+    background: root.focused ? Palette.inverse-surface : Palette.surface-sunken;
+    border-width: root.focused ? Tokens.focus-ring-width : root.selected ? 2px : 1px;
+    border-color: root.focused ? Palette.focus-ring
+        : root.selected ? Palette.accent : Palette.outline;
+    animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
+
+    Text {
+        x: Tokens.space-3;
+        y: 0;
+        width: parent.width - 2 * Tokens.space-3;
+        height: parent.height;
+        text: root.text;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+        font-size: Tokens.type-caption;
+        font-weight: root.selected ? Tokens.weight-black : Tokens.weight-bold;
+        horizontal-alignment: root.text-alignment;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

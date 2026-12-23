@@ -3,5 +3,14 @@
 use slint::ComponentHandle;
 
 fn main() {
-    hightv_app::create_ui(hightv_app::INDEX_URL, None, None).run().unwrap();
+    // HIGH_TV_RENDERER=software pins the software tier on host, so renderer
+    // tiers that only degrade on the emulator (it falls back to skia) can be
+    // gated visually on the PC — e.g. Path glyphs.
+    let preferred = std::env::var("HIGH_TV_RENDERER").ok().filter(|r| {
+        ["skia", "femtovg", "software"].contains(&r.as_str())
+    });
+    let renderer = preferred.as_deref();
+    hightv_app::create_ui(hightv_app::INDEX_URL, None, renderer)
+        .run()
+        .unwrap();
 }

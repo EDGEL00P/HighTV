@@ -6,26 +6,44 @@ import { Palette } from "../palette.slint";
 // Right-aligned clock; the parent pins it to the top-right corner.
 export component ClockMark inherits Rectangle {
     in property <string> clock-text;
+    // Only the home top bar passes a date; shown when the user asks for it.
+    in property <string> date-text;
+    private property <bool> thin: Tokens.clock-style == "thin";
 
     width: Tokens.clock-mark-width;
     height: Tokens.clock-mark-height;
     background: transparent;
 
-    Text {
+    time := Text {
         x: parent.width - self.width;
         y: Tokens.clock-mark-y;
         text: root.clock-text;
         color: Palette.on-surface;
-        font-size: Tokens.type-clock;
-        font-weight: Tokens.weight-bold;
+        // Regular is the lightest bundled Inter weight.
+        font-size: root.thin ? Tokens.type-clock * 1.35 : Tokens.type-clock;
+        font-weight: root.thin ? Tokens.weight-regular : Tokens.weight-bold;
+    }
+
+    if Tokens.clock-show-date && root.date-text != "": Text {
+        x: time.x - self.width - Tokens.space-3;
+        y: time.y;
+        height: time.height;
+        text: root.date-text;
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-body;
+        vertical-alignment: center;
     }
 }
 
 // Brand mark on the left, bold clock on the right.
 export component TopBar inherits Rectangle {
     in property <string> clock-text;
+    in property <string> date-text;
     in property <bool> show-brand: true;
     in property <bool> show-clock: true;
+    // Ambient mode dims the two halves separately.
+    in property <float> brand-opacity: 1;
+    in property <float> clock-opacity: 1;
 
     accessible-role: banner;
     accessible-label: @tr("Top bar");
@@ -41,6 +59,8 @@ export component TopBar inherits Rectangle {
         height: Tokens.top-bar-brand-height;
         spacing: Tokens.top-bar-brand-spacing;
         alignment: start;
+        opacity: root.brand-opacity;
+        animate opacity { duration: Tokens.motion-reduce ? 0ms : Tokens.idle-fade-duration; }
         HorizontalLayout {
             width: 24px;
             height: 32px;
@@ -66,7 +86,10 @@ export component TopBar inherits Rectangle {
         x: root.width - self.width - Tokens.space-7;
         y: 0;
         clock-text: root.clock-text;
+        date-text: root.date-text;
         visible: root.show-clock;
+        opacity: root.clock-opacity;
+        animate opacity { duration: Tokens.motion-reduce ? 0ms : Tokens.idle-fade-duration; }
     }
 }
 

@@ -10,8 +10,6 @@
 
 use std::collections::HashMap;
 
-use crate::json::escape;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Channel {
     pub name: String,
@@ -28,6 +26,13 @@ pub struct Channel {
     pub kind: String,
     pub user_agent: String,
     pub referrer: String,
+    /// Catch-up depth in days, when the playlist advertises one.
+    pub catchup_days: Option<u32>,
+    /// The `catchup-source` URL template, placeholders (`${start}`, `${end}`,
+    /// `${offset}`) left unsubstituted. `catchup_source.is_some()` means the
+    /// channel supports catch-up; `catchup_days` gives the depth when
+    /// advertised.
+    pub catchup_source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -163,6 +168,8 @@ pub fn parse(text: &str) -> Playlist {
                 kind: classify(line, &name).to_string(),
                 user_agent,
                 referrer,
+                catchup_days: catchup_days(&entry.attrs),
+                catchup_source: entry.attrs.get("catchup-source").filter(|source| !source.is_empty()).cloned(),
                 name,
             });
             headers = (String::new(), String::new());
@@ -172,51 +179,16 @@ pub fn parse(text: &str) -> Playlist {
     playlist
 }
 
-/// Serialise the playlist as JSON for the Android side. The handle names the
-/// resident copy the engine keeps for filtering.
-pub fn to_json(playlist: &Playlist, handle: u64) -> String {
-    let mut out = format!("{{\"handle\":{},\"guides\":[", handle);
-    for (index, guide) in playlist.guides.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push_str(&escape(guide));
-    }
-    out.push_str("],\"channels\":[");
-    for (index, channel) in playlist.channels.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push_str("{\"name\":");
-        out.push_str(&escape(&channel.name));
-        out.push_str(",\"group\":");
-        out.push_str(&escape(&channel.group));
-        out.push_str(",\"logo\":");
-        out.push_str(&escape(&channel.logo));
-        out.push_str(",\"id\":");
-        out.push_str(&escape(&channel.id));
-        out.push_str(",\"url\":");
-        out.push_str(&escape(&channel.url));
-        out.push_str(",\"tvgName\":");
-        out.push_str(&escape(&channel.tvg_name));
-        out.push_str(",\"country\":");
-        out.push_str(&escape(&channel.country));
-        out.push_str(",\"language\":");
-        out.push_str(&escape(&channel.language));
-        out.push_str(",\"shift\":");
-        out.push_str(&escape(&channel.shift));
-        out.push_str(",\"number\":");
-        out.push_str(&escape(&channel.number));
-        out.push_str(",\"kind\":");
-        out.push_str(&escape(&channel.kind));
-        out.push_str(",\"userAgent\":");
-        out.push_str(&escape(&channel.user_agent));
-        out.push_str(",\"referrer\":");
-        out.push_str(&escape(&channel.referrer));
-        out.push('}');
-    }
-    out.push_str("]}");
-    out
+/// The leading digits of `catchup-days`; failing that, a `catchup` attribute
+/// that is a bare integer above 1 (some playlists put the depth there instead
+/// of a flag).
+fn catchup_days(attrs: &HashMap<String, String>) -> Option<u32> {
+    let advertised = attrs.get("catchup-days").and_then(|value| {
+        let value = value.trim();
+        let end = value.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(value.len());
+        value[..end].parse::<u32>().ok()
+    });
+    advertised.or_else(|| attrs.get("catchup")?.trim().parse::<u32>().ok().filter(|&days| days > 1))
 }
 
 /// `#EXTINF:-1 key="v, w" …,Display Name` - the title starts after the first
@@ -534,28 +506,30 @@ http://streams.example/movie/film.mp4
     }
 
     #[test]
-    fn json_is_escaped_and_complete() {
-        let playlist = Playlist {
-            channels: vec![Channel {
-                name: "Quote \" and \\ slash".into(),
-                group: "Other".into(),
-                logo: String::new(),
-                id: "net.example".into(),
-                url: "http://example/a?b=1&c=2".into(),
-                tvg_name: String::new(),
-                country: String::new(),
-                language: String::new(),
-                shift: String::new(),
-                number: String::new(),
-                kind: "live".into(),
-                user_agent: String::new(),
-                referrer: String::new(),
-            }],
-            guides: vec!["https://guide.example/x.xml".into()],
-        };
-        let json = to_json(&playlist, 7);
-        assert!(json.contains("Quote \\\" and \\\\ slash"));
-        assert!(json.starts_with("{\"handle\":7,\"guides\":[\"https://guide.example/x.xml\"]"));
-        assert!(json.ends_with("}]}"));
+    fn catchup_attributes_are_read_verbatim() {
+        let text = "#EXTM3U\n#EXTINF:-1 catchup=\"1\" catchup-days=\"3\" catchup-source=\"http://example/c${start}+${end}\",Archive\nhttp://example/a\n#EXTINF:-1 catchup=\"7\",Depth In Flag\nhttp://example/b\n";
+        let channels = parse(text).channels;
+        assert_eq!(channels[0].catchup_days, Some(3));
+        assert_eq!(channels[0].catchup_source.as_deref(), Some("http://example/c${start}+${end}"));
+        assert_eq!(channels[1].catchup_days, Some(7));
+        assert_eq!(channels[1].catchup_source, None);
+    }
+
+    #[test]
+    fn a_missing_or_empty_logo_attribute_leaves_the_logo_empty() {
+        let text = "#EXTM3U\n#EXTINF:-1,Plain\nhttp://example/p\n#EXTINF:-1 tvg-logo=\"\" tvg-id=\"blank\",Blank\nhttp://example/b\n";
+        let channels = parse(text).channels;
+        assert_eq!(channels.len(), 2);
+        assert_eq!(channels[0].logo, "");
+        assert_eq!(channels[1].logo, "");
+        // The empty value must not swallow the attribute after it.
+        assert_eq!(channels[1].id, "blank");
+    }
+
+    #[test]
+    fn channels_without_catchup_attributes_have_none() {
+        let channel = &parse("#EXTM3U\n#EXTINF:-1,Plain\nhttp://example/p\n").channels[0];
+        assert_eq!(channel.catchup_days, None);
+        assert_eq!(channel.catchup_source, None);
     }
 }

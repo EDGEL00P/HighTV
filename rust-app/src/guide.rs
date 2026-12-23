@@ -6,6 +6,7 @@
 //! blocks: Slint never needs a nested model, and every layout decision here
 //! is testable on the host.
 
+use crate::i18n;
 use std::collections::HashMap;
 
 use hightv_core::xmltv;
@@ -14,15 +15,15 @@ use crate::home;
 
 /// The visible window: 7 half-hour slots, starting half an hour before now
 /// (so the now-line is never pinned to the left edge).
-pub const SLOTS: i64 = 7;
-pub const SLOT_SECONDS: i64 = 1800;
+const SLOTS: i64 = 7;
+const SLOT_SECONDS: i64 = 1800;
 pub const WINDOW_SECONDS: i64 = SLOTS * SLOT_SECONDS;
 /// Horizontal px per slot (the old Compose guide's 210dp).
 pub const SLOT_WIDTH: f32 = 210.0;
 pub const PX_PER_SECOND: f32 = SLOT_WIDTH / SLOT_SECONDS as f32;
 /// Programmes are kept this far ahead so blocks straddling the window edge
 /// keep their full titles and times.
-pub const HORIZON_SECONDS: i64 = 6 * 3600;
+const HORIZON_SECONDS: i64 = 6 * 3600;
 /// The gap between neighbouring programme blocks.
 const BLOCK_GAP: f32 = 3.0;
 const MIN_BLOCK_WIDTH: f32 = 8.0;
@@ -94,6 +95,24 @@ pub fn shift_seconds(value: &str) -> i64 {
     let value = value.trim();
     let value = value.strip_prefix('+').unwrap_or(value);
     (value.parse::<f64>().unwrap_or(0.0) * 3600.0) as i64
+}
+
+/// Fill an M3U `catchup-source` template for one programme. `${start}` and
+/// `${end}` are epoch seconds, `${offset}` is seconds since the start and
+/// `${duration}` the programme length; anything else is left untouched.
+pub fn catchup_url(source: &str, start_epoch: i64, stop_epoch: i64, now_epoch: i64) -> String {
+    source
+        .replace("${start}", &start_epoch.to_string())
+        .replace("${end}", &stop_epoch.to_string())
+        .replace("${offset}", &(now_epoch - start_epoch).to_string())
+        .replace("${duration}", &(stop_epoch - start_epoch).to_string())
+}
+
+/// The "watch from start" URL, only for a programme that has ended on a
+/// channel with a catch-up source.
+pub fn catchup_target(source: Option<&str>, start: i64, stop: i64, now: i64) -> Option<String> {
+    let source = source.filter(|_| stop <= now)?;
+    Some(catchup_url(source, start, stop, now))
 }
 
 /// The start of the visible window: half an hour before now, on the grid.
@@ -170,12 +189,26 @@ pub fn layout(rows: &[RowData], now: i64, utc_offset: i64) -> GuideLayout {
     let mut infos = Vec::new();
     for row in rows {
         let first = blocks.len();
-        for program in &row.programs {
+        // Merged guides can carry overlapping schedules for one channel (the
+        // same slot present twice, or shifted re-runs); packed left-to-right
+        // they would draw on top of each other. Sort by start and clamp each
+        // block to the previous block's end — an entry fully swallowed by an
+        // overlap is dropped instead of stacked.
+        let mut sorted: Vec<&ProgramSpan> = row.programs.iter().collect();
+        sorted.sort_by_key(|program| program.start);
+        let mut pack_x = 0.0_f32;
+        for program in sorted {
             let from = program.start.max(start);
             let to = program.stop.min(end);
             if to <= from {
                 continue;
             }
+            let x = ((from - start) as f32 * PX_PER_SECOND).max(pack_x);
+            let width = ((to - start) as f32 * PX_PER_SECOND - x - BLOCK_GAP).max(0.0);
+            if width < MIN_BLOCK_WIDTH {
+                continue;
+            }
+            pack_x = x + width + BLOCK_GAP;
             let live = now >= program.start && now < program.stop;
             let progress = if live {
                 let span = (program.stop - program.start).max(1) as f32;
@@ -188,8 +221,8 @@ pub fn layout(rows: &[RowData], now: i64, utc_offset: i64) -> GuideLayout {
                 position: blocks.len() - first,
                 start: program.start,
                 stop: program.stop,
-                x: (from - start) as f32 * PX_PER_SECOND,
-                width: (((to - from) as f32 * PX_PER_SECOND) - BLOCK_GAP).max(MIN_BLOCK_WIDTH),
+                x,
+                width,
                 title: program.title.clone(),
                 time_label: format!(
                     "{} – {}",
@@ -212,7 +245,7 @@ pub fn layout(rows: &[RowData], now: i64, utc_offset: i64) -> GuideLayout {
         .map(|slot| home::time_text(start + slot * SLOT_SECONDS, utc_offset))
         .collect();
     GuideLayout {
-        subtitle: format!("{} channels · {} programmes", infos.len(), blocks.len()),
+        subtitle: i18n::t2("{} channels · {} programmes", infos.len(), blocks.len()),
         rows: infos,
         blocks,
         axis,
@@ -228,6 +261,19 @@ mod tests {
 <tv>
   <channel id="one.tv"><display-name>One</display-name></channel>
   <channel id="two.tv"><display-name>Two</display-name></channel>
+  <channel id="three.tv"><display-name>Three</display-name></channel>
+  <programme start="20261222170000 +0000" stop="20261222180000 +0000" channel="three.tv">
+    <title>Overlapper</title>
+  </programme>
+  <programme start="20261222174000 +0000" stop="20261222180000 +0000" channel="three.tv">
+    <title>Hidden</title>
+  </programme>
+  <programme start="20261222173000 +0000" stop="20261222183000 +0000" channel="three.tv">
+    <title>Extended</title>
+  </programme>
+  <programme start="20261222174500 +0000" stop="20261222193000 +0000" channel="three.tv">
+    <title>Shifted</title>
+  </programme>
   <programme start="20261222170000 +0000" stop="20261222180000 +0000" channel="one.tv">
     <title>Early Show</title>
   </programme>
@@ -256,6 +302,23 @@ mod tests {
             id: id.into(),
             shift,
         }
+    }
+
+    #[test]
+    fn catchup_url_fills_all_placeholders_and_keeps_unknown_ones() {
+        assert_eq!(
+            catchup_url("http://h/a?s=${start}&e=${end}&o=${offset}&d=${duration}&x=${other}", 100, 400, 1000),
+            "http://h/a?s=100&e=400&o=900&d=300&x=${other}"
+        );
+    }
+
+    #[test]
+    fn catchup_target_needs_an_ended_programme_and_a_source() {
+        let source = Some("http://h/${start}");
+        assert_eq!(catchup_target(source, 100, 200, 200).as_deref(), Some("http://h/100"));
+        assert_eq!(catchup_target(source, 100, 200, 150), None, "still airing");
+        assert_eq!(catchup_target(source, 300, 400, 200), None, "future");
+        assert_eq!(catchup_target(None, 100, 200, 500), None);
     }
 
     #[test]
@@ -328,6 +391,29 @@ mod tests {
         assert_eq!(layout.axis[0], "17:30");
         assert_eq!(layout.axis[1], "18:00");
         assert_eq!(layout.subtitle, "1 channels · 3 programmes");
+    }
+
+    #[test]
+    fn layout_packs_overlapping_programmes_without_stacking() {
+        let now = at("20261222181500 +0000"); // window 17:30 - 21:00
+        let channels = vec![entry("Three", "u3b", "three.tv", 0)];
+        let rows = build(&channels, GUIDE, now);
+        let layout = layout(&rows, now, 0);
+        let blocks = &layout.blocks;
+        // three.tv's schedule overlaps itself (17:00-18:00, 17:40-18:00,
+        // 17:30-18:30, 17:45-19:30 — document order deliberately unsorted).
+        // Blocks pack left to right: the 17:40 entry is fully covered by the
+        // first and dropped; the rest clamp to the previous block's end.
+        assert_eq!(blocks.len(), 3);
+        assert_eq!(blocks[0].title, "Overlapper");
+        assert_eq!(blocks[0].x, 0.0);
+        assert!((blocks[0].width - (SLOT_WIDTH - BLOCK_GAP)).abs() < 0.01);
+        assert_eq!(blocks[1].title, "Extended");
+        assert!((blocks[1].x - SLOT_WIDTH).abs() < 0.01);
+        assert!((blocks[1].width - (SLOT_WIDTH - BLOCK_GAP)).abs() < 0.01);
+        assert_eq!(blocks[2].title, "Shifted");
+        assert!((blocks[2].x - 2.0 * SLOT_WIDTH).abs() < 0.01);
+        assert!((blocks[2].width - (2.0 * SLOT_WIDTH - BLOCK_GAP)).abs() < 0.01);
     }
 
     #[test]

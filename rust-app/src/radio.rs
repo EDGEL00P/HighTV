@@ -90,10 +90,7 @@ impl RadioSource {
                     if !q.is_empty() {
                         url.push_str(&format!(
                             "&q={}",
-                            percent_encoding::utf8_percent_encode(
-                                q,
-                                percent_encoding::NON_ALPHANUMERIC
-                            )
+                            crate::home::encode_query(q)
                         ));
                     }
                 }
@@ -109,6 +106,7 @@ impl RadioSource {
     }
 }
 
+#[cfg(test)]
 impl Default for RadioSource {
     fn default() -> Self {
         RadioSource::OnlineRadios {

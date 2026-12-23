@@ -10,9 +10,9 @@ name = "hightv_app"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-slint = { version = "1.19.1", features = ["backend-android-activity-06"] }
+slint = { version = "1.19.1", features = ["backend-android-activity-06", "software-renderer-path"] }
 hightv-core = { path = "../rust" }
-reqwest = { version = "0.13.5", features = ["blocking", "json"] }
+reqwest = { version = "0.13.5", features = ["blocking"] }
 rustls = "0.23.49"
 webpki-roots = "1.0.12"
 flate2 = "1"
@@ -20,19 +20,34 @@ log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 percent-encoding = "2"
+magnet-url = "3"
 redb = "5.0.1"
-tokio = { version = "1", features = ["rt-multi-thread"] }
+# Logo decode + downscale off the UI thread. Already in the tree through
+# i-slint-core (png + jpeg); webp adds the pure-Rust image-webp decoder.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 # The player and JNI bridge are Android-only. Host builds stay player-free.
 [target.'cfg(target_os = "android")'.dependencies]
 mpv-engine = "0.2.1"
 android_logger = "0.15.1"
 jni = "0.22.5"
+# G0 spike (off by default): alhazen-core (Apache-2.0) as the candidate Rust
+# IPTV engine — HLS live/VOD (TS/fMP4, AES-128, ABR), Android MediaCodec,
+# MPEG-TS demux. Spike builds add --features alhazen-player; measure
+# on-device before ANY mpv decision. Never default-on.
+alhazen-core = { version = "0.9", optional = true }
+
+# Feature gates. alhazen-player exists only to compile the spike module; the
+# default tree stays mpv-only.
+[features]
+alhazen-player = ["dep:alhazen-core"]
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
 
 [build-dependencies]
 slint-build = "1.19.1"
 
-# cargo-apk2 packaging: the NativeActivity layout from Slint's Android guide.
 # cargo-apk2 packaging: the NativeActivity layout from Slint's Android guide.
 [package.metadata.android]
 package = "dev.hightv.tv"

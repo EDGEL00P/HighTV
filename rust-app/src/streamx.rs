@@ -6,9 +6,10 @@
 //! JustWatch into one call per title: catalogues, search, artwork, ratings
 //! (IMDb / RT / MC), where-to-watch, budget/box office, Wikipedia plot.
 //!
-//! Replaces Cinemeta + TMDb as the keyless metadata floor; TMDb remains the
-//! optional keyed upgrade. All calls are fat and rare: one search, then one
-//! detail/artwork fetch per title. Never per-frame.
+//! StreamX is the keyless metadata floor (ratings, artwork, where-to-watch);
+//! its TMDb/IMDb ids feed the optional keyed backdrop enrichers (`tmdb`,
+//! `tvdb`). All calls are fat and rare: one search, then one detail/artwork
+//! fetch per title. Never per-frame.
 //!
 //! Uses the shared, Android-safe TLS client from `home::client()`.
 
@@ -65,6 +66,12 @@ pub struct MetaDetail {
     pub director: String,
     #[serde(default)]
     pub where_to_watch: Vec<String>,
+    /// TMDb id (`moviedb_id` on the wire), for optional artwork.
+    #[serde(default)]
+    pub tmdb_id: Option<u64>,
+    /// IMDb id; empty when the source has none.
+    #[serde(default)]
+    pub imdb_id: String,
 }
 
 /// Raw catalogue response.
@@ -139,6 +146,10 @@ struct StreamXDetail {
     where_to_watch: Vec<String>,
     #[serde(default)]
     links: Vec<StreamXLink>,
+    #[serde(default, rename = "moviedb_id")]
+    tmdb_id: Option<u64>,
+    #[serde(default)]
+    imdb_id: Option<String>,
 }
 
 /// A provider link row (`links` in the live detail payload).
@@ -183,6 +194,55 @@ fn parse_year(raw: &str) -> Option<u16> {
     digits.parse().ok()
 }
 
+/// Lower-case, fold accents, keep only alphanumeric + spaces, collapse runs.
+fn normalize_title(value: &str) -> String {
+    let folded = hightv_core::text::fold(value);
+    let mut out = String::with_capacity(folded.len());
+    let mut last_space = true;
+    for c in folded.chars() {
+        if c.is_alphanumeric() {
+            out.push(c);
+            last_space = false;
+        } else if !last_space {
+            out.push(' ');
+            last_space = true;
+        }
+    }
+    out.trim_end().to_string()
+}
+
+/// Strict best-match art URL: normalized equality scores 3, one name being a
+/// prefix of the other scores 2; anything looser is skipped. Backdrop wins
+/// over poster; the first (highest-scoring) match wins ties.
+fn pick_art_url(query: &str, metas: &[MetaResult]) -> Option<String> {
+    let needle = normalize_title(query);
+    if needle.is_empty() {
+        return None;
+    }
+    let mut best: Option<(u8, &str)> = None;
+    for meta in metas {
+        let hay = normalize_title(&meta.title);
+        if hay.is_empty() {
+            continue;
+        }
+        let score = if hay == needle {
+            3u8
+        } else if hay.starts_with(&needle) || needle.starts_with(&hay) {
+            2
+        } else {
+            continue;
+        };
+        let url = if meta.backdrop.is_empty() { &meta.poster } else { &meta.backdrop };
+        if url.is_empty() {
+            continue;
+        }
+        if best.is_none_or(|(s, _)| score > s) {
+            best = Some((score, url));
+        }
+    }
+    best.map(|(_, url)| url.to_string())
+}
+
 /// The StreamX source: keyless, base URL configurable (self-host or public).
 pub struct StreamX {
     base: String,
@@ -215,15 +275,15 @@ impl StreamX {
         let mut url = format!(
             "{}/catalog/{}/{}?skip={}",
             self.base,
-            percent_encoding::utf8_percent_encode(r#type, percent_encoding::NON_ALPHANUMERIC),
-            percent_encoding::utf8_percent_encode(catalog, percent_encoding::NON_ALPHANUMERIC),
+            crate::home::encode_query(r#type),
+            crate::home::encode_query(catalog),
             skip
         );
         if let Some(g) = genre {
             if !g.is_empty() {
                 url.push_str(&format!(
                     "&genre={}",
-                    percent_encoding::utf8_percent_encode(g, percent_encoding::NON_ALPHANUMERIC)
+                    crate::home::encode_query(g)
                 ));
             }
         }
@@ -231,7 +291,7 @@ impl StreamX {
             if !s.is_empty() {
                 url.push_str(&format!(
                     "&search={}",
-                    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC)
+                    crate::home::encode_query(s)
                 ));
             }
         }
@@ -264,8 +324,8 @@ impl StreamX {
         let url = format!(
             "{}/search?q={}&type={}&skip={}",
             self.base,
-            percent_encoding::utf8_percent_encode(query, percent_encoding::NON_ALPHANUMERIC),
-            percent_encoding::utf8_percent_encode(r#type, percent_encoding::NON_ALPHANUMERIC),
+            crate::home::encode_query(query),
+            crate::home::encode_query(r#type),
             skip
         );
         let response: CatalogueResponse = client
@@ -301,7 +361,7 @@ impl StreamX {
             "{}/meta/{}/{}",
             self.base,
             kind,
-            percent_encoding::utf8_percent_encode(raw_id, percent_encoding::NON_ALPHANUMERIC)
+            crate::home::encode_query(raw_id)
         );
         let response: DetailResponse = client
             .get(&url)
@@ -340,8 +400,32 @@ impl StreamX {
                 cast: m.cast,
                 director,
                 where_to_watch,
+                tmdb_id: m.tmdb_id,
+                imdb_id: m.imdb_id.unwrap_or_default(),
             }
         }))
+    }
+
+    /// Best-match artwork URL for a title: a strict name match against movie
+    /// and series search, 16:9 backdrop preferred over the portrait poster.
+    /// `Ok(None)` means nothing matched closely enough — callers keep their
+    /// gradient/monogram (wrong art is worse than no art).
+    pub fn art_for_title(&self, query: &str) -> Result<Option<String>, String> {
+        let mut metas: Vec<MetaResult> = Vec::new();
+        let mut last_error = None;
+        for kind in ["movie", "series"] {
+            match self.search(query, kind, 0) {
+                Ok(mut found) => metas.append(&mut found),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if metas.is_empty() {
+            return match last_error {
+                Some(error) => Err(error),
+                None => Ok(None),
+            };
+        }
+        Ok(pick_art_url(query, &metas))
     }
 }
 
@@ -407,13 +491,15 @@ mod tests {
     fn live_detail_shape_parses() {
         // Live /meta/movie: description, genre+genres arrays, director array,
         // imdbRating, links objects.
-        let json = r#"{"meta":{"id":"tt0133093","imdb_id":"tt0133093","name":"The Matrix","type":"movie","year":"1999","releaseInfo":"1999","description":"A hacker learns the truth.","genre":["Action","Sci-Fi"],"genres":["Action","Sci-Fi"],"cast":["Keanu Reeves"],"director":["Lana Wachowski","Lilly Wachowski"],"imdbRating":"8.7","runtime":"136 min","poster":"https://img.example/p.jpg","background":"https://img.example/b.jpg","logo":"https://img.example/l.png","links":[{"name":"8.7","category":"imdb"},{"name":"Stremio","category":"share"}],"facts":{"budget":63000000,"boxOffice":467222728}}}"#;
+        let json = r#"{"meta":{"id":"tt0133093","imdb_id":"tt0133093","moviedb_id":603,"name":"The Matrix","type":"movie","year":"1999","releaseInfo":"1999","description":"A hacker learns the truth.","genre":["Action","Sci-Fi"],"genres":["Action","Sci-Fi"],"cast":["Keanu Reeves"],"director":["Lana Wachowski","Lilly Wachowski"],"imdbRating":"8.7","runtime":"136 min","poster":"https://img.example/p.jpg","background":"https://img.example/b.jpg","logo":"https://img.example/l.png","links":[{"name":"8.7","category":"imdb"},{"name":"Stremio","category":"share"}],"facts":{"budget":63000000,"boxOffice":467222728}}}"#;
         let resp: DetailResponse = serde_json::from_str(json).unwrap();
         let m = resp.meta.unwrap();
         assert_eq!(m.description, "A hacker learns the truth.");
         assert_eq!(m.genres, vec!["Action", "Sci-Fi"]);
         assert_eq!(m.director, vec!["Lana Wachowski", "Lilly Wachowski"]);
         assert_eq!(m.imdb_rating, "8.7");
+        assert_eq!(m.tmdb_id, Some(603));
+        assert_eq!(m.imdb_id.as_deref(), Some("tt0133093"));
         assert_eq!(parse_year(m.year.as_deref().unwrap()), Some(1999));
     }
 
@@ -427,8 +513,57 @@ mod tests {
             "{}/meta/{}/{}",
             s.base,
             kind,
-            percent_encoding::utf8_percent_encode(raw_id, percent_encoding::NON_ALPHANUMERIC)
+            crate::home::encode_query(raw_id)
         );
         assert_eq!(url, "https://api.example/meta/series/tt0944947");
+    }
+
+    fn meta(title: &str, poster: &str, backdrop: &str) -> MetaResult {
+        MetaResult {
+            id: String::new(),
+            title: title.into(),
+            r#type: "movie".into(),
+            year: None,
+            poster: poster.into(),
+            backdrop: backdrop.into(),
+            rating: String::new(),
+            imdb_id: String::new(),
+            synopsis: String::new(),
+        }
+    }
+
+    #[test]
+    fn art_picks_exact_match_and_prefers_backdrop() {
+        let metas = vec![
+            meta("The Matrix Reloaded", "p2", "b2"),
+            meta("The Matrix", "p1", "b1"),
+        ];
+        assert_eq!(pick_art_url("the matrix!", &metas).as_deref(), Some("b1"));
+    }
+
+    #[test]
+    fn art_falls_back_to_the_poster_without_a_backdrop() {
+        let metas = vec![meta("The Matrix", "p1", "")];
+        assert_eq!(pick_art_url("The Matrix", &metas).as_deref(), Some("p1"));
+    }
+
+    #[test]
+    fn art_accepts_prefix_matches_both_ways() {
+        let metas = vec![meta("Bloomberg Television", "p", "b")];
+        assert_eq!(pick_art_url("Bloomberg", &metas).as_deref(), Some("b"));
+        assert_eq!(pick_art_url("Bloomberg Television News", &metas).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn art_rejects_loose_matches_and_empty_queries() {
+        let metas = vec![meta("The Matrix", "p", "b"), meta("Not The Matrix", "p2", "b2")];
+        assert_eq!(pick_art_url("Matrix Revolutions Tale", &metas), None);
+        assert_eq!(pick_art_url("   ", &metas), None);
+    }
+
+    #[test]
+    fn art_skips_entries_without_any_artwork() {
+        let metas = vec![meta("The Matrix", "", "")];
+        assert_eq!(pick_art_url("The Matrix", &metas), None);
     }
 }

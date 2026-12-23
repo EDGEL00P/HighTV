@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::prefs;
 
 const KEY: &str = "live";
-pub const MAX_RECENTS: usize = 20;
+const MAX_RECENTS: usize = 20;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LivePrefs {

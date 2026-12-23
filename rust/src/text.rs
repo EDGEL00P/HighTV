@@ -160,6 +160,57 @@ pub fn has_phrase(text: &str, phrase: &str) -> bool {
     false
 }
 
+/// Levenshtein distance in chars, giving up once it must exceed `bound`: any
+/// result above `bound` is reported as `bound + 1`.
+fn edit_distance(a: &str, b: &str, bound: usize) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > bound {
+        return bound + 1;
+    }
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, &from) in a.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        let mut best = row[0];
+        for (j, &to) in b.iter().enumerate() {
+            let substituted = diagonal + usize::from(from != to);
+            diagonal = row[j + 1];
+            row[j + 1] = substituted.min(row[j] + 1).min(diagonal + 1);
+            best = best.min(row[j + 1]);
+        }
+        if best > bound {
+            return bound + 1;
+        }
+    }
+    row[b.len()].min(bound + 1)
+}
+
+/// Whether a typed word is close enough to a word of the haystack for TV
+/// search: exact up to 3 letters, one edit up to 6, two beyond that. The
+/// allowance follows the length of the folded query word.
+pub fn fuzzy_word_ok(query_word: &str, haystack_word: &str) -> bool {
+    let query = fold(query_word);
+    let allowed = match query.chars().count() {
+        0 => return false,
+        1..=3 => 0,
+        4..=6 => 1,
+        _ => 2,
+    };
+    edit_distance(&query, &fold(haystack_word), allowed) <= allowed
+}
+
+/// Whether every word of `query` fuzzy-matches some word of `haystack`. An
+/// empty query matches nothing.
+pub fn fuzzy_query_matches(haystack: &str, query: &str) -> bool {
+    let haystack = fold(haystack);
+    let query = fold(query);
+    !query.is_empty()
+        && query
+            .split_whitespace()
+            .all(|word| haystack.split_whitespace().any(|candidate| fuzzy_word_ok(word, candidate)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +240,35 @@ mod tests {
         assert!(has_phrase("nba 01 lakers @ celtics", "lakers"));
         assert!(!has_phrase("newcastle united", "castle"));
         assert!(!has_phrase("villareal", "villa"));
+    }
+
+    #[test]
+    fn fuzzy_matches_exact_words() {
+        assert!(fuzzy_query_matches("Discovery Channel", "discovery channel"));
+        assert!(fuzzy_word_ok("bbc", "BBC"));
+    }
+
+    #[test]
+    fn fuzzy_forgives_a_typo_in_a_long_word() {
+        assert!(fuzzy_query_matches("Discovery Channel", "discovry"));
+        assert!(!fuzzy_word_ok("sprots", "sports"), "a swap is two edits");
+    }
+
+    #[test]
+    fn fuzzy_rejects_a_typo_in_a_short_word() {
+        assert!(!fuzzy_word_ok("bbd", "bbc"));
+        assert!(!fuzzy_query_matches("BBC One", "bbd"));
+    }
+
+    #[test]
+    fn fuzzy_needs_every_query_word() {
+        assert!(!fuzzy_query_matches("Sky Sports News", "sports cinema"));
+        assert!(!fuzzy_query_matches("Sky Sports News", ""));
+        assert!(!fuzzy_query_matches("Sky Sports News", " !? "));
+    }
+
+    #[test]
+    fn fuzzy_folds_case_accents_and_punctuation() {
+        assert!(fuzzy_query_matches("UK: Beşiktaş-TV!", "BESIKTAS, tv"));
     }
 }

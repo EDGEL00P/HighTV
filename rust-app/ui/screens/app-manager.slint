@@ -1,0 +1,270 @@
+// The app manager (hide, rename / icon, folders): a windowed list of rows plus
+// the text entry panel. Rust owns the rows and what OK does; this owns focus.
+// Only the rows that fit are instantiated, so hundreds of apps cost the same
+// as a handful.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { ErrorRow, SkeletonRow } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+import { PillChip } from "../components/pill.slint";
+import { ValueRow } from "../components/value-row.slint";
+import { TextEntry } from "../components/text-entry.slint";
+
+export struct ManagerRow {
+    id: string,
+    label: string,
+    value: string,
+    // The first OK only arms the row.
+    confirm: bool,
+}
+
+export component AppManagerScreen inherits FocusScope {
+    in property <string> title-text;
+    in property <[ManagerRow]> rows;
+    // Rows carry two actions, Name and Icon (rename mode).
+    in property <bool> dual;
+    // Inside one folder: BACK returns to the folder list.
+    in property <bool> nested;
+    // "loading" | "content" | "empty" | "error".
+    in property <string> state: "content";
+    in property <string> error;
+    in property <string> clock-text: "";
+    in property <bool> entry;
+    in property <string> entry-prompt;
+    // The entry is an icon URL (rather than a name).
+    in property <bool> entry-is-icon;
+    in property <string> entry-text;
+    in property <string> entry-error;
+
+    in-out property <int> focus-index: 0;
+    private property <int> action: 0;
+    private property <int> first: 0;
+    private property <bool> armed;
+
+    // 540dp: 384px below the title, 8 rows; 480dp: 324px, 7 rows.
+    private property <length> pitch: Tokens.settings-bg-row-height + Tokens.space-1;
+    private property <int> slots: max(1, Math.floor(
+        (root.height - Tokens.layout-body-y - Tokens.settings-view-bottom-pad + Tokens.space-1)
+            / root.pitch));
+    private property <length> row-width: min(Tokens.settings-row-width, root.width - 2 * Tokens.space-7);
+    private property <length> action-width: 96px;
+
+    callback activate(string, int);
+    callback up();
+    callback back();
+    callback retry();
+    callback key(string);
+    callback submit();
+    callback cancel();
+    callback note-key();
+
+    init => {
+        root.focus();
+        root.clamp-focus();
+    }
+
+    function clamp-focus() {
+        root.focus-index = min(max(root.focus-index, 0), max(root.rows.length - 1, 0));
+        root.first = max(0, min(
+            max(min(root.first, root.focus-index), root.focus-index - root.slots + 1),
+            root.rows.length - root.slots));
+    }
+
+    changed rows => { root.clamp-focus(); }
+    changed focus-index => {
+        root.armed = false;
+        root.clamp-focus();
+    }
+    changed height => { root.clamp-focus(); }
+    changed entry => { panel.reset(); }
+
+    function ok() {
+        if (root.focus-index >= root.rows.length) {
+            return;
+        }
+        if (root.rows[root.focus-index].confirm && !root.armed) {
+            root.armed = true;
+        } else {
+            root.armed = false;
+            root.activate(root.rows[root.focus-index].id, root.dual ? root.action : 0);
+        }
+    }
+
+    key-pressed(event) => {
+        root.note-key();
+        if (event.text == Key.Back) {
+            if (root.entry) {
+                root.cancel();
+            } else if (root.nested) {
+                root.up();
+            } else {
+                root.back();
+            }
+            accept
+        } else if (root.entry) {
+            panel.handle-key(event.text);
+            accept
+        } else if (root.state == "error") {
+            if (event.text == Key.Return) { root.retry(); }
+            accept
+        } else if (root.state != "content") {
+            reject
+        } else if (event.text == Key.UpArrow) {
+            if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; }
+            accept
+        } else if (event.text == Key.DownArrow) {
+            if (root.focus-index < root.rows.length - 1) { root.focus-index = root.focus-index + 1; }
+            accept
+        } else if (event.text == Key.LeftArrow) {
+            root.action = 0;
+            accept
+        } else if (event.text == Key.RightArrow) {
+            if (root.dual) { root.action = 1; }
+            accept
+        } else if (event.text == Key.Return) {
+            root.ok();
+            accept
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-apps-top;
+        bottom: Palette.backdrop-apps-bottom;
+        glow-a: Palette.backdrop-apps-a;
+        glow-b: Palette.backdrop-apps-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-screen-title-y;
+        width: root.width - 2 * Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5;
+        height: Tokens.layout-screen-title-height;
+        text: root.title-text;
+        color: Palette.on-surface;
+        font-size: Tokens.type-heading;
+        font-weight: Tokens.weight-black;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.state == "loading" && !root.entry: SkeletonRow {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.row-width;
+        height: 4 * root.pitch;
+        label: @tr("Loading apps");
+        skeleton-count: 4;
+        skeleton-columns: 1;
+        skeleton-width: root.row-width;
+        skeleton-height: Tokens.settings-bg-row-height;
+        skeleton-gap: Tokens.space-1;
+    }
+
+    if root.state == "empty" && !root.entry: Text {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.row-width;
+        height: Tokens.empty-text-height;
+        text: @tr("No TV apps found");
+        color: Palette.on-surface-faint;
+        font-size: Tokens.type-body;
+    }
+
+    if root.state == "error" && !root.entry: ErrorRow {
+        x: Tokens.space-7;
+        y: Tokens.layout-body-y;
+        width: root.width - 2 * Tokens.space-7;
+        title: @tr("Couldn’t save or list apps");
+        message: root.error;
+        retry-focused: true;
+    }
+
+    if root.state == "content" && !root.entry: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+
+        for slot in min(root.slots, max(root.rows.length - root.first, 0)): Rectangle {
+            private property <int> index: root.first + slot;
+            private property <ManagerRow> item: root.rows[self.index];
+            private property <bool> focused: root.focus-index == self.index;
+            x: Tokens.space-7;
+            y: Tokens.layout-body-y + slot * root.pitch;
+            width: root.row-width;
+            height: Tokens.settings-bg-row-height;
+
+            ValueRow {
+                x: 0;
+                y: 0;
+                width: root.dual
+                    ? parent.width - 2 * (root.action-width + Tokens.space-2)
+                    : parent.width;
+                height: parent.height;
+                label: parent.item.label;
+                value: parent.focused && root.armed ? @tr("Press OK again to delete") : parent.item.value;
+                focused: parent.focused && !root.dual;
+            }
+            if root.dual: PillChip {
+                x: parent.width - 2 * root.action-width - Tokens.space-2;
+                y: 0;
+                width: root.action-width;
+                height: parent.height;
+                text: @tr("Name");
+                focused: parent.focused && root.action == 0;
+            }
+            if root.dual: PillChip {
+                x: parent.width - root.action-width;
+                y: 0;
+                width: root.action-width;
+                height: parent.height;
+                text: @tr("Icon");
+                focused: parent.focused && root.action == 1;
+            }
+        }
+    }
+
+    // Always instantiated so the key handler can reach it.
+    panel := TextEntry {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: root.entry;
+        prompt: root.entry-prompt;
+        draft-len: root.entry-text.character-count;
+        draft-text: root.entry-text;
+        status: root.entry-error;
+        status-error: true;
+        symbols: root.entry-is-icon
+            ? [".", "/", "_", "?", "=", "&", "%", "+"]
+            : [".", "&", "+", "'", "!"];
+        typed(key) => { root.key(key); }
+        submit => { root.submit(); }
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: root.entry ? panel.hints
+            : root.state == "error" ? @tr("OK · Retry     BACK · Launcher")
+            : root.state != "content" ? @tr("BACK · Launcher")
+            : root.dual ? @tr("OK · Edit     ← → · Name or icon     ↑ ↓ · Move     BACK · Launcher")
+            : root.nested ? @tr("OK · Select     ↑ ↓ · Move     BACK · Folders")
+            : @tr("OK · Select     ↑ ↓ · Move     BACK · Launcher");
+    }
+}

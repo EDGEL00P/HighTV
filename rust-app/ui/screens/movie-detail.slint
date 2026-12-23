@@ -4,7 +4,7 @@
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
-import { RetryPill } from "../components/state.slint";
+import { ActionPill, ErrorRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
 
 export struct MovieDetailInfo {
@@ -18,6 +18,8 @@ export struct MovieDetailInfo {
     cast: string,
     synopsis: string,
     where-to-watch: string,
+    // Optional keyed artwork, decoded in Rust; empty keeps the gradient.
+    backdrop: image,
 }
 
 export component MovieDetailScreen inherits FocusScope {
@@ -28,6 +30,8 @@ export component MovieDetailScreen inherits FocusScope {
     in property <string> clock-text: "";
 
     callback retry();
+    // Find streams for this title.
+    callback play();
     callback back();
     callback note-key();
 
@@ -40,6 +44,10 @@ export component MovieDetailScreen inherits FocusScope {
             accept
         } else if (event.text == Key.Return && root.state == "error") {
             root.retry();
+            accept
+        } else if (event.text == Key.Return && root.state == "content") {
+            // Play is the only control here, so it always holds focus.
+            root.play();
             accept
         } else {
             reject
@@ -57,6 +65,25 @@ export component MovieDetailScreen inherits FocusScope {
         glow-b: Palette.backdrop-radio-b;
     }
 
+    if root.state == "content" && root.detail.backdrop.width > 0: Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        source: root.detail.backdrop;
+        image-fit: cover;
+        accessible-role: none;
+    }
+
+    // Keeps the text readable over any artwork.
+    if root.state == "content" && root.detail.backdrop.width > 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Palette.scrim;
+    }
+
     ClockMark {
         x: root.width - self.width - Tokens.space-7;
         y: 0;
@@ -68,7 +95,7 @@ export component MovieDetailScreen inherits FocusScope {
         y: Tokens.layout-header-y;
         width: Tokens.layout-header-width-wide;
         height: Tokens.type-micro;
-        text: @tr("TITLE DETAILS");
+        text: @tr("DETAILS");
         color: Palette.on-surface-faint;
         font-size: Tokens.type-micro;
         font-weight: Tokens.weight-bold;
@@ -95,47 +122,25 @@ export component MovieDetailScreen inherits FocusScope {
         font-size: Tokens.type-body;
     }
 
-    if root.state == "error": Rectangle {
+    if root.state == "error": ErrorRow {
         x: Tokens.space-7;
         y: Tokens.layout-section-title-y;
         width: root.width - 2 * Tokens.space-7;
-        height: Tokens.movie-detail-card-height;
-        border-radius: Tokens.radius-xl;
-        background: Palette.surface;
-        border-width: 1px;
-        border-color: Palette.outline;
-        accessible-role: groupbox;
-        accessible-label: @tr("Couldn't load title details");
-        Text {
-            x: Tokens.error-text-x;
-            y: Tokens.error-text-y-title;
-            width: parent.width - Tokens.card-text-inset;
-            height: Tokens.card-title-height;
-            text: @tr("Couldn't load title details");
-            color: Palette.on-surface;
-            font-size: Tokens.type-title;
-            font-weight: Tokens.weight-bold;
-        }
-        Text {
-            x: Tokens.error-text-x;
-            y: Tokens.error-text-y-message;
-            width: parent.width - Tokens.card-text-inset;
-            height: Tokens.card-message-height;
-            text: root.error;
-            color: Palette.on-surface-faint;
-            font-size: Tokens.type-caption;
-            overflow: elide;
-        }
-        RetryPill {
-            x: Tokens.retry-button-x;
-            y: Tokens.retry-button-y;
-            focused: true;
-        }
+        title: @tr("Couldn’t load title details");
+        message: root.error;
+        retry-focused: true;
+    }
+
+    if root.state == "content": ActionPill {
+        x: Tokens.space-7;
+        y: Tokens.layout-section-title-y;
+        label: @tr("Play");
+        focused: true;
     }
 
     if root.state == "content": Rectangle {
         x: Tokens.space-7;
-        y: Tokens.layout-section-title-y;
+        y: Tokens.layout-section-title-y + Tokens.retry-button-height + Tokens.space-3;
         width: root.width - 2 * Tokens.space-7;
         height: Tokens.movie-detail-card-height;
         background: transparent;
@@ -224,6 +229,10 @@ export component MovieDetailScreen inherits FocusScope {
     HintBar {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
-        hints: root.state == "error" ? @tr("OK · Retry     BACK · Movies") : @tr("BACK · Movies");
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Movies")
+            : root.state == "content" && root.detail.kind == "series"
+                ? @tr("OK · Find sources by title     BACK · Movies")
+            : root.state == "content" ? @tr("OK · Play     BACK · Movies")
+            : @tr("BACK · Movies");
     }
 }

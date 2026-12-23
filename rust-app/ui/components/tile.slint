@@ -13,7 +13,13 @@ import { DockIcon } from "dock-icon.slint";
 export component Tile inherits Rectangle {
     in property <string> label;
     in property <string> icon: "";
+    // Optional real launcher icon (apps grid): fills the card and replaces
+    // the glyph + visible label; the label stays for accessibility.
+    in property <image> artwork;
+    in property <bool> has-artwork: false;
     in property <bool> focused;
+    // 28px on the full dock; scales down with smaller (mini dock) tiles.
+    private property <length> icon-size: min(28px, round(root.height / 1px * 0.42) * 1px);
 
     accessible-role: button;
     accessible-label: root.label;
@@ -26,7 +32,7 @@ export component Tile inherits Rectangle {
         content-width: root.width;
         content-height: root.height;
         focused: root.focused;
-        halo-radius: Tokens.radius-lg;
+        halo-radius: card.border-radius;
     }
 
     card := Rectangle {
@@ -34,16 +40,31 @@ export component Tile inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: root.focused ? parent.width * Tokens.focus-scale : parent.width;
         height: root.focused ? parent.height * Tokens.focus-scale : parent.height;
-        animate width { duration: Tokens.focus-duration; easing: ease-out; }
-        animate height { duration: Tokens.focus-duration; easing: ease-out; }
+        animate width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
 
-        border-radius: Tokens.radius-lg;
-        background: root.focused ? Palette.surface-raised : Palette.surface;
-        border-width: root.focused ? 2px : 1px;
+        border-radius: root.has-artwork
+            ? Tokens.icon-radius(min(root.width, root.height)) : Tokens.radius-lg;
+        // Full-bleed tvOS artwork: the icon pixels arrive with rounded-corner
+        // alpha (app_icons.rs), so the artwork IS the card. Glyph and text
+        // tiles stay glass; the plate remains only for the monogram fallback.
+        background: root.has-artwork
+            ? transparent
+            : @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: root.focused ? Tokens.focus-ring-width : 1px;
         border-color: root.focused ? Palette.focus-ring : Palette.outline;
-        animate background { duration: Tokens.focus-duration; }
+
+        if root.has-artwork: Image {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            source: root.artwork;
+            image-fit: cover;
+        }
 
         VerticalLayout {
+            visible: !root.has-artwork;
             x: 0;
             y: 0;
             width: parent.width;
@@ -52,11 +73,16 @@ export component Tile inherits Rectangle {
             padding-right: Tokens.tile-padding;
             padding-top: root.icon == "" ? 0px : 6px;
             spacing: 2px;
-            if root.icon != "": DockIcon {
-                width: 28px;
-                height: 28px;
-                icon-color: root.focused ? Palette.on-surface : Palette.on-surface-dim;
-                icon: root.icon;
+            // A fixed-size child needs its own row to sit centred.
+            if root.icon != "": HorizontalLayout {
+                alignment: center;
+                DockIcon {
+                    width: root.icon-size;
+                    height: root.icon-size;
+                    icon-color: Tokens.icon-tint ? Palette.accent
+                        : root.focused ? Palette.on-surface : Palette.on-surface-dim;
+                    icon: root.icon;
+                }
             }
             Text {
                 text: root.label;
@@ -68,6 +94,15 @@ export component Tile inherits Rectangle {
                 overflow: elide;
             }
         }
+
+        // Glass edge light: the 1px highlight where light catches the top bevel.
+        Rectangle {
+            x: parent.border-radius;
+            y: 0;
+            width: parent.width - 2 * parent.border-radius;
+            height: 1px;
+            background: Palette.glass-edge;
+        }
     }
 }
 
@@ -76,6 +111,14 @@ export component MediaCard inherits Rectangle {
     in property <string> label;
     in property <string> sublabel;
     in property <bool> focused;
+    // Optional round artwork badge: the logo, else the monogram.
+    in property <image> logo;
+    in property <bool> has-logo;
+    in property <string> initial;
+    // Optional full-card artwork (StreamX backdrop/poster): fills the card
+    // and replaces the badge + monogram; the text block stays on top.
+    in property <image> artwork;
+    in property <bool> has-artwork: false;
 
     accessible-role: button;
     accessible-label: root.label;
@@ -97,13 +140,31 @@ export component MediaCard inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: root.focused ? parent.width * Tokens.media-focus-scale : parent.width;
         height: root.focused ? parent.height * Tokens.media-focus-scale : parent.height;
-        animate width { duration: Tokens.focus-duration; easing: ease-out; }
-        animate height { duration: Tokens.focus-duration; easing: ease-out; }
+        animate width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
 
         border-radius: Tokens.radius-md;
         background: @linear-gradient(120deg, Palette.artwork-from, Palette.artwork-to);
-        border-width: root.focused ? 2px : 1px;
+        border-width: root.focused ? Tokens.focus-ring-width : 1px;
         border-color: root.focused ? Palette.focus-ring : Palette.outline;
+
+        // Full-card artwork under the scrim: rounded via a small clip so the
+        // art never bleeds past the card corners (conditional, so cards
+        // without art never pay the GPU layer).
+        if root.has-artwork: Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            border-radius: Tokens.radius-md;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.artwork;
+                image-fit: cover;
+            }
+        }
 
         // Bottom scrim so the two lines stay readable over artwork.
         Rectangle {
@@ -113,6 +174,45 @@ export component MediaCard inherits Rectangle {
             height: parent.height * Tokens.tile-scrim-height-ratio;
             border-radius: Tokens.radius-md;
             background: @linear-gradient(180deg, Palette.scrim-transparent, Palette.scrim);
+        }
+
+        // Round badge above the text block; the clip exists only with artwork.
+        if !root.has-artwork && root.has-logo: Rectangle {
+            x: Tokens.tile-padding;
+            y: 6px;
+            width: 26px;
+            height: 26px;
+            border-radius: Tokens.icon-radius(self.width);
+            clip: true;
+            background: Palette.surface-sunken;
+            Image {
+                x: 2px;
+                y: 2px;
+                width: 22px;
+                height: 22px;
+                source: root.logo;
+                image-fit: contain;
+            }
+        }
+        if !root.has-artwork && !root.has-logo && root.initial != "": Rectangle {
+            x: Tokens.tile-padding;
+            y: 6px;
+            width: 26px;
+            height: 26px;
+            border-radius: Tokens.icon-radius(self.width);
+            background: Palette.surface-sunken;
+            Text {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.initial;
+                color: Tokens.icon-tint ? Palette.accent : Palette.on-surface-dim;
+                font-size: Tokens.type-caption;
+                font-weight: Tokens.weight-black;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
 
         VerticalLayout {
@@ -157,12 +257,15 @@ export struct WatchNextItem {
 export component WatchNextCard inherits Rectangle {
     in property <WatchNextItem> item;
     in property <bool> focused;
+    // Card height: home shelves pass the compact height on short windows
+    // (internals are bottom-anchored and ratio-based, so they survive).
+    in property <length> shelf-card-height: Tokens.shelf-height;
 
     accessible-role: button;
     accessible-label: root.item.name;
 
     width: Tokens.shelf-width;
-    height: Tokens.shelf-height;
+    height: root.shelf-card-height;
     background: transparent;
 
     FocusHalo {
@@ -178,12 +281,12 @@ export component WatchNextCard inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: root.focused ? parent.width * Tokens.shelf-focus-scale : parent.width;
         height: root.focused ? parent.height * Tokens.shelf-focus-scale : parent.height;
-        animate width { duration: Tokens.focus-duration; easing: ease-out; }
-        animate height { duration: Tokens.focus-duration; easing: ease-out; }
+        animate width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
 
         border-radius: Tokens.radius-md;
         background: @linear-gradient(120deg, Palette.artwork-from, Palette.artwork-to);
-        border-width: root.focused ? 2px : 1px;
+        border-width: root.focused ? Tokens.focus-ring-width : 1px;
         border-color: root.focused ? Palette.focus-ring : Palette.outline;
 
         // Bottom scrim so title and progress stay readable over artwork.
@@ -244,21 +347,37 @@ export component WidgetCard inherits Rectangle {
     in property <string> eyebrow;
     in property <string> value;
     in property <string> caption;
-    in property <length> value-size: 26px;
+    in property <length> value-size: Tokens.widget-value-size;
+    in property <int> value-weight: Tokens.weight-black;
+    // Small widgets drop the caption line.
+    in property <bool> show-caption: true;
+    in property <bool> focused;
+    // Padding gives way first when the column compresses a card.
+    private property <length> pad: min(Tokens.widget-padding,
+        (root.height - (root.show-caption ? 70px : 50px)) / 2);
 
     accessible-role: groupbox;
     accessible-label: root.eyebrow;
 
-    background: Palette.surface;
+    background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
     border-radius: Tokens.radius-xl;
-    border-width: 1px;
-    border-color: Palette.outline;
+    border-width: root.focused ? Tokens.focus-ring-width : 1px;
+    border-color: root.focused ? Palette.focus-ring : Palette.outline;
+
+    // Glass edge light along the top bevel.
+    Rectangle {
+        x: Tokens.radius-xl;
+        y: 0;
+        width: parent.width - 2 * Tokens.radius-xl;
+        height: 1px;
+        background: Palette.glass-edge;
+    }
 
     VerticalLayout {
         x: Tokens.widget-padding;
-        y: Tokens.widget-padding;
+        y: root.pad;
         width: parent.width - 2 * Tokens.widget-padding;
-        height: parent.height - 2 * Tokens.widget-padding;
+        height: parent.height - 2 * root.pad;
         spacing: 4px;
         Text {
             text: root.eyebrow;
@@ -275,11 +394,11 @@ export component WidgetCard inherits Rectangle {
             height: Tokens.widget-value-height;
             color: Palette.on-surface;
             font-size: root.value-size;
-            font-weight: Tokens.weight-black;
+            font-weight: root.value-weight;
             vertical-alignment: center;
             overflow: elide;
         }
-        Text {
+        if root.show-caption: Text {
             text: root.caption;
             width: parent.width;
             height: Tokens.widget-caption-height;

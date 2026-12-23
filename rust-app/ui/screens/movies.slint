@@ -1,14 +1,24 @@
-// The Movies screen: StreamX search-and-browse (keyless metadata) in the
-// shared search-and-grid shell. Empty query browses the top catalogue; typing
-// searches movies and series in Rust. OK opens the detail screen.
+// The Movies & TV screen: StreamX search-and-browse (keyless metadata) in the
+// shared search-and-grid shell, one tab per title kind. The query is shared;
+// results, state and grid cursor belong to each tab. An empty query browses
+// the tab's top catalogue. OK opens the detail screen.
 
+import { Tokens } from "../tokens.slint";
 import { ResultCard, SearchShell } from "../components/search-shell.slint";
+import { Palette } from "../palette.slint";
 
 export component MoviesScreen inherits FocusScope {
     in property <[ResultCard]> results;
     // "loading" | "content" | "empty" | "short" | "error".
     in property <string> state: "loading";
     in property <string> error;
+    in property <[ResultCard]> series-results;
+    in property <string> series-state: "loading";
+    in property <string> series-error;
+    // 0 Movies, 1 TV Shows.
+    in-out property <int> tab: 0;
+    // The grid cursor of the tab that is not showing.
+    in-out property <int> parked-index: 0;
     in property <string> clock-text: "";
     in-out property <string> query: "";
 
@@ -18,36 +28,100 @@ export component MoviesScreen inherits FocusScope {
     callback open(string, string);
     callback back();
     callback note-key();
+    // `tab` changed: Rust fills it unless it already answers the query.
+    callback tab-picked();
+
+    private property <bool> series: root.tab == 1;
+    private property <[ResultCard]> rows: root.series ? root.series-results : root.results;
+    private property <[string]> tabs: [@tr("Movies"), @tr("TV Shows")];
+    private property <length> tabs-width: 2 * (Tokens.segment-width + Tokens.segment-pad);
+
+    private property <int> cursor-swap;
+
+    function move-tab(delta: int) {
+        if (delta == 0 || root.tab + delta < 0 || root.tab + delta > 1) {
+            return;
+        }
+        // Swap the cursors: the leaving tab's is parked.
+        root.cursor-swap = root.result-index;
+        root.result-index = root.parked-index;
+        root.parked-index = root.cursor-swap;
+        root.tab = root.tab + delta;
+        root.tab-picked();
+    }
+
+    // Shell cursor, exposed so the mount site can keep it across remounts.
+    in-out property <int> zone <=> shell.zone;
+    in-out property <int> key-row <=> shell.key-row;
+    in-out property <int> key-col <=> shell.key-col;
+    in-out property <int> result-index <=> shell.result-index;
 
     shell := SearchShell {
         width: root.width;
         height: root.height;
         eyebrow: @tr("MOVIES & TV");
-        placeholder: @tr("Search movies and series");
+        placeholder: root.series ? @tr("Search TV shows") : @tr("Search movies");
         prompt-text: @tr("Results appear here as you type");
         empty-text: root.query == "" ? @tr("No titles available") : @tr("No titles match your search");
         short-text: @tr("Keep typing to search");
         loading-text: @tr("Loading titles…");
-        error-title: @tr("Couldn't search titles");
-        error-message: root.error;
-        hint-retry: @tr("OK · Retry     UP · Keyboard     BACK · Home");
-        hint-error: @tr("OK · Type     DOWN · Retry     BACK · Home");
+        error-title: @tr("Couldn’t search titles");
+        error-message: root.series ? root.series-error : root.error;
+        has-tabs: true;
+        header-trailing: root.tabs-width + Tokens.space-5;
+        hint-tabs: @tr("← → · Movies / TV Shows     DOWN · Keyboard     BACK · Home");
+        tab-move(delta) => { root.move-tab(delta); }
         hint-down: @tr("OK · Type     DOWN · Titles     BACK · Home");
         hint-type: @tr("OK · Type     BACK · Home");
         hint-grid: @tr("OK · Details     ← → ↑ ↓ · Move     UP · Keyboard     BACK · Home");
-        results: root.results;
-        state: root.state;
+        results: root.rows;
+        state: root.series ? root.series-state : root.state;
         clock-text: root.clock-text;
         query <=> root.query;
         key(key) => { root.movies-key(key); }
         request => { root.request(); }
         retry => { root.retry(); }
         open(index) => {
-            if (index < root.results.length) {
-                root.open(root.results[index].tag, root.results[index].key);
+            if (index < root.rows.length) {
+                root.open(root.rows[index].tag, root.rows[index].key);
             }
         }
         back => { root.back(); }
         note-key => { root.note-key(); }
+    }
+
+    // One segmented glass pill on the query line, left of the clock. The shell
+    // owns its focus (zone 3); the light segment is the active tab.
+    Rectangle {
+        x: root.width - Tokens.space-7 - Tokens.clock-mark-width - Tokens.space-5 - root.tabs-width;
+        y: Tokens.layout-query-y + (Tokens.layout-query-height - self.height) / 2;
+        width: root.tabs-width;
+        height: Tokens.live-action-height;
+        border-radius: Tokens.radius-pill;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: shell.zone == 3 ? Tokens.focus-ring-width : 1px;
+        border-color: shell.zone == 3 ? Palette.focus-ring : Palette.outline;
+
+        for label[i] in root.tabs: Rectangle {
+            x: Tokens.segment-pad + i * Tokens.segment-width;
+            y: Tokens.segment-pad;
+            width: Tokens.segment-width;
+            height: parent.height - 2 * Tokens.segment-pad;
+            border-radius: Tokens.radius-pill;
+            background: root.tab == i ? Palette.inverse-surface : transparent;
+            animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
+            accessible-role: button;
+            accessible-label: label;
+            accessible-item-selected: root.tab == i;
+
+            Text {
+                text: label;
+                color: root.tab == i ? Palette.on-inverse-surface : Palette.on-surface-dim;
+                font-size: Tokens.type-caption;
+                font-weight: root.tab == i ? Tokens.weight-black : Tokens.weight-bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
     }
 }
