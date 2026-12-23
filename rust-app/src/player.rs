@@ -392,16 +392,19 @@ pub fn step_volume(delta: i32) -> Option<i32> {
     }
 }
 
-/// Leave the player: stop playback, drop the engine (mpv terminates), and
-/// clear the Now Playing card. Measured on the emulator (2026-12-23): the
-/// warm alternative (stop + reuse) reopens SLOWER than a fresh engine
-/// (23.3 s vs 11.7 s cold) — the surviving playloop serializes the old
-/// HLS session's teardown with the new load. The click→video follow-up is
-/// the GL attach path, not engine reuse.
+/// Leave the player: stop playback and clear the Now Playing card, and
+/// drop the engine OFF the UI thread. mpv teardown during live playback
+/// takes seconds (measured: 5.2 s on the emulator — an ANR when done on
+/// the event loop; 3.3 s Shield BACK latency in the ledger), so `take()`
+/// clears the slot synchronously and a worker thread finishes the drop.
+/// The warm-reuse alternative was measured worse (23.3 s vs 11.7 s cold
+/// reopen); the click→video follow-up is the GL attach path.
 pub fn close() {
     end_session();
     if let Some(player) = slot().lock().unwrap().take() {
-        let _ = player.engine.stop();
+        std::thread::spawn(move || {
+            drop(player);
+        });
     }
 }
 
