@@ -6,10 +6,13 @@
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { FocusHalo } from "focus.slint";
+import { DockIcon } from "dock-icon.slint";
 
-// Dock / app-grid tile: a 16:9 smoked-glass card with a centered label.
+// Dock / app-grid tile: a 16:9 smoked-glass card. Dock tiles carry a small
+// icon above the label; app-grid tiles (no icon) keep a centered label.
 export component Tile inherits Rectangle {
     in property <string> label;
+    in property <string> icon: "";
     in property <bool> focused;
 
     accessible-role: button;
@@ -40,20 +43,28 @@ export component Tile inherits Rectangle {
         border-color: root.focused ? Palette.focus-ring : Palette.outline;
         animate background { duration: Tokens.focus-duration; }
 
-        HorizontalLayout {
+        VerticalLayout {
             x: 0;
             y: 0;
             width: parent.width;
             height: parent.height;
             padding-left: Tokens.tile-padding;
             padding-right: Tokens.tile-padding;
-            alignment: center;
+            padding-top: root.icon == "" ? 0px : 6px;
+            spacing: 2px;
+            if root.icon != "": DockIcon {
+                width: 28px;
+                height: 28px;
+                icon-color: root.focused ? Palette.on-surface : Palette.on-surface-dim;
+                icon: root.icon;
+            }
             Text {
                 text: root.label;
                 color: root.focused ? Palette.on-surface : Palette.on-surface-dim;
                 font-size: Tokens.type-label;
                 font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
                 horizontal-alignment: center;
+                vertical-alignment: center;
                 overflow: elide;
             }
         }
@@ -157,7 +168,7 @@ export component WatchNextCard inherits Rectangle {
     FocusHalo {
         content-width: root.width;
         content-height: root.height;
-        scale: Tokens.media-focus-scale;
+        scale: Tokens.shelf-focus-scale;
         focused: root.focused;
         halo-radius: Tokens.radius-md;
     }
@@ -165,8 +176,8 @@ export component WatchNextCard inherits Rectangle {
     card := Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: root.focused ? parent.width * Tokens.media-focus-scale : parent.width;
-        height: root.focused ? parent.height * Tokens.media-focus-scale : parent.height;
+        width: root.focused ? parent.width * Tokens.shelf-focus-scale : parent.width;
+        height: root.focused ? parent.height * Tokens.shelf-focus-scale : parent.height;
         animate width { duration: Tokens.focus-duration; easing: ease-out; }
         animate height { duration: Tokens.focus-duration; easing: ease-out; }
 

@@ -85,14 +85,29 @@ state; never state versions from memory (AGENTS.md rule).
   Settings/YouTube -> back) hit the same code path. RustTV fix =
   park/reuse GL context thread-locally + suspend() surface on
   TerminateWindow (`third_party/slint-gl-context-reuse.patch`, 1.18.1-based).
-  MUST reproduce on Shield/emulator: cycle another app 20x, watch PSS.
+  **PORTED to our tree 2026-12-23** (rust-app/third_party, only the renderer
+  — the backend half is upstream in 1.19.1); emulator gate: 20/20 verified
+  window cycles, PSS flat (73.3 -> 73.3 MB). See AGENTS.md ledger.
 - **Slint #14398 CLOSED 2026-10-26** (extra Data::new_copy per image in
-  i-slint-renderer-skia cached_image.rs) — likely fixed in 1.19.x (confirm
-  changelog before relying).
-- **Skia GPU resource cache defaults to 256 MB**; RustTV patched a 24 MB
+  i-slint-renderer-skia cached_image.rs) — **verified FIXED in our 1.19.1
+  vendored copy: no new_copy in cached_image.rs; texture-upload patch not
+  needed.** Other RustTV patches: frame-time (skip fully-faded elements →
+  no offscreen layer; bounding-box repaint) = candidate, needs device A/B;
+  ime-done (IME_ACTION_DONE) N/A for us (own keyboard); reis N/A (Linux).
+- RustTV RISKS.md: Google TV emulator CONFIRMED ignores third-party
+  `set-home-activity` HOME preference — their HOME takeover disables the
+  stock launcher package with verify + auto-rollback + one-command
+  restore (adopt when we ship HOME takeover); many low-cost TVs are
+  32-bit userspace (armv7 recipe matters); `am start -W` may be
+  unreliable for HOME activities on Google TV; adb shell can inject
+  remote-identical key events (input/uhid groups).
+- **Slint GPU resource cache defaults to 256 MB**; RustTV patched a 24 MB
   `set_resource_cache_limit`: screen-visit growth 4.5-6 MB -> 0.5 MB,
   end PSS 101 -> 86 MB, frame drops <0.1% with and without (A/B/A/B,
-  p99 = 1 vsync). Candidate lever for our <80 MB idle target.
+  p99 = 1 vsync). **PORTED to our tree 2026-12-23** (same vendored crate,
+  new_with_config); emulator gate: PSS flat 72.3-73.7 MB across cold
+  idle, scrolling and multiple screen visits; 20/20 window cycles still
+  pass. See AGENTS.md ledger.
 - External frame gate that works where gfxinfo fails (corroborates our
   "gfxinfo 0 frames" fact): `dumpsys SurfaceFlinger --latency` present times
   (their per-frame drop analysis, 127 frames/read).

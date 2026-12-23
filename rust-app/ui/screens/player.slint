@@ -8,6 +8,7 @@ import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { ProgressBar } from "../components/media.slint";
 import { HintBar } from "../components/chrome.slint";
+import { RetryPill } from "../components/state.slint";
 
 export component PlayerScreen inherits FocusScope {
     in property <image> frame;
@@ -26,6 +27,7 @@ export component PlayerScreen inherits FocusScope {
 
     callback back();
     callback toggle-pause();
+    callback retry-stream();
     // Relative seek in seconds (LEFT/RIGHT) and a volume nudge (UP/DOWN).
     callback seek-seconds(float);
     callback volume-step(bool);
@@ -38,6 +40,9 @@ export component PlayerScreen inherits FocusScope {
         root.note-key();
         if (event.text == Key.Back) {
             root.back();
+            accept
+        } else if (event.text == Key.Return && root.state == "error") {
+            root.retry-stream();
             accept
         } else if (event.text == Key.Return && root.state == "playing") {
             root.toggle-pause();
@@ -182,39 +187,63 @@ export component PlayerScreen inherits FocusScope {
         font-size: Tokens.type-body;
     }
 
+    // Error: the same on-language card as the other screens — glass surface,
+    // heading, what failed, and the retry pill. Sits over the video-black
+    // base (no backdrop: the player's letterbox semantics stay).
     if root.state == "error": Rectangle {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        background: Palette.video-black;
+        x: (root.width - Tokens.player-error-card-width) / 2;
+        y: (root.height - Tokens.player-error-card-height) / 2;
+        width: Tokens.player-error-card-width;
+        height: Tokens.player-error-card-height;
+        border-radius: Tokens.radius-xl;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.outline;
+        accessible-role: groupbox;
+        accessible-label: @tr("Couldn't play this channel");
         Text {
-            x: Tokens.space-7;
-            y: Tokens.player-error-y-title;
-            width: root.width - 2 * Tokens.space-7;
-            height: Tokens.player-error-title-height;
+            x: Tokens.space-5;
+            y: Tokens.space-4;
+            width: parent.width - Tokens.space-5 * 2;
+            height: Tokens.type-caption;
+            text: root.title;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-caption;
+            overflow: elide;
+        }
+        Text {
+            x: Tokens.space-5;
+            y: Tokens.space-4 + Tokens.type-caption + Tokens.space-2;
+            width: parent.width - Tokens.space-5 * 2;
+            height: Tokens.type-heading * 1.5;
             text: @tr("Couldn't play this channel");
             color: Palette.on-surface;
             font-size: Tokens.type-heading;
             font-weight: Tokens.weight-bold;
+            wrap: word-wrap;
         }
         Text {
-            x: Tokens.space-7;
-            y: Tokens.player-error-y-message;
-            width: root.width - 2 * Tokens.space-7;
+            x: Tokens.space-5;
+            y: Tokens.space-4 + Tokens.type-caption + Tokens.space-2 + Tokens.type-heading * 1.5 + Tokens.space-2;
+            width: parent.width - Tokens.space-5 * 2;
             height: Tokens.player-error-message-height;
             text: root.error;
             color: Palette.on-surface-faint;
             font-size: Tokens.type-caption;
             overflow: elide;
         }
+        RetryPill {
+            x: Tokens.space-5;
+            y: parent.height - Tokens.retry-button-y - Tokens.space-4;
+            focused: true;
+        }
     }
 
     HintBar {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
-        hints: root.state == "playing"
-            ? @tr("OK · Pause     LEFT/RIGHT · Seek     UP/DOWN · Volume     BACK · Close")
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Close")
+            : root.state == "playing" ? @tr("OK · Pause     LEFT/RIGHT · Seek     UP/DOWN · Volume     BACK · Close")
             : @tr("BACK · Close");
     }
 }

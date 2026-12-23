@@ -257,6 +257,7 @@ export component HomeScreen inherits FocusScope {
     callback open-system-settings();
     callback apps-move(string, int);
     callback watch-next-lead(string, string);
+    callback player-retry();
 
     function row-length(row: int) -> int {
         // Row 0 is the Favorites dock; outside the content state it holds the
@@ -569,19 +570,19 @@ TopBar {
             height: Tokens.layout-favorite-dock-height;
 
             if root.favorite-dock-state == "loading": SkeletonRow {
-                width: parent.width;
+                width: root.favorite-viewport;
                 height: parent.height;
                 skeleton-width: Tokens.shelf-width;
                 skeleton-height: Tokens.shelf-height;
             }
             if root.favorite-dock-state == "empty": EmptyRow {
-                width: parent.width;
+                width: root.favorite-viewport;
                 height: parent.height;
                 message: @tr("No favorites yet");
                 hint: @tr("Favorite a channel on Live TV");
             }
             if root.favorite-dock-state == "error": ErrorRow {
-                width: parent.width;
+                width: root.favorite-viewport;
                 height: parent.height;
                 message: root.favorite-dock-error;
                 retry-focused: root.focus-row == 0;
@@ -679,19 +680,19 @@ TopBar {
             height: Tokens.layout-featured-height;
 
             if root.watch-next-state == "loading": SkeletonRow {
-                width: parent.width;
+                width: root.watch-viewport;
                 height: parent.height;
                 skeleton-width: Tokens.shelf-width;
                 skeleton-height: Tokens.shelf-height;
             }
             if root.watch-next-state == "empty": EmptyRow {
-                width: parent.width;
+                width: root.watch-viewport;
                 height: parent.height;
                 message: @tr("Nothing watched yet");
                 hint: @tr("Watch a channel to see it here");
             }
             if root.watch-next-state == "error": ErrorRow {
-                width: parent.width;
+                width: root.watch-viewport;
                 height: parent.height;
                 message: root.watch-next-error;
                 retry-focused: root.focus-row == 1;
@@ -746,6 +747,7 @@ TopBar {
                 visible: root.dock-tile-visible(i);
                 Tile {
                     label: item.label;
+                    icon: item.screen == "" ? "app" : item.screen;
                     focused: root.focus-row == 3 && root.focus-col == i;
                 }
             }
@@ -1125,6 +1127,7 @@ TopBar {
         toggle-pause => { root.toggle-player-pause(); }
         seek-seconds(delta) => { root.player-seek(delta); }
         volume-step(up) => { root.player-volume(up); }
+        retry-stream => { root.player-retry(); }
         note-key => { root.note-key(); }
     }
 }

@@ -20,6 +20,9 @@ export struct ChannelInfo {
     id: string,
     shift: string,
     favorite: bool,
+    // First character of the name, computed in Rust — the preview pane's
+    // watermark when there is no channel artwork.
+    initial: string,
 }
 
 // One channel line. Rows never scale (a growing list item reflows the whole
@@ -499,6 +502,21 @@ export component LiveScreen inherits FocusScope {
         background: @linear-gradient(115deg, Palette.artwork-from, Palette.artwork-to);
         border-width: 1px;
         border-color: Palette.outline;
+
+        // Channel monogram: no artwork exists for playlist channels, so the
+        // initial stands in as the watermark (above the caption scrim).
+        Text {
+            x: 0;
+            y: parent.height * 0.22;
+            width: parent.width;
+            height: Tokens.type-display * 2;
+            text: root.channels[root.preview-index()].initial;
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-display * 2;
+            font-weight: Tokens.weight-black;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
 
         // Bottom scrim for the caption.
         Rectangle {

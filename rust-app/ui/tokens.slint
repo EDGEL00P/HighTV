@@ -42,6 +42,9 @@ export global Tokens {
     // The software tier degrades to a border (no scale, no glow).
     out property <float> focus-scale: 1.12;
     out property <float> media-focus-scale: 1.1;
+    // Shelf cards sit 8px under an eyebrow; a softer grow keeps the ring off
+    // the label above.
+    out property <float> shelf-focus-scale: 1.06;
     out property <float> hero-focus-scale: 1.02;
     // ---- Component sizing ----
     // Slint reports the Android TV window as 960x540 dp at density 2+.
@@ -154,8 +157,9 @@ export global Tokens {
     out property <length> player-title-y: 26px;
     out property <length> player-title-height: 24px;
     out property <length> player-loading-width: 400px;
-    out property <length> player-error-y-title: 140px;
-    out property <length> player-error-y-message: 182px;
+    out property <length> player-error-card-width: 420px;
+    out property <length> player-error-card-height: 190px;
+    out property <length> player-error-message-height: 20px;
     out property <length> hint-bar-bottom-pad: 18px;
     out property <length> overlay-perf-y-pad: 16px;
     out property <length> overlay-build-y-pad: 42px;
@@ -281,8 +285,6 @@ export global Tokens {
 
     // ---- Player overlay ----
     out property <length> player-title-width-pad: 100px;
-    out property <length> player-error-title-height: 34px;
-    out property <length> player-error-message-height: 20px;
 
     // ---- Movie detail ----
     out property <length> movie-detail-card-height: 360px;

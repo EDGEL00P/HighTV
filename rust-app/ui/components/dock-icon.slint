@@ -1,0 +1,153 @@
+// Dock iconography: one component, every dock destination, drawn from plain
+// rectangles and bordered circles only — no image assets, no Paths, no
+// transforms (the software renderer degrades those) — so every renderer tier
+// draws them identically.
+//
+// Sizing: draw inside a 28x28 box (the caller positions it); every shape is
+// placed in those coordinates. `icon` names match DockEntry.screen values;
+// "app" is the generic package-launch tile.
+
+import { Palette } from "../palette.slint";
+
+export component DockIcon inherits Rectangle {
+    in property <string> icon: "";
+    in property <color> icon-color: Palette.on-surface-dim;
+    background: transparent;
+
+    // live: broadcast — outer ring + solid dot.
+    if root.icon == "live": Rectangle {
+        x: 3px; y: 3px; width: 22px; height: 22px;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 10px; height: 10px;
+            border-radius: self.width / 2;
+            background: root.icon-color;
+        }
+    }
+
+    // guide: calendar — page with binding rings and a marked day.
+    if root.icon == "guide": Rectangle {
+        x: 4px; y: 4px; width: 20px; height: 20px;
+        border-radius: 3px;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle { x: 8px; y: 10px; width: 12px; height: 5px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 7px; y: 1px; width: 2px; height: 6px; background: root.icon-color; }
+        Rectangle { x: 19px; y: 1px; width: 2px; height: 6px; background: root.icon-color; }
+    }
+
+    // radio: equalizer — four bars, varied heights.
+    if root.icon == "radio": Rectangle {
+        x: 2px; y: 8px; width: 4px; height: 12px; border-radius: 2px; background: root.icon-color;
+        Rectangle { x: 8.5px; y: 4px; width: 4px; height: 20px; border-radius: 2px; background: root.icon-color; }
+        Rectangle { x: 15px; y: 6px; width: 4px; height: 16px; border-radius: 2px; background: root.icon-color; }
+        Rectangle { x: 21.5px; y: 2px; width: 4px; height: 24px; border-radius: 2px; background: root.icon-color; }
+    }
+
+    // movies: film frame with sprocket marks.
+    if root.icon == "movies": Rectangle {
+        x: 2px; y: 6px; width: 24px; height: 16px;
+        border-radius: 2px;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle { x: 6px; y: 17px; width: 4px; height: 3px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 12px; y: 17px; width: 4px; height: 3px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 18px; y: 17px; width: 4px; height: 3px; border-radius: 1px; background: root.icon-color; }
+    }
+
+    // podcasts: microphone — capsule, stem, base.
+    if root.icon == "podcasts": Rectangle {
+        x: 9px; y: 3px; width: 10px; height: 14px;
+        border-radius: 5px;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle { x: 13px; y: 17px; width: 2px; height: 5px; background: root.icon-color; }
+        Rectangle { x: 7px; y: 22px; width: 14px; height: 2px; border-radius: 1px; background: root.icon-color; }
+    }
+
+    // sports: ball — ring with an offset inner ring.
+    if root.icon == "sports": Rectangle {
+        x: 4px; y: 4px; width: 20px; height: 20px;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle {
+            x: 10px; y: 10px; width: 8px; height: 8px;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: root.icon-color;
+        }
+    }
+
+    // weather: sun — ring with four rays.
+    if root.icon == "weather": Rectangle {
+        x: 8px; y: 8px; width: 12px; height: 12px;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle { x: 13px; y: 1px; width: 2px; height: 5px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 13px; y: 22px; width: 2px; height: 5px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 1px; y: 13px; width: 5px; height: 2px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 22px; y: 13px; width: 5px; height: 2px; border-radius: 1px; background: root.icon-color; }
+    }
+
+    // subtitles: caption box with two text marks.
+    if root.icon == "subtitles": Rectangle {
+        x: 2px; y: 5px; width: 24px; height: 18px;
+        border-radius: 3px;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle { x: 6px; y: 17px; width: 6px; height: 3px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 14px; y: 17px; width: 6px; height: 3px; border-radius: 1px; background: root.icon-color; }
+    }
+
+    // search: magnifier — ring with a stub handle. No rotation: the software
+    // renderer degrades transforms, and a vertical handle reads the same.
+    if root.icon == "search": Rectangle {
+        x: 3px; y: 3px; width: 15px; height: 15px;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle { x: 16px; y: 15px; width: 3px; height: 9px; border-radius: 1.5px; background: root.icon-color; }
+    }
+
+    // apps: 2x2 grid of squares.
+    if root.icon == "apps": Rectangle {
+        x: 3px; y: 3px; width: 10px; height: 10px; border-radius: 2px; background: root.icon-color;
+        Rectangle { x: 15px; y: 3px; width: 10px; height: 10px; border-radius: 2px; background: root.icon-color; }
+        Rectangle { x: 3px; y: 15px; width: 10px; height: 10px; border-radius: 2px; background: root.icon-color; }
+        Rectangle { x: 15px; y: 15px; width: 10px; height: 10px; border-radius: 2px; background: root.icon-color; }
+    }
+
+    // settings: three slider lines with offset knobs.
+    if root.icon == "settings": Rectangle {
+        Rectangle { x: 5px; y: 5px; width: 18px; height: 2px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 5px; y: 13px; width: 18px; height: 2px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 5px; y: 21px; width: 18px; height: 2px; border-radius: 1px; background: root.icon-color; }
+        Rectangle { x: 11px; y: 3px; width: 6px; height: 6px; border-radius: self.width / 2; background: root.icon-color; }
+        Rectangle { x: 7px; y: 11px; width: 6px; height: 6px; border-radius: self.width / 2; background: root.icon-color; }
+        Rectangle { x: 15px; y: 19px; width: 6px; height: 6px; border-radius: self.width / 2; background: root.icon-color; }
+    }
+
+    // launcher-settings: power — ring with a line breaking the top.
+    if root.icon == "launcher-settings": Rectangle {
+        x: 6px; y: 8px; width: 16px; height: 16px;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle { x: 13px; y: 2px; width: 2px; height: 9px; border-radius: 1px; background: root.icon-color; }
+    }
+
+    // app: generic package tile — box with an inner block.
+    if root.icon == "app": Rectangle {
+        x: 5px; y: 5px; width: 18px; height: 18px;
+        border-radius: 4px;
+        border-width: 2px;
+        border-color: root.icon-color;
+        Rectangle { x: 10px; y: 10px; width: 8px; height: 8px; border-radius: 2px; background: root.icon-color; }
+    }
+}

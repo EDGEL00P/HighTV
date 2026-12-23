@@ -999,6 +999,24 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             open_player_stream(&ui, &name, &url);
         });
     }
+    {
+        // OK on the player's error card: re-open the last stream. Registered
+        // on every target (the host just logs); the stream it needs was
+        // remembered by open_player_stream.
+        let weak = ui.as_weak();
+        ui.on_player_retry(move || {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let last = LAST_STREAM.lock().ok().and_then(|guard| guard.clone());
+            if let Some((title, url)) = last {
+                log::info!("player: retrying {title}");
+                open_player_stream(&ui, &title, &url);
+            } else {
+                log::warn!("player: retry with nothing played yet");
+            }
+        });
+    }
     #[cfg(target_os = "android")]
     {
         ui.on_close_player(player::close);
@@ -1936,6 +1954,11 @@ fn begin_weather_fetch(
 
 /// Open a stream in the player (Android only; libmpv lives there).
 fn open_player_stream(ui: &AppWindow, title: &str, url: &str) {
+    // Remembered so the player error card can offer OK · Retry: it re-opens
+    // exactly this stream, whatever entry point started it.
+    if let Ok(mut last) = LAST_STREAM.lock() {
+        *last = Some((title.to_string(), url.to_string()));
+    }
     #[cfg(target_os = "android")]
     player::open(ui, title, url);
     #[cfg(not(target_os = "android"))]
@@ -1944,6 +1967,9 @@ fn open_player_stream(ui: &AppWindow, title: &str, url: &str) {
         log::warn!("the player needs Android (libmpv)");
     }
 }
+
+/// The stream the player last tried, for the error card's retry.
+static LAST_STREAM: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 /// Fetch radio stations off the UI thread for a generation. Debounces typing,
 /// discards stale results, and lands exactly one of the four states.
@@ -2035,6 +2061,13 @@ fn channel_info(channel: &live::Channel, favorite: bool) -> ChannelInfo {
         id: channel.id.clone().into(),
         shift: channel.shift.clone().into(),
         favorite,
+        initial: channel
+            .name
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_default()
+            .into(),
     }
 }
 

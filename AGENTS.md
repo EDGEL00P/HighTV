@@ -714,8 +714,75 @@ showroom test). One app, adaptive renderer tier per device, self-updating.
   row 0 focus → [Andorra, Ajman], NOW widget mirrors each row).
   Residual cosmetic: the focused card's ring kisses the eyebrow text above
   it by ~2px (row gap is 8px + ~5px focus bleed; window height allows no
-  more separation without dropping a header line). Arm64 12:12 artifact
-  STALE for this layout change — rebuilt after the gate (see next entry).
+  more separation without dropping a header line). Current Shield artifact:
+  `rust-app\target\release\apk\hightv_app.apk` (23.20 MB, arm64, built from
+  the post-layout tree, zipalign -c -P 16 4 pass, apksigner verified);
+  Shield install + on-device gate still pending (TV in use).
+
+- Slint GL-context-reuse patch PORTED to 1.19.1 (2026-12-23): vendored
+  `rust-app/third_party/i-slint-renderer-skia-1.19.1/` (registry copy,
+  `.cargo-checksum.json` removed) with RustTV's patch: `ParkedContext`
+  thread-local + `from_parked()` in `opengl_surface.rs`; Drop replaces the
+  window render target with a 1x1 raster surface, flush_and_submit, then
+  parks the GL + Skia context (`make_not_current` → thread-local) instead
+  of destroying. skia-safe 0.157 note: `flush_and_submit` now returns a
+  Result (`let _ =`). The backend half is ALREADY upstream in 1.19.1
+  (`androidwindowadapter.rs:278` calls `renderer.suspend()` on
+  TerminateWindow) — only the renderer needed porting. Wired via
+  `[patch.crates-io]` in `rust-app/Cargo.toml`. cargo check + test: 47
+  engine + 81 app green. Emulator gate (x86_64 release 24.84 MB, zipalign
+  `-c -P 16 4` exit 0, fresh install): 20/20 VERIFIED window cycles
+  (Settings ↔ HighTV, resumed alternation checked per cycle via
+  `dumpsys activity activities | grep topResumedActivity` — Android 36
+  has NO mResumedActivity), PSS 73.3 → 74.2 transient → 73.3 MB settled:
+  **no per-cycle growth** (unpatched Mali expectation +1.6-1.85 MB/cycle).
+  Home renders correctly after cycling; logcat clean. Definitive Mali
+  number needs a real TV; the 23.20 MB arm64 Shield artifact (other
+  session, post-layout tree) includes this patch.
+  Probe traps learned: `am start` of an existing task prints "Activity
+  not started, its current task has been brought to the front" +
+  LaunchState HOT even when launching FROM background — the warning does
+  not mean the launch failed; verify coverage with topResumedActivity,
+  never by the warning alone. Shared-target collision: x86_64 and arm64
+  builds write the SAME `target/release/apk/hightv_app.apk` — the second
+  build fails with aapt "classes.dex already exists in archive"; delete
+  `target/release/apk/` before switching ABIs. Also installed this
+  session: the official `slint` skill (`.agents/skills/slint`; Snyk
+  "critical" = 2 non-malicious operational instructions, user-approved),
+  rustfmt 1.11.0 + clippy 0.1.100 components.
+- RustTV audit continued → Skia GPU cache limit PORTED (2026-12-23, same
+  vendored crate): `gr_context.set_resource_cache_limit(24 MB)` in
+  opengl_surface.rs new_with_config right after make_gl (skia-safe 0.157
+  `direct_context.rs:212`; the parked context carries the limit on reuse).
+  Emulator gate (x86_64 release 24.79 MB, zipalign -c -P 16 4 exit 0,
+  fresh install): PSS flat across cold idle 72.5 / rail scroll 72.8 /
+  screen visit 72.3 / second screen 72.5 / home settled 73.7 / scrolled
+  73.7 MB — no per-screen accumulation; 20/20 window cycles still pass on
+  the combined patched build. (Probe caveat: the two "screen" samples were
+  whatever the dock D-pad path actually opened — one was Subtitles — but
+  multiple screen transitions at flat PSS is the finding.) Renderer
+  healthy throughout: scene 3.2-3.5 ms, first frame 547 ms.
+- RustTV remaining patches — decisions: #14398 texture-upload NOT needed
+  (verified fixed upstream: 1.19.1 cached_image.rs has no Data::new_copy);
+  frame-time patch (itemrenderer.rs + lib.rs, their PR #78: skip
+  fully-faded elements so no offscreen layer, bounding-box repaint +
+  scissor, dirty-region skip after 70%-coverage frames) = CANDIDATE only,
+  rendering-semantics risk, needs frame-time A/B on a real TV — our p95
+  is in budget so not now; ime-done patch (IME_ACTION_DONE for
+  single-line TextInput) N/A — we own our on-screen keyboard; reis patch
+  N/A (Linux libei only).
+- RustTV RISKS.md intel for us: (1) CONFIRMED on the Google TV emulator —
+  stock launcher HOME priority beats ANY third-party `set-home-activity`
+  preference; role/preferred changes are ignored. Their answer: opt-in
+  Home takeover by DISABLING the stock launcher package, with verify,
+  auto-rollback and one-command restore — adopt this design when we ship
+  HOME takeover (ours is still untested). (2) Many low-cost TVs are
+  32-bit userspace (their risk H/M) — the armv7 Skia recipe stays
+  relevant. (3) `am start -W` timings may be unreliable for HOME
+  activities on Google TV builds (their open question) — if HighTV
+  becomes HOME, re-validate the cold-start gate methodology. (4) adb
+  shell sits in `input`/`uhid` groups: any adb peer can inject
+  remote-identical key events.
 
 ## Rules
 1. One phase at a time; scope changes update this file in the same change.

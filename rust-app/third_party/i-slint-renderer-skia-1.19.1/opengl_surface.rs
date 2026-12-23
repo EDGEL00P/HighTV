@@ -312,6 +312,13 @@ impl OpenGLSurface {
             skia_safe::gpu::direct_contexts::make_gl(gl_interface, Some(&options)).ok_or_else(|| {
                 "Skia Renderer: Internal Error: Could not create Skia Direct Context from GL interface".to_string()
             })?;
+        // Cap Skia's GPU resource cache (textures, glyph atlases). The 256 MB
+        // default lets every new screen leave a few MB of driver memory behind:
+        // RustTV measured 4.5-6 MB per new screen on Mali, and a 24 MB limit cut
+        // end-of-run PSS 101 -> 86 MB with no frame regression (<0.1% drops,
+        // p99 = 1 vsync, A/B/A/B). 24 MB is their validated value; revisit per
+        // device if a memory-vs-quality tradeoff shows up on screen.
+        gr_context.set_resource_cache_limit(24 * 1024 * 1024);
 
         let width: i32 = size.width.try_into().map_err(|e| {
                 format!("Attempting to create window surface with width that doesn't fit into non-zero i32: {e}")

@@ -392,13 +392,15 @@ pub fn step_volume(delta: i32) -> Option<i32> {
     }
 }
 
-/// Leave the player: stop playback and clear the Now Playing card. The
-/// engine stays warm in its slot: the next `open()` takes the reuse path
-/// (stop + load) instead of paying mpv build + CA bundle again — the
-/// click→video budget work. Drop it only if idle memory says otherwise.
+/// Leave the player: stop playback, drop the engine (mpv terminates), and
+/// clear the Now Playing card. Measured on the emulator (2026-12-23): the
+/// warm alternative (stop + reuse) reopens SLOWER than a fresh engine
+/// (23.3 s vs 11.7 s cold) — the surviving playloop serializes the old
+/// HLS session's teardown with the new load. The click→video follow-up is
+/// the GL attach path, not engine reuse.
 pub fn close() {
     end_session();
-    if let Some(player) = slot().lock().unwrap().as_ref() {
+    if let Some(player) = slot().lock().unwrap().take() {
         let _ = player.engine.stop();
     }
 }
