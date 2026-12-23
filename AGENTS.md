@@ -783,6 +783,98 @@ showroom test). One app, adaptive renderer tier per device, self-updating.
   becomes HOME, re-validate the cold-start gate methodology. (4) adb
   shell sits in `input`/`uhid` groups: any adb peer can inject
   remote-identical key events.
+- Third_party cleanup (2026-12-23): removed the unused vendored
+  `i-slint-backend-android-activity-1.19.1` copy (its fix is upstream in
+  1.19.1; it was never wired); `rust-app/third_party/` now holds only the
+  patched renderer crate plus a README.md documenting both patches with
+  line numbers, gate numbers, why each RustTV patch was/wasn't vendored,
+  and the removal condition (Slint ships #14397 → delete dir + [patch]
+  section → re-run the 20-cycle probe). cargo check green after the
+  deletion (21.6s). Note: the concurrent session's arm64 build (in flight
+  12:36) deletes/recreates target/release/apk — x86_64 artifacts there are
+  ephemeral; gate evidence lives in the ledger, not the file.
+- Visual polish pass #1-#5 (2026-12-23): (1) player error state is now the
+  on-language glass card (channel eyebrow, heading, message, RetryPill) with
+  OK · Retry — Rust keeps `LAST_STREAM` (static Mutex<Option<(name, url)>>)
+  in `open_player_stream` and `on_player_retry` re-opens it; verified live:
+  OK on the error card re-opened the stream (key counter + "active 1",
+  player re-init), state returns to the error card for the dead emulator
+  stream. (2) home favorites/keep-watching empty/loading/error rows cap at
+  the 600px viewport (were full-width strips running under the widget
+  column). (3) dock icons: new `components/dock-icon.slint` draws all 12
+  dock destinations (live/guide/radio/movies/podcasts/sports/weather/
+  subtitles/search/apps/settings/launcher-settings + generic "app") from
+  plain rects and bordered circles — no assets, no Paths, no transforms,
+  so Skia/femtovg/software render identically; `Tile` gained an `icon`
+  property (icon above label, label now `vertical-alignment: center` —
+  the old HorizontalLayout stretched Text full-height, which drew labels at
+  the tile top). (4) live preview pane shows the channel monogram (first
+  character, computed in Rust as `ChannelInfo.initial`, large faint
+  watermark) instead of an empty artwork gradient. (5) shelf cards use
+  `shelf-focus-scale: 1.06` (was media 1.1) so the focused ring clears the
+  eyebrow above. Slint facts learned (1.19.1, verified in
+  i-slint-compiler builtin_elements.rs): elements have NO rotation /
+  rotation-angle / Rotate element — `rotation-angle` survives only as a
+  deprecated alias on Image, and the generic mechanism is the builtin
+  `Transform` element (`transform-rotation`, `transform-origin` Point);
+  bare ints are not lengths (write `6px`); `VerticalAlignment` enum is not
+  nameable in .slint (layout alignment takes bare keywords, Text takes
+  horizontal-alignment/vertical-alignment); conditional-branch children of
+  a plain Rectangle that are explicitly sized CENTER in the parent (x and
+  y) — the siblings of the known TopBar y-quirk; set explicit x: 0.
+  Emulator gate (x86_64 debug, fresh install + `install -r` re-verify,
+  cold starts 363-828 ms): dock icons legible on all tiers of the grid;
+  monogram renders on the live preview; player error card verified with
+  OK · Retry working; empty rows left-aligned (x: 0) and capped before the
+  widget column; pill collision fixed (RetryPill bottom-anchored
+  parent.height - height - space-4; the first cut used retry-button-y 92px
+  and overlapped the message). `cargo test` green (68 app — count moved by
+  the concurrent session's consolidation; all 8 launcher tests incl. the
+  4 new order tests pass; engine 47 untouched). Residual cosmetic: dock
+  icon for focused Live TV draws bright via on-surface — consistent.
+
+- P0-P3 remediation (2026-12-23, this session; commits 9a378b7, fd063e8,
+  8617ad7): **wire-or-cut landed** — deleted youtube.rs/tmdb.rs/torrent.rs/
+  debrid.rs, the radio AirwaveDB path, and sports standings + the
+  Jolpica/OpenF1/NHL/MLB fallback variants; cut 10 orphaned callback
+  handlers (youtube/tmdb/magnet/debrid/locate search+retry — no screen ever
+  invoked them), 20 properties + 30 callbacks from main.slint, 12 dead
+  consts (MLS/NHL/TMDB/debrid/Airwave base URLs, TMDB_ARTWORK_LIMIT,
+  search limits), RuntimeConfig secret plumbing (secret_value deleted —
+  tmdb-key/debrid-key extras no longer exist), and deps rustypipe +
+  magnet-url + rquickjs-sys from Cargo.toml. **ZERO dead-code warnings on
+  x86_64 release** (verified on two builds); `cargo test` 68 app + 47
+  engine. streamx MetaDetail pruned to the fields the UI reads. The removed
+  providers stay recoverable at commit 9a378b7^ (YouTube returns when the
+  botguard binary is bundled — it never was, so playback could never work;
+  build-android.ps1's rquickjs bindgen workarounds are now dead weight).
+  Stale comments fixed (lib.rs "demo playlist" header, tantivy "later
+  rung"). Ledger correction: the ship-blockers line "HDR/audio passthrough
+  not implemented" was STALE — `audio-spdif` (ac3,eac3,dts,dts-hd,truehd)
+  is set in player.rs and AAC playback + session verified on the emulator;
+  what remains unverified is BITSTREAM passthrough on real SPDIF/HDMI
+  hardware. **A5 PlaybackService VERIFIED FIXED on the emulator**: FGS
+  allowed, `MediaSessionStack: addSession dev.hightv.tv/HighTV`,
+  `PlaybackState PLAYING(3)`, Now Playing metadata live; the old
+  "failed to resolve Java class" is gone (the app_class Activity-loader
+  path works). **A6 player seek/volume SHIPPED + device-verified**:
+  LEFT/RIGHT ±10 s, UP/DOWN volume ±5, OSD cleared by a Rust one-shot
+  timer (PLAYER_OSD_MS 1600); logcat `player: seek 10s` / `player: volume
+  95%` from real D-pad keys on two builds. **P1c: warm-engine reuse was
+  MEASURED WORSE and reverted** (reopen first frame 23,285 ms vs 11,721 ms
+  cold / 10,642 ms drop baseline — the surviving playloop serializes the
+  old HLS teardown with the new load). The gate then exposed a REAL bug:
+  close() dropped mpv ON THE UI THREAD — BACK during live playback blocked
+  input 5.2 s = ANR (InputDispatcher "not responding", 12:40:50; the
+  Shield's ledgered 3.3 s BACK latency was this same bug under budget).
+  FIX (8617ad7): `take()` clears the slot synchronously, the engine drops
+  on a worker thread; regression: BACK→reopen accepted 1.15 s later, no
+  ANR, PSS 119 MB. P3: `Palette.danger` adopted on the ErrorRow heading
+  (first status-role consumer; success/warning stay reserved rather than
+  forced onto non-warning surfaces). P0 Shield gate STILL PENDING (TV in
+  use): rebuild the arm64 artifact from this tree (smaller — rustypipe
+  tree gone), install, RIGHT-key input probe per the disambiguation,
+  favorites E2E, idle PSS, BACK-latency spot check, 30-min soak.
 
 ## Rules
 1. One phase at a time; scope changes update this file in the same change.
