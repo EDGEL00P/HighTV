@@ -8,11 +8,11 @@ export global Strings {
     }
 
     pure function table-0(key: string, a: string, b: string) -> string {
-        // Top-bar menu tabs and their sub-screens (lib.rs)
-        if (key == "WATCH") { return @tr("WATCH"); }
-        if (key == "LISTEN") { return @tr("LISTEN"); }
-        if (key == "DISCOVER") { return @tr("DISCOVER"); }
-        if (key == "SYSTEM") { return @tr("SYSTEM"); }
+        // Home greeting (lib.rs) and the dock destinations.
+        if (key == "Good morning") { return @tr("Good morning"); }
+        if (key == "Good afternoon") { return @tr("Good afternoon"); }
+        if (key == "Good evening") { return @tr("Good evening"); }
+        if (key == "Good night") { return @tr("Good night"); }
         if (key == "Live TV") { return @tr("Live TV"); }
         if (key == "Guide") { return @tr("Guide"); }
         if (key == "Radio") { return @tr("Radio"); }

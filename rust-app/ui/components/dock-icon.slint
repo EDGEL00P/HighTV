@@ -132,13 +132,6 @@ export component DockIcon inherits Rectangle {
         d: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
     }
 
-    // launcher-settings: sliders-horizontal (Lucide).
-    if root.icon == "launcher-settings": LucideGlyph {
-        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
-        ink: root.icon-color;
-        d: "M10 5H3 M12 19H3 M14 3v4 M16 17v4 M21 12h-9 M21 19h-5 M21 5h-7 M8 10v4 M8 12H3";
-    }
-
     // folder: tab over a body (Lucide `folder`).
     if root.icon == "folder": LucideGlyph {
         x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
@@ -296,6 +289,15 @@ export component DockIcon inherits Rectangle {
         ink: root.icon-color;
         d: "M10 2h4 M12 14l3-3 M12 6a8 8 0 1 0 0 16a8 8 0 1 0 0-16";
     }
+
+    // Control Center (the home screen's top-right button): two stacked pill
+    // sliders, the tvOS control-center glyph, drawn in house stroke style.
+    if root.icon == "control-center": LucideGlyph {
+        x: 0; y: 0; width: 28 * root.u; height: 28 * root.u;
+        ink: root.icon-color;
+        d: "M4 8h16 M14 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M4 16h16 M6 16a2 2 0 1 0 4 0a2 2 0 1 0 -4 0";
+    }
+
 
     // Memory (cpu).
     if root.icon == "cpu": LucideGlyph {

@@ -1,9 +1,7 @@
 // HighTV R3: the premium home screen. AppWindow owns the shared state and
 // the perf overlay; HomeScreen owns layout and the focus grid.
 
-import { HomeScreen, MenuTab, MenuItem } from "home.slint";
-import { HomeWidget, WidgetRow } from "components/widgets.slint";
-import { WatchNextItem } from "components/tile.slint";
+import { HomeScreen, DockItem } from "home.slint";
 import { AppInfo } from "screens/apps.slint";
 import { ManagerRow } from "screens/app-manager.slint";
 import { ChannelInfo } from "screens/live.slint";
@@ -53,24 +51,9 @@ export component AppWindow inherits Window {
     in-out property <string> clock-text: "";
     in-out property <string> date-text: "";
     // Rust↔Rust data bus: search (per-keystroke filter) and guide (row build)
-    // read this model back in Rust. No screen renders it since the home rail
-    // became the app grid.
+    // read this model back in Rust. No screen renders it; channels live
+    // behind the dock's Live TV destination.
     in-out property <[ChannelInfo]> channels: [];
-    // Watch Next / featured top-shelf cards: AT4K's top shelf. Each card is a
-    // channel with optional continue-watching progress (0.0-1.0). Rust owns the
-    // list and the four states.
-    in-out property <[WatchNextItem]> watch-next: [];
-    in property <string> watch-next-state: "loading";
-    in property <string> watch-next-error: "";
-    // Favorites dock: row 0 of the home focus grid. Horizontally scrolling
-    // cards of favorited channels (first row, AT4K style). Rust populates from
-    // persisted favorites; OK opens the focused favorite.
-    in-out property <[WatchNextItem]> favorite-dock: [];
-    in property <string> favorite-dock-state: "loading";
-    in property <string> favorite-dock-error: "";
-    in property <image> hero-image;
-    in property <bool> hero-has-image: false;
-    callback hero-focus(string);
     // Live TV view: filtered rows, filter chips and the selected chip. Rust
     // owns the filtering (favourites/recents/groups) and persistence.
     in-out property <[ChannelInfo]> live-channels: [];
@@ -116,12 +99,9 @@ export component AppWindow inherits Window {
     in-out property <length> guide-column-scroll: 0px;
     // Guide timeline geometry, set from Rust (`guide::SLOT_WIDTH`).
     in-out property <length> guide-slot-width: 0px;
-    // Top-bar menu (tabs + dropdown items), owned by Rust. Items are flat with
-    // tab/slot indices; the dropdown renders the active tab's slots in order.
-    in-out property <[MenuTab]> menu-tabs: [];
-    in-out property <[MenuItem]> menu-items: [];
-    // The home app grid: the first two rows of the Apps screen grid.
-    in-out property <[AppInfo]> home-apps: [];
+    // The tvOS dock: destinations + apps, and the home greeting line.
+    in-out property <[DockItem]> dock-items: [];
+    in-out property <string> greeting-text: "";
     // The guide link the playlist named (or a launch extra): read by Rust.
     in-out property <string> guide-source: "";
 
@@ -247,15 +227,6 @@ export component AppWindow inherits Window {
     in-out property <int> wallpaper-dim: 40;
     // AT4K-style launcher preferences, persisted in redb.
     in-out property <int> launcher-columns: 6;
-    in-out property <bool> launcher-show-clock: true;
-    in-out property <bool> launcher-show-brand: true;
-    in-out property <bool> launcher-show-widgets: true;
-    in-out property <[HomeWidget]> widgets: [];
-    in-out property <string> widget-seconds-text: "";
-    in-out property <[WidgetRow]> launcher-widget-rows: [];
-    in-out property <bool> launcher-feed-entry: false;
-    in-out property <string> launcher-feed-text: "";
-    in-out property <string> launcher-feed-error: "";
     in-out property <string> launcher-state: "content";
     in-out property <string> launcher-error: "";
     in-out property <bool> launcher-mini-mode: false;
@@ -275,16 +246,14 @@ export component AppWindow inherits Window {
     in-out property <string> app-entry-text: "";
     in-out property <string> app-entry-error: "";
 
-    // Control panel (tvOS quick settings), opened from the weather chip.
-    // Sound and Memory are live readouts Rust refreshes on open; Sleep is the
-    // Settings idle-mode value (settings-bg-step keeps it in sync).
+    // Control panel (tvOS quick settings), opened from the control-center
+    // button. Sound and Memory are live readouts Rust refreshes on open; Sleep
+    // is the Settings idle-mode value (settings-bg-step keeps it in sync).
     in-out property <bool> control-open: false;
     in-out property <int> control-focus: 0;
-    // Top-bar menu state (home owns it; mirrored for Rust/tests).
-    in-out property <int> menu-tab: 0;
-    in-out property <bool> menu-focus: false;
-    in-out property <bool> menu-open: false;
-    in-out property <int> menu-item-focus: 0;
+    // Home dock state (home owns it; mirrored for Rust/tests).
+    in-out property <int> dock-focus: 0;
+    in-out property <bool> control-btn-focus: false;
     in-out property <string> control-volume-text: "";
     in-out property <float> control-volume-frac: 0;
     in-out property <bool> control-volume-ok: false;
@@ -301,7 +270,6 @@ export component AppWindow inherits Window {
     callback home-back();
     callback settings-system-step(string, int);
     callback retry-channels();
-    callback menu-activate(int, int);
     callback launch-app(string);
     callback retry-apps();
     callback open-channel(string, string);
@@ -390,13 +358,6 @@ export component AppWindow inherits Window {
     callback app-entry-key(string);
     callback app-entry-submit();
     callback app-entry-cancel();
-    callback watch-next-lead(string, string);
-    callback widget-activate(int);
-    callback widget-swipe(string);
-    callback launcher-feed-open(int);
-    callback launcher-feed-key(string);
-    callback launcher-feed-submit();
-    callback launcher-feed-cancel();
     callback player-retry();
     callback control-refresh();
     callback control-volume(int);
@@ -411,14 +372,6 @@ export component AppWindow inherits Window {
         height: root.height - root.safe-area-insets.top - root.safe-area-insets.bottom;
         screen <=> root.screen;
         player-return <=> root.player-return;
-        watch-next: root.watch-next;
-        watch-next-state: root.watch-next-state;
-        watch-next-error: root.watch-next-error;
-        favorite-dock: root.favorite-dock;
-        favorite-dock-state: root.favorite-dock-state;
-        favorite-dock-error: root.favorite-dock-error;
-        hero-image: root.hero-image;
-        hero-has-image: root.hero-has-image;
         live-channels: root.live-channels;
         live-filters: root.live-filters;
         live-preview-logo: root.live-preview-logo;
@@ -541,21 +494,6 @@ export component AppWindow inherits Window {
         launcher-state: root.launcher-state;
         launcher-error: root.launcher-error;
         columns: root.launcher-columns;
-        show-clock: root.launcher-show-clock;
-        show-brand: root.launcher-show-brand;
-        show-widgets: root.launcher-show-widgets;
-        widgets: root.widgets;
-        widget-seconds-text: root.widget-seconds-text;
-        launcher-widget-rows: root.launcher-widget-rows;
-        launcher-feed-entry: root.launcher-feed-entry;
-        launcher-feed-text: root.launcher-feed-text;
-        launcher-feed-error: root.launcher-feed-error;
-        widget-activate(index) => { root.widget-activate(index); }
-        widget-swipe(dir) => { root.widget-swipe(dir); }
-        launcher-feed-open(slot) => { root.launcher-feed-open(slot); }
-        launcher-feed-key(key) => { root.launcher-feed-key(key); }
-        launcher-feed-submit => { root.launcher-feed-submit(); }
-        launcher-feed-cancel => { root.launcher-feed-cancel(); }
         mini-mode: root.launcher-mini-mode;
         apps-all-hidden: root.apps-all-hidden;
         app-manager-title: root.app-manager-title;
@@ -587,13 +525,13 @@ export component AppWindow inherits Window {
         guide-now-x: root.guide-now-x;
         guide-column-scroll: root.guide-column-scroll;
         guide-slot-width: root.guide-slot-width;
-        menu-tabs: root.menu-tabs;
-        menu-items: root.menu-items;
-        home-apps: root.home-apps;
+        dock-items: root.dock-items;
+        greeting-text: root.greeting-text;
+        dock-focus <=> root.dock-focus;
+        control-btn-focus <=> root.control-btn-focus;
         note-key => { root.note-key(); }
         note-screen(screen) => { root.note-screen(screen); }
         retry => { root.retry-channels(); }
-        menu-activate(tab, slot) => { root.menu-activate(tab, slot); }
         launch-app(package) => { root.launch-app(package); }
         retry-apps => { root.retry-apps(); }
         open-channel(name, url) => { root.open-channel(name, url); }
@@ -603,8 +541,6 @@ export component AppWindow inherits Window {
         launcher-toggle(id) => { root.launcher-toggle(id); }
         launcher-retry => { root.launcher-retry(); }
         apps-move(package, target) => { root.apps-move(package, target); }
-        watch-next-lead(name, url) => { root.watch-next-lead(name, url); }
-        hero-focus(name) => { root.hero-focus(name); }
         player-retry => { root.player-retry(); }
         close-player => { root.close-player(); }
         toggle-player-pause => { root.toggle-player-pause(); }
@@ -663,10 +599,6 @@ export component AppWindow inherits Window {
         open-system-settings => { root.open-system-settings(); }
         control-open <=> root.control-open;
         control-focus <=> root.control-focus;
-        menu-tab <=> root.menu-tab;
-        menu-focus <=> root.menu-focus;
-        menu-open <=> root.menu-open;
-        menu-item-focus <=> root.menu-item-focus;
         control-refresh => { root.control-refresh(); }
         control-volume(delta) => { root.control-volume(delta); }
         control-open-settings(target) => { root.control-open-settings(target); }

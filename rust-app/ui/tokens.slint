@@ -68,21 +68,11 @@ export global Tokens {
     // The software tier degrades to a border (no scale, no glow).
     out property <float> focus-scale: 1.12;
     out property <float> media-focus-scale: 1.1;
-    // Shelf cards sit 8px under an eyebrow; a softer grow keeps the ring off
-    // the label above.
-    out property <float> shelf-focus-scale: 1.06;
     // ---- Component sizing ----
     // Slint reports the Android TV window as 960x540 dp at density 2+.
     out property <length> tile-width: 172px;
     out property <length> tile-height: 97px;
     out property <length> tile-gap: 14px;
-    out property <length> tile-pitch: 186px;
-    // Home shelf cards (favorites row + Watch Next row): smaller than content
-    // tiles, AT4K top-shelf style, so the two shelves read as labeled
-    // sections instead of copies of the playlist row below them.
-    out property <length> shelf-width: 150px;
-    out property <length> shelf-height: 84px;
-    out property <length> shelf-pitch: 162px;
     // Six-column app grid (reference grid.jpg): 6 * 132 + 5 * 14 = 862px.
     out property <length> app-tile-width: 132px;
     out property <length> app-tile-height: 74px;
@@ -97,10 +87,6 @@ export global Tokens {
     out property <length> app-tile-width-wide: 112px;
     out property <length> app-tile-height-wide: 70px;
     out property <length> app-tile-gap-wide: 10px;
-    // Top-bar menu: glass category tabs + their dropdown (tvOS tab language).
-    out property <length> menu-bar-gap: 8px;
-    out property <length> menu-row-height: 40px;
-    out property <length> menu-panel-width: 244px;
     // Movies / TV Shows segmented pill beside the query line.
     out property <length> segment-width: 112px;
     out property <length> segment-pad: 3px;
@@ -110,27 +96,7 @@ export global Tokens {
     // density 4). Screens reproduce it exactly there; other window sizes
     // clamp against these values with min() and edge anchors (see
     // home.slint), so nothing clips on short windows — 720p boxes report
-    // 854x480 dp.
-    out property <length> layout-section-header-y: 68px;
     out property <length> layout-section-title-y: 88px;
-    out property <length> layout-favorite-dock-y: 84px;
-    out property <length> shelf-compact-height: 72px;
-    // The home app grid band (two tile rows at the reference window).
-    out property <length> layout-apps-grid-y: 300px;
-    out property <length> layout-channel-viewport: 600px;
-    // Right-hand widget column: fixed reference width, right-anchored in
-    // home.slint (672 = 960 - 240 - 48 at the reference window).
-    out property <length> layout-widget-width: 240px;
-    out property <length> layout-widget-y-date: 76px;
-    out property <length> layout-widget-gap: 12px;
-    out property <length> layout-widget-height: 108px;
-    out property <length> layout-widget-height-small: 80px;
-    // Calendar card: first week row below the title and weekday header.
-    out property <length> widget-grid-top: 33px;
-    out property <length> widget-value-size: 26px * Tokens.font-scale;
-    out property <length> layout-featured-y: 192px;
-    out property <length> layout-featured-width-pad: 96px;
-    out property <length> layout-hint-bar-y-pad: 14px;
     out property <length> layout-grid-top: 146px;
     out property <length> layout-list-top: 146px;
     out property <length> layout-list-width: 352px;
@@ -208,21 +174,13 @@ export global Tokens {
     out property <length> tile-text-height: 30px;
     out property <length> tile-title-height: 17px;
     out property <length> tile-sublabel-height: 13px;
-    out property <length> widget-padding: Tokens.space-4;
-    out property <length> widget-eyebrow-height: 14px;
-    out property <length> widget-value-height: 32px;
-    out property <length> widget-caption-height: 16px;
     out property <length> clock-mark-width: 92px;
     out property <length> clock-mark-height: 58px;
     out property <length> clock-mark-y: 17px;
+    // The home screen's giant frosted clock (tvOS reference: ~25% of the
+    // window height, numerals only).
+    out property <length> home-clock-size: 172px * Tokens.font-scale;
     out property <length> top-bar-height: 64px;
-    out property <length> top-bar-brand-y: 22px;
-    out property <length> top-bar-brand-width: 150px;
-    out property <length> top-bar-brand-height: 32px;
-    out property <length> top-bar-brand-spacing: 9px;
-    out property <length> top-bar-wordmark-width: 90px;
-    out property <length> top-bar-wordmark-height: 32px;
-    out property <length> top-bar-letter-spacing: 0.4px;
     out property <length> hint-bar-letter-spacing: 0.6px;
     out property <length> state-row-height: 112px;
     out property <length> state-message-width: 360px;
@@ -242,8 +200,6 @@ export global Tokens {
     out property <length> focus-halo-radius-extra: 4px * Tokens.corner-scale;
     out property <length> focus-halo-border-width: 2px * Tokens.focus-border-scale;
 
-    // ---- Widget value size ----
-    out property <length> widget-value-size-now: 19px * Tokens.font-scale;
 
     // ---- Shared screen chrome ----
     out property <length> layout-header-y: 30px;

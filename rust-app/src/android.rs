@@ -432,41 +432,6 @@ fn try_utc_offset(bridge: &Bridge) -> jni::errors::Result<i64> {
     })
 }
 
-/// (usable, total) bytes of the volume holding the app's files dir.
-pub fn storage_info() -> Option<(u64, u64)> {
-    let bridge = BRIDGE.get()?;
-    match try_storage_info(bridge) {
-        Ok(value) => Some(value),
-        Err(error) => {
-            log::warn!("jni: storage info failed: {error}");
-            None
-        }
-    }
-}
-
-fn try_storage_info(bridge: &Bridge) -> jni::errors::Result<(u64, u64)> {
-    let activity = bridge.activity.as_obj();
-    jni_call(&bridge.vm, |env| {
-        env.with_local_frame(8, |env| {
-            let dir = env
-                .call_method(
-                    activity,
-                    jni_str!("getFilesDir"),
-                    jni_sig!("()Ljava/io/File;"),
-                    &[],
-                )?
-                .l()?;
-            let free = env
-                .call_method(&dir, jni_str!("getUsableSpace"), jni_sig!("()J"), &[])?
-                .j()?;
-            let total = env
-                .call_method(&dir, jni_str!("getTotalSpace"), jni_sig!("()J"), &[])?
-                .j()?;
-            Ok((free.max(0) as u64, total.max(0) as u64))
-        })
-    })
-}
-
 /// (available, total) RAM in bytes (ActivityManager.MemoryInfo).
 pub fn ram_info() -> Option<(u64, u64)> {
     let bridge = BRIDGE.get()?;

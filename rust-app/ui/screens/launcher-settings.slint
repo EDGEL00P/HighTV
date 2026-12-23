@@ -1,29 +1,16 @@
-// The Launcher screen: the AT4K behaviour switches in three sections, LAUNCHER
-// (mini dock, clock, brand, widgets), APPS (grid columns, mini tiles, and
-// the app manager entries) and WIDGETS (per home widget slot: a row where ← →
-// picks the widget and OK its size, a setting row for kinds that have one, and
-// a move row). Rust owns the persisted JSON value, the widget rows and the four
-// states; this file owns D-pad focus and the scroll: zone 0 = rows, zone 1 =
-// error retry.
+// The Launcher screen: the Apps-grid behaviour switches (grid columns, mini
+// tiles) and the app manager entries (hide, rename / icon, folders). Rust
+// owns the persisted JSON value and the four states; this file owns D-pad
+// focus and the scroll: zone 0 = rows, zone 1 = error retry.
 
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
 import { RetryPill } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
-import { TextEntry } from "../components/text-entry.slint";
-import { WidgetRow } from "../components/widgets.slint";
 
 export component LauncherScreen inherits FocusScope {
     in property <int> columns: 6;
-    in property <bool> show-clock;
-    in property <bool> show-brand;
-    in property <bool> show-widgets;
-    in property <[WidgetRow]> widget-rows;
-    // The open feed URL entry panel.
-    in property <bool> feed-entry;
-    in property <string> feed-text;
-    in property <string> feed-error;
     in property <bool> mini-mode;
     // "loading" | "content" | "empty" | "error".
     in property <string> state: "content";
@@ -32,32 +19,19 @@ export component LauncherScreen inherits FocusScope {
 
     in-out property <int> focus-index: 0;
     in-out property <int> zone: 0;
-    // The fixed rows, the widget rows, then Reset.
-    private property <int> row-count: root.widgets-first + root.widget-rows.length + 1;
-    // Rows from these indices on belong to APPS and WIDGETS.
-    private property <int> apps-first: 3;
-    private property <int> widgets-first: 8;
+    private property <int> row-count: 5;
     private property <length> scroll: 0px;
-    // The content cascade, relative to the scroll content: LAUNCHER 0, rows
-    // 22..222; APPS 234, rows 256..508; WIDGETS 520, rows from 542. Viewport =
-    // height - 88 - 44: 408px at 540dp, 348px at 480dp.
+    // The content cascade, relative to the scroll content: APPS 0, rows
+    // 22..282. Viewport = height - 88 - 44: 408px at 540dp, 348px at 480dp.
     private property <length> rows-y: Tokens.launcher-section-height + Tokens.space-1;
-    private property <length> apps-label-y: root.row-y-in-first(root.apps-first - 1)
-        + Tokens.launcher-row-height + Tokens.space-3;
-    private property <length> widgets-label-y: root.apps-label-y
-        + root.row-y-in-first(root.widgets-first - root.apps-first - 1)
-        + Tokens.launcher-row-height + Tokens.space-3;
-    private property <length> content-height: root.row-y(root.row-count - 1) + Tokens.launcher-row-height;
+    private property <length> content-height: root.rows-y
+        + (root.row-count - 1) * Tokens.launcher-row-pitch + Tokens.launcher-row-height;
     private property <length> viewport: root.height - Tokens.launcher-section-y - Tokens.settings-view-bottom-pad;
 
     callback toggle(string);
     // "hide" | "rename" | "folders".
     callback open-manager(string);
     callback retry();
-    callback feed-open(int);
-    callback feed-key(string);
-    callback feed-submit();
-    callback feed-cancel();
     callback back();
     callback note-key();
 
@@ -66,15 +40,8 @@ export component LauncherScreen inherits FocusScope {
         root.clamp-focus();
     }
 
-    pure function row-y-in-first(index: int) -> length {
-        root.rows-y + index * Tokens.launcher-row-pitch
-    }
-
     pure function row-y(index: int) -> length {
-        index < root.apps-first ? root.row-y-in-first(index)
-            : index < root.widgets-first
-                ? root.apps-label-y + root.row-y-in-first(index - root.apps-first)
-                : root.widgets-label-y + root.row-y-in-first(index - root.widgets-first)
+        root.rows-y + index * Tokens.launcher-row-pitch
     }
 
     // Elements are drawn only when fully inside the viewport (no clip layer).
@@ -82,13 +49,10 @@ export component LauncherScreen inherits FocusScope {
         content-y - root.scroll >= 0px && content-y - root.scroll + height <= root.viewport
     }
 
-    // Scroll just enough to show the focused row (and its section label).
+    // Scroll just enough to show the focused row.
     function fix-scroll() {
-        let top = root.focus-index == 0 ? 0px
-            : root.focus-index == root.apps-first ? root.apps-label-y
-            : root.focus-index == root.widgets-first ? root.widgets-label-y
-            : root.row-y(root.focus-index);
-        let bottom = root.row-y(root.focus-index) + Tokens.launcher-row-height;
+        let top = root.row-y(root.focus-index);
+        let bottom = top + Tokens.launcher-row-height;
         root.scroll = max(0px, min(
             min(top, max(root.scroll, bottom - root.viewport)),
             root.content-height - root.viewport));
@@ -103,72 +67,28 @@ export component LauncherScreen inherits FocusScope {
         if (root.zone == 1) {
             root.zone = 0;
         }
-        root.focus-index = min(max(root.focus-index, 0), max(root.row-count - 1, 0));
+        root.focus-index = min(max(root.focus-index, 0), root.row-count - 1);
         root.fix-scroll();
     }
 
     changed state => { root.clamp-focus(); }
     changed focus-index => { root.clamp-focus(); }
-    changed widget-rows => { root.clamp-focus(); }
-    changed feed-entry => { panel.reset(); }
     changed height => { root.fix-scroll(); }
 
     function row-label(index: int) -> string {
-        index == 0 ? @tr("Clock")
-            : index == 1 ? @tr("Brand")
-            : index == 2 ? @tr("Widgets")
-            : index == 3 ? @tr("App grid")
-            : index == 4 ? @tr("Mini mode")
-            : index == 5 ? @tr("Hide apps")
-            : index == 6 ? @tr("Rename apps")
-            : index == 7 ? @tr("Folders")
-            : index == root.row-count - 1 ? @tr("Reset widgets")
-            : root.widget-row-label(root.widget-rows[index - root.widgets-first])
-    }
-
-    pure function widget-row-label(row: WidgetRow) -> string {
-        row.action == "slot" ? @tr("Widget {}", row.slot + 1)
-            : row.action == "move" ? @tr("Move widget {}", row.slot + 1)
-            : row.kind == "app-shortcut" ? @tr("Shortcut app")
-            : row.kind == "channel" ? @tr("Widget channel")
-            : @tr("Feed URL")
-    }
-
-    pure function widget-row-description(row: WidgetRow) -> string {
-        row.action == "slot"
-            ? (row.slot == 0 ? @tr("Top of the home column")
-                : row.slot == 1 ? @tr("Middle of the home column")
-                : @tr("Bottom of the home column"))
-            : row.action == "move" ? @tr("← moves it up · → moves it down")
-            : row.kind == "app-shortcut" ? @tr("The app this widget opens")
-            : row.kind == "channel" ? @tr("The channel this widget plays")
-            : row.kind == "podcast" ? @tr("An HTTPS podcast feed")
-            : @tr("An HTTPS RSS or Atom feed")
-    }
-
-    // "slot" | "config" | "move", or "" outside the widget rows.
-    pure function widget-action(index: int) -> string {
-        index >= root.widgets-first && index < root.row-count - 1
-            ? root.widget-rows[index - root.widgets-first].action : ""
-    }
-
-    pure function feed-row(index: int) -> bool {
-        root.widget-action(index) == "config"
-            && (root.widget-rows[index - root.widgets-first].kind == "rss"
-                || root.widget-rows[index - root.widgets-first].kind == "podcast")
+        index == 0 ? @tr("App grid")
+            : index == 1 ? @tr("Mini mode")
+            : index == 2 ? @tr("Hide apps")
+            : index == 3 ? @tr("Rename apps")
+            : @tr("Folders")
     }
 
     function row-description(index: int) -> string {
-        index == 0 ? @tr("Show the clock in the top bar")
-            : index == 1 ? @tr("Show the HighTV brand in the top bar")
-            : index == 2 ? @tr("Show the home widget row")
-            : index == 3 ? @tr("Five, six or seven columns on the Apps screen")
-            : index == 4 ? @tr("Smaller tiles on the Apps screen")
-            : index == 5 ? @tr("Choose what the Apps screen shows")
-            : index == 6 ? @tr("Change an app’s name or icon")
-            : index == 7 ? @tr("Group apps into one tile")
-            : index == root.row-count - 1 ? @tr("Restores the default widgets")
-            : root.widget-row-description(root.widget-rows[index - root.widgets-first])
+        index == 0 ? @tr("Five, six or seven columns on the Apps screen")
+            : index == 1 ? @tr("Smaller tiles on the Apps screen")
+            : index == 2 ? @tr("Choose what the Apps screen shows")
+            : index == 3 ? @tr("Change an app’s name or icon")
+            : @tr("Group apps into one tile")
     }
 
     pure function on-off(value: bool) -> string {
@@ -176,67 +96,19 @@ export component LauncherScreen inherits FocusScope {
     }
 
     function row-value(index: int) -> string {
-        index == 0 ? root.on-off(root.show-clock)
-            : index == 1 ? root.on-off(root.show-brand)
-            : index == 2 ? root.on-off(root.show-widgets)
-            : index == 3 ? "\{root.columns}"
-            : index == 4 ? root.on-off(root.mini-mode)
-            : root.widget-action(index) != ""
-                ? (root.widget-rows[index - root.widgets-first].value != ""
-                    ? root.widget-rows[index - root.widgets-first].value : @tr("Not set"))
+        index == 0 ? "\{root.columns}"
+            : index == 1 ? root.on-off(root.mini-mode)
             : "›"
     }
 
-    // ← / → on a move row: swap the widget, keeping focus on it.
-    function move-focused(up: bool) {
-        if (root.widget-action(root.focus-index) != "move") {
-            return;
-        }
-        let row = root.widget-rows[root.focus-index - root.widgets-first];
-        let target = root.widgets-first + (up ? row.up-focus : row.down-focus);
-        root.toggle((up ? "widget-up-" : "widget-down-") + row.slot);
-        root.focus-index = target;
-    }
-
     function manager-mode(index: int) -> string {
-        index == 5 ? "hide" : index == 6 ? "rename" : index == 7 ? "folders" : ""
-    }
-
-    // ← → change values only; OK also opens the manager rows.
-    function toggle-focused(step: string) {
-        if (root.widget-action(root.focus-index) == "slot") {
-            root.toggle("widget-" + step + "-" + root.widget-rows[root.focus-index - root.widgets-first].slot);
-        } else if (root.widget-action(root.focus-index) == "config") {
-            if (!root.feed-row(root.focus-index)) {
-                root.toggle("widget-cfg-" + (step == "prev" ? "prev-" : "next-")
-                    + root.widget-rows[root.focus-index - root.widgets-first].slot);
-            }
-        } else if (root.widget-action(root.focus-index) == "move") {
-            root.move-focused(step != "next");
-        } else if (root.focus-index == 0) {
-            root.toggle("clock");
-        } else if (root.focus-index == 1) {
-            root.toggle("brand");
-        } else if (root.focus-index == 2) {
-            root.toggle("widgets");
-        } else if (root.focus-index == 3) {
-            root.toggle("columns");
-        } else if (root.focus-index == 4) {
-            root.toggle("mini-mode");
-        }
+        index == 2 ? "hide" : index == 3 ? "rename" : index == 4 ? "folders" : ""
     }
 
     key-pressed(event) => {
         root.note-key();
         if (event.text == Key.Back) {
-            if (root.feed-entry) {
-                root.feed-cancel();
-            } else {
-                root.back();
-            }
-            accept
-        } else if (root.feed-entry) {
-            panel.handle-key(event.text);
+            root.back();
             accept
         } else if (root.state == "error") {
             if (event.text == Key.Return) { root.retry(); }
@@ -249,25 +121,20 @@ export component LauncherScreen inherits FocusScope {
         } else if (event.text == Key.DownArrow) {
             if (root.focus-index < root.row-count - 1) { root.focus-index = root.focus-index + 1; }
             accept
-        } else if (event.text == Key.LeftArrow) {
-            root.toggle-focused("prev");
-            accept
-        } else if (event.text == Key.RightArrow) {
-            root.toggle-focused("next");
+        } else if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+            if (root.focus-index == 0) {
+                root.toggle("columns");
+            } else if (root.focus-index == 1) {
+                root.toggle("mini-mode");
+            }
             accept
         } else if (event.text == Key.Return) {
             if (root.manager-mode(root.focus-index) != "") {
                 root.open-manager(root.manager-mode(root.focus-index));
-            } else if (root.focus-index == root.row-count - 1) {
-                // Reset is OK-only: a stray ← → must not wipe the column.
-                root.toggle("widgets-reset");
-            } else if (root.feed-row(root.focus-index)) {
-                root.feed-open(root.widget-rows[root.focus-index - root.widgets-first].slot);
-            } else if (root.widget-action(root.focus-index) == "move") {
-                root.move-focused(true);
-            } else {
-                // OK: a widget's size, or the next value of a setting row.
-                root.toggle-focused(root.widget-action(root.focus-index) == "slot" ? "size" : "next");
+            } else if (root.focus-index == 0) {
+                root.toggle("columns");
+            } else if (root.focus-index == 1) {
+                root.toggle("mini-mode");
             }
             accept
         } else {
@@ -343,7 +210,7 @@ export component LauncherScreen inherits FocusScope {
             height: Tokens.card-title-height;
             text: @tr("Couldn’t save the launcher settings");
             color: Palette.on-surface;
-font-size: Tokens.type-title;
+            font-size: Tokens.type-title;
             font-family: "Inter Display";
             font-weight: Tokens.weight-bold;
         }
@@ -364,7 +231,7 @@ font-size: Tokens.type-title;
         }
     }
 
-    if root.state == "content" && !root.feed-entry: Rectangle {
+    if root.state == "content": Rectangle {
         x: 0;
         y: 0;
         width: root.width;
@@ -376,33 +243,7 @@ font-size: Tokens.type-title;
             visible: root.shown(0px, self.height);
             width: 300px;
             height: Tokens.launcher-section-height;
-            text: @tr("LAUNCHER");
-            color: Palette.on-surface-faint;
-            font-size: Tokens.type-micro;
-            font-weight: Tokens.weight-bold;
-            letter-spacing: Tokens.eyebrow-letter-spacing;
-        }
-
-        Text {
-            x: Tokens.space-7;
-            y: Tokens.launcher-section-y + root.apps-label-y - root.scroll;
-            visible: root.shown(root.apps-label-y, self.height);
-            width: 300px;
-            height: Tokens.launcher-section-height;
             text: @tr("APPS");
-            color: Palette.on-surface-faint;
-            font-size: Tokens.type-micro;
-            font-weight: Tokens.weight-bold;
-            letter-spacing: Tokens.eyebrow-letter-spacing;
-        }
-
-        Text {
-            x: Tokens.space-7;
-            y: Tokens.launcher-section-y + root.widgets-label-y - root.scroll;
-            visible: root.shown(root.widgets-label-y, self.height);
-            width: 300px;
-            height: Tokens.launcher-section-height;
-            text: @tr("WIDGETS");
             color: Palette.on-surface-faint;
             font-size: Tokens.type-micro;
             font-weight: Tokens.weight-bold;
@@ -468,35 +309,12 @@ font-size: Tokens.type-title;
         }
     }
 
-    // Always instantiated so the key handler can reach it.
-    panel := TextEntry {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        visible: root.feed-entry;
-        prompt: @tr("Type the feed URL (empty clears it)");
-        draft-len: root.feed-text.character-count;
-        draft-text: root.feed-text;
-        status: root.feed-error;
-        status-error: true;
-        symbols: [".", "/", "_", "?", "=", "&", "%", "+"];
-        typed(key) => { root.feed-key(key); }
-        submit => { root.feed-submit(); }
-    }
-
     HintBar {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
-        hints: root.feed-entry ? panel.hints
-            : root.state == "error" ? @tr("OK · Retry     BACK · Home")
+        hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
             : root.state != "content" ? @tr("BACK · Home")
-            : root.focus-index == root.row-count - 1 ? @tr("OK · Reset     ↑ ↓ · Move     BACK · Home")
-            : root.widget-action(root.focus-index) == "slot" ? @tr("← → · Widget     OK · Size     BACK · Home")
-            : root.widget-action(root.focus-index) == "move" ? @tr("← · Up     → · Down     BACK · Home")
-            : root.feed-row(root.focus-index) ? @tr("OK · Edit     ↑ ↓ · Move     BACK · Home")
-            : root.widget-action(root.focus-index) == "config" ? @tr("← → · Choose     ↑ ↓ · Move     BACK · Home")
-            : root.focus-index > 5 ? @tr("OK · Open     ↑ ↓ · Move     BACK · Home")
-            : @tr("OK · Change     ↑ ↓ · Move     BACK · Home");
+            : root.focus-index > 1 ? @tr("OK · Open     ↑ ↓ · Move     BACK · Home")
+            : @tr("OK · Change     ← → · Change     ↑ ↓ · Move     BACK · Home");
     }
 }

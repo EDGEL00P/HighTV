@@ -1,18 +1,15 @@
 //! AT4K-style launcher preferences, persisted as one JSON value under the
 //! `launcher` key in redb (see `prefs.rs`).
 //!
-//! The settings are the launcher-layer knobs that change behaviour across
-//! screens: a slim dock, the app grid (5-7 columns, mini tiles), top-bar
-//! clock/brand visibility, the home widget row, and the user's app
-//! organisation (order, hidden apps, names, icons, folders). Defaults preserve
-//! the full layout (mini dock off, six columns); an older or corrupt store
-//! falls back to them.
+//! The settings are the launcher-layer knobs that still have UI: the Apps
+//! grid (5-7 columns, mini tiles) and the user's app organisation (order,
+//! hidden apps, names, icons, folders). An older or corrupt store falls back
+//! to the defaults; unknown JSON keys from removed settings parse through.
 
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::widgets::{self, WidgetSlot};
 use crate::{prefs, wallpaper};
 
 const KEY: &str = "launcher";
@@ -36,12 +33,6 @@ pub struct Folder {
 pub struct LauncherSettings {
     #[serde(default = "default_columns")]
     pub app_columns: i32,
-    #[serde(default = "default_true")]
-    pub show_clock: bool,
-    #[serde(default = "default_true")]
-    pub show_brand: bool,
-    #[serde(default = "default_true")]
-    pub show_widgets: bool,
     /// User-arranged app order as the full display sequence of package names
     /// (AT4K's app reordering). Empty means PackageManager order. Applied with
     /// `apply_order`, which drops uninstalled packages and duplicates.
@@ -61,31 +52,20 @@ pub struct LauncherSettings {
     pub custom_icons: BTreeMap<String, String>,
     #[serde(default)]
     pub folders: Vec<Folder>,
-    /// The home widget column; a slot without an entry is empty.
-    #[serde(default = "widgets::default_slots")]
-    pub widgets: Vec<WidgetSlot>,
 }
 
 impl Default for LauncherSettings {
     fn default() -> Self {
         Self {
             app_columns: DEFAULT_COLUMNS,
-            show_clock: true,
-            show_brand: true,
-            show_widgets: true,
             app_order: Vec::new(),
             mini_mode: false,
             hidden: Vec::new(),
             renamed: BTreeMap::new(),
             custom_icons: BTreeMap::new(),
             folders: Vec::new(),
-            widgets: widgets::default_slots(),
         }
     }
-}
-
-fn default_true() -> bool {
-    true
 }
 
 fn default_columns() -> i32 {
@@ -156,10 +136,7 @@ impl LauncherSettings {
                 };
             }
             "mini-mode" => self.mini_mode = !self.mini_mode,
-            "clock" => self.show_clock = !self.show_clock,
-            "brand" => self.show_brand = !self.show_brand,
-            "widgets" => self.show_widgets = !self.show_widgets,
-            _ => return widgets::edit(&mut self.widgets, id),
+            _ => return false,
         }
         true
     }
@@ -186,7 +163,6 @@ impl LauncherSettings {
             !folder.name.is_empty()
         });
         self.folders.truncate(MAX_FOLDERS);
-        widgets::sanitize(&mut self.widgets);
         self
     }
 
@@ -410,9 +386,6 @@ mod tests {
     fn defaults_keep_the_full_layout() {
         let settings = LauncherSettings::default();
         assert_eq!(settings.app_columns, 6);
-        assert!(settings.show_clock);
-        assert!(settings.show_brand);
-        assert!(settings.show_widgets);
         assert!(!settings.mini_mode);
     }
 
@@ -425,12 +398,6 @@ mod tests {
         }
         assert!(settings.toggle("mini-mode"));
         assert!(settings.mini_mode);
-        assert!(settings.toggle("clock"));
-        assert!(!settings.show_clock);
-        assert!(settings.toggle("brand"));
-        assert!(!settings.show_brand);
-        assert!(settings.toggle("widgets"));
-        assert!(!settings.show_widgets);
         assert!(!settings.toggle("unknown"));
     }
 
@@ -563,14 +530,12 @@ mod tests {
 
     #[test]
     fn older_json_fills_missing_fields_with_defaults() {
-        // `mini_dock` is a removed field: unknown JSON keys parse through and
-        // are ignored, so stores written by older builds keep loading.
-        let raw = r#"{"mini_dock":true,"app_columns":7,"show_clock":false}"#;
+        // `show_clock`/`show_brand`/`show_widgets`/`widgets`/`mini_dock` are
+        // removed fields: unknown JSON keys parse through and are ignored, so
+        // stores written by older builds keep loading.
+        let raw = r#"{"mini_dock":true,"app_columns":7,"show_clock":false,"widgets":[]}"#;
         let settings = LauncherSettings::parse(raw);
         assert_eq!(settings.app_columns, 7);
-        assert!(!settings.show_clock);
-        assert!(settings.show_brand);
-        assert!(settings.show_widgets);
         assert!(settings.app_order.is_empty());
         assert!(!settings.mini_mode);
         assert!(settings.hidden.is_empty() && settings.folders.is_empty());

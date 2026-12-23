@@ -1,0 +1,81 @@
+// One tvOS dock tile inside the home dock strip: a full-bleed app icon or a
+// destination glyph on a glass squircle. The focused tile grows slightly and
+// carries the white ring; its label floats above the tile in a small pill
+// (the reference dock shows the name only for the focused icon). The label
+// renders above the tile's own bounds — the strip never clips.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { DockIcon } from "dock-icon.slint";
+
+export component DockTile inherits Rectangle {
+    in property <string> label;
+    // Destination glyph name ("live", "guide", …); empty for app tiles,
+    // which draw `artwork` or the generic "app" glyph instead.
+    in property <string> icon;
+    in property <image> artwork;
+    in property <bool> has-artwork: false;
+    in property <bool> is-folder: false;
+    in property <bool> focused: false;
+
+    accessible-role: button;
+    accessible-label: root.label + (root.focused ? ", " + @tr("focused") : "");
+    background: transparent;
+
+    // The icon squircle grows on focus; the ring rides the grown box.
+    squircle := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.focused ? parent.width * 1.12 : parent.width;
+        height: root.focused ? parent.height * 1.12 : parent.height;
+        animate width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        border-radius: Tokens.radius-lg;
+        // Artwork fills the tile edge to edge (the rounded pixels ARE the
+        // shape); without it the glass plate hosts the glyph.
+        background: root.has-artwork ? transparent
+            : @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: root.focused ? Tokens.focus-ring-width : 1px;
+        border-color: root.focused ? Palette.focus-ring : Palette.glass-edge;
+
+        if root.has-artwork: Image {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            source: root.artwork;
+            image-fit: cover;
+        }
+        if !root.has-artwork: DockIcon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: parent.width * 0.52;
+            height: parent.width * 0.52;
+            icon: root.is-folder ? "folder" : (root.icon == "" ? "app" : root.icon);
+            icon-color: root.focused ? Palette.on-surface : Palette.on-surface-dim;
+        }
+    }
+
+    // Floating label pill above the focused tile (reference dock language).
+    if root.focused: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: -36px;
+        width: label-text.width + 24px;
+        height: 28px;
+        border-radius: Tokens.radius-pill;
+        background: Palette.scrim;
+        border-width: 1px;
+        border-color: Palette.glass-edge;
+
+        label-text := Text {
+            x: 12px;
+            y: 0;
+            height: parent.height;
+            text: root.label;
+            color: Palette.on-surface;
+            font-size: Tokens.type-caption;
+            font-weight: Tokens.weight-bold;
+            vertical-alignment: center;
+        }
+    }
+}

@@ -49,9 +49,7 @@ mod appearance;
 mod i18n;
 mod backup;
 mod debrid;
-mod game2048;
 mod guide;
-mod hero;
 mod home;
 mod idle;
 mod launcher;
@@ -62,7 +60,6 @@ mod perf;
 mod podcasts;
 mod prefs;
 mod radio;
-mod rss;
 mod streams;
 mod streamx;
 mod takeover;
@@ -77,7 +74,6 @@ mod tvdb;
 mod wallpaper;
 mod watchlist;
 mod weather;
-mod widgets;
 mod config;
 mod zilean;
 
@@ -109,67 +105,31 @@ const FALLBACK_FRAME_WIDTH: i32 = 960;
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const FALLBACK_FRAME_HEIGHT: i32 = 540;
 
-/// The top-bar menu, tvOS-style: four categories, each dropping a list of
-/// in-app sub-screens. Rust owns the labels and destinations; the tab bar and
-/// dropdown live in home.slint (all destinations are in-app screens, so
-/// switching is pure UI — no launch round-trip).
-fn menu_entries() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+/// The tvOS dock destinations, in dock order: every in-app screen. Apps
+/// follow after these (publish_apps); activation is pure UI — the item
+/// carries its screen name, so OK is a property write with no launch
+/// round-trip.
+fn dock_entries() -> Vec<(&'static str, &'static str)> {
     vec![
-        (
-            "WATCH",
-            vec![
-                ("Live TV", "live"),
-                ("Guide", "guide"),
-                ("Movies & TV", "movies"),
-                ("Streams", "streams"),
-                ("Watchlist", "watchlist"),
-            ],
-        ),
-        ("LISTEN", vec![("Radio", "radio"), ("Podcasts", "podcasts")]),
-        (
-            "DISCOVER",
-            vec![
-                ("Sports", "sports"),
-                ("Weather", "weather"),
-                ("Subtitles", "subtitles"),
-                ("Search", "search"),
-            ],
-        ),
-        ("SYSTEM", vec![("Apps", "apps"), ("Settings", "settings")]),
+        ("Live TV", "live"),
+        ("Guide", "guide"),
+        ("Movies & TV", "movies"),
+        ("Streams", "streams"),
+        ("Watchlist", "watchlist"),
+        ("Radio", "radio"),
+        ("Podcasts", "podcasts"),
+        ("Sports", "sports"),
+        ("Weather", "weather"),
+        ("Subtitles", "subtitles"),
+        ("Search", "search"),
+        ("Apps", "apps"),
+        ("Settings", "settings"),
     ]
 }
 
-/// Publish the menu as two flat models: one tab per category (label + item
-/// count for the dropdown height) and every item with its tab/slot indices,
-/// so the dropdown renders `slot * row-height` rows of the active tab.
-fn publish_menu(ui: &AppWindow) {
-    let menu = menu_entries();
-    let tabs: Vec<MenuTab> = menu
-        .iter()
-        .map(|(label, items)| MenuTab {
-            label: i18n::t(label).into(),
-            items: items.len() as i32,
-        })
-        .collect();
-    ui.set_menu_tabs(ModelRc::new(VecModel::from(tabs)));
-    let mut items: Vec<MenuItem> = Vec::new();
-    for (tab, (_, entries)) in menu.iter().enumerate() {
-        for (slot, (label, screen)) in entries.iter().enumerate() {
-            items.push(MenuItem {
-                tab: tab as i32,
-                slot: slot as i32,
-                label: i18n::t(label).into(),
-                screen: (*screen).into(),
-            });
-        }
-    }
-    ui.set_menu_items(ModelRc::new(VecModel::from(items)));
-}
-
-/// Home app grid size: the tvOS centerpiece shows the first two rows of five
-/// apps; the full grid stays on the Apps screen.
-const HOME_APP_COLUMNS: usize = 5;
-const HOME_APP_ROWS: usize = 2;
+/// How many installed apps join the destinations on the dock (the reference
+/// dock shows roughly a screenful; the full grid stays on the Apps screen).
+const DOCK_APP_LIMIT: usize = 12;
 
 /// Convert the logical window size to the software video frame size: Slint's
 /// logical pixels (physical / scale factor), rounded to even dimensions so
@@ -255,10 +215,19 @@ fn renderer_order(preferred: Option<&str>) -> Vec<&'static str> {
 /// and after every successful toggle/retry.
 fn apply_launcher(ui: &AppWindow, settings: &launcher::LauncherSettings) {
     ui.set_launcher_columns(settings.app_columns);
-    ui.set_launcher_show_clock(settings.show_clock);
-    ui.set_launcher_show_brand(settings.show_brand);
-    ui.set_launcher_show_widgets(settings.show_widgets);
     ui.set_launcher_mini_mode(settings.mini_mode);
+}
+
+/// The time-of-day greeting for the home screen: morning 5-11, afternoon
+/// 12-16, evening 17-21, night otherwise (the reference's "Good night").
+fn greeting_text(now: i64, utc_offset: i64) -> &'static str {
+    let hour = (now + utc_offset).div_euclid(3600).rem_euclid(24);
+    match hour {
+        5..=11 => "Good morning",
+        12..=16 => "Good afternoon",
+        17..=21 => "Good evening",
+        _ => "Good night",
+    }
 }
 
 /// Create the window, load the engine data, wire instrumentation, and start
@@ -310,26 +279,6 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
     // Appearance is applied before any content renders so no frame ever shows
     // the wrong palette.
     let appearance = appearance::start(&ui, &config);
-    publish_menu(&ui);
-    // OK in the menu dropdown: (tab, slot) resolves through the same static
-    // table publish_menu rendered from. Every entry is an in-app screen, so
-    // the switch is a property write — no launch round-trip.
-    let menu_weak = ui.as_weak();
-    ui.on_menu_activate(move |tab, slot| {
-        let Some(ui) = menu_weak.upgrade() else {
-            return;
-        };
-        let menu = menu_entries();
-        let Some((_, items)) = menu.get(tab as usize) else {
-            log::warn!("menu: no tab {tab}");
-            return;
-        };
-        let Some((_, screen)) = items.get(slot as usize) else {
-            log::warn!("menu: tab {tab} has no slot {slot}");
-            return;
-        };
-        ui.set_screen((*screen).into());
-    });
 
     // Local time: the device's UTC offset is read once over JNI (a fat, rare
     // call), then formatting is pure.
@@ -503,25 +452,18 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
         prefs: live::LivePrefs::load(),
         channels: Vec::new(),
         filter_index: 0,
-        watch_lead: None,
         catchup: HashMap::new(),
         logos: HashMap::new(),
     }));
-    // Home widgets and their editor rows (see `widgets.rs`).
-    let widget_hub = widgets::Hub::new(&apps_cache, &launcher_settings, &live_data);
-    widget_hub.wire(&ui);
     {
         let weak = ui.as_weak();
         let settings = Arc::clone(&launcher_settings);
-        let hub = widget_hub.clone();
         ui.on_launcher_toggle(move |id| {
             let Some(ui) = weak.upgrade() else {
                 return;
             };
-            // Read before the settings lock: it takes that lock itself.
-            let sources = hub.sources(&ui);
             let mut current = settings.lock().unwrap();
-            if !current.toggle(&id) && !widgets::config_edit(&mut current.widgets, &id, &sources) {
+            if !current.toggle(&id) {
                 log::warn!("launcher: unknown setting {id}");
                 return;
             }
@@ -532,7 +474,6 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             drop(current);
             match saved {
                 Ok(()) => {
-                    hub.refresh(&ui);
                     ui.set_launcher_error("".into());
                     ui.set_launcher_state("content".into());
                     log::info!("launcher: toggled {id}");
@@ -615,40 +556,6 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             }
             log::info!("live: {key} favorite={now_favorite}");
             publish_live(&ui, &store);
-        });
-    }
-    {
-        // The home favorites row leads the Watch Next shelf: while a favorite
-        // is focused, Rust rebuilds the shelf with it pinned to slot 0. An
-        // empty pair clears the lead. The guard keeps repeated focus moves
-        // from republishing an unchanged shelf.
-        let weak = ui.as_weak();
-        let data = Arc::clone(&live_data);
-        ui.on_watch_next_lead(move |name, url| {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let mut store = data.lock().unwrap();
-            let lead = if name.is_empty() && url.is_empty() {
-                None
-            } else {
-                Some((name.to_string(), url.to_string()))
-            };
-            if store.watch_lead != lead {
-                store.watch_lead = lead;
-                publish_watch_next(&ui, &store);
-            }
-        });
-    }
-
-    {
-        // Home hero art: the focused row's display name resolves StreamX
-        // artwork off-thread. hero::request dedupes by name, so repeated
-        // focus events cost nothing.
-        let weak = ui.as_weak();
-        let streamx_base = config.streamx_base_url.clone();
-        ui.on_hero_focus(move |name| {
-            hero::request(weak.clone(), name.to_string(), streamx_base.clone());
         });
     }
 
@@ -834,7 +741,6 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                     // Before the playlist lands there is nothing to republish.
                     if !store.channels.is_empty() {
                         publish_live(&ui, &store);
-                        publish_watch_next(&ui, &store);
                     }
                     summary
                 }
@@ -1611,7 +1517,6 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                         log::warn!("live: save failed: {error}");
                     }
                     publish_live(&ui, &store);
-                    publish_watch_next(&ui, &store);
                 }
             }
             open_player_stream(&ui, &name, &url);
@@ -1790,9 +1695,6 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
     // 500 ms ticks; the top-bar weather refreshes hourly once fetched and
     // retries every 10 minutes until the first success.
     let mut topbar_tick: u64 = 0;
-    // Home widgets: painted now for the first frame, then kept by the timer.
-    let h24 = appearance.lock().unwrap().clock_24h;
-    widget_hub.tick(&ui, utc_offset, h24);
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(config::OVERLAY_INTERVAL_MS),
@@ -1810,11 +1712,10 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                 // the glyphs within a minute.
                 publish_status(&ui);
             }
-            let (clock, h24, idle_minutes) = {
+            let (clock, idle_minutes) = {
                 let look = appearance.lock().unwrap();
                 (
                     look.clock_label(home::now_seconds(), utc_offset),
-                    look.clock_24h,
                     look.idle_minutes,
                 )
             };
@@ -1827,9 +1728,11 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                 }
                 ui.set_idle_mode(idle.is_idle(now, idle_minutes));
             }
-            widget_hub.tick(&ui, utc_offset, h24);
             ui.set_clock_text(clock.into());
             ui.set_date_text(home::date_text(home::now_seconds(), utc_offset).into());
+            ui.set_greeting_text(
+                i18n::t(greeting_text(home::now_seconds(), utc_offset)).into(),
+            );
             ui.set_perf_info(stats.snapshot(renderer).into());
             refresh_guide_now(&ui, &guide_timer);
             appearance::shuffle_tick(&ui, &appearance);
@@ -3674,6 +3577,7 @@ fn begin_sports_fetch(
 /// DockIcon glyph id for a `network_status` code: ethernet, wifi, or the
 /// crossed-out arcs when offline. Bit 4 (16) marks connected-but-unvalidated
 /// — the glyph stays, the `!` badge joins it. Unknown/bridge-less hides.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn network_glyph(status: i32) -> &'static str {
     match status & 15 {
         1 => "network",
@@ -3685,6 +3589,7 @@ fn network_glyph(status: i32) -> &'static str {
 
 /// DockIcon glyph id for an `audio_output` kind: what the box really plays
 /// out of right now.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn audio_glyph(kind: i32) -> &'static str {
     match kind {
         1 => "volume",          // built-in speaker
@@ -4040,10 +3945,6 @@ struct LiveData {
     channels: Vec<live::Channel>,
     /// Index into `prefs.filters(&channels)`. 0 is always `All`.
     filter_index: usize,
-    /// The favorite focused on the home favorites row (name, url); it pins to
-    /// the front of the Watch Next shelf while row 0 holds focus. Cleared as
-    /// soon as focus leaves the row.
-    watch_lead: Option<(String, String)>,
     /// Stream URL -> `catchup-source` template, for channels that have one.
     catchup: HashMap<String, String>,
     /// Stream URL -> `tvg-logo` URL, for channels that have one.
@@ -4153,80 +4054,6 @@ fn publish_live(ui: &AppWindow, data: &LiveData) {
     ui.set_live_filters(ModelRc::new(VecModel::from(labels)));
     ui.set_live_filter_index(index as i32);
     ui.set_live_channels(ModelRc::new(VecModel::from(rows)));
-    publish_favorite_dock(ui, data);
-}
-
-/// Publish the Favorites dock (row 0 of the home focus grid) from the persisted
-/// favorite keys. Empty when no favorites exist; content otherwise. This is a
-/// derived view of already-loaded data, so it never errors.
-fn publish_favorite_dock(ui: &AppWindow, data: &LiveData) {
-    let favorite_keys: std::collections::HashSet<String> =
-        data.prefs.favorites.iter().cloned().collect();
-    let favorites: Vec<WatchNextItem> = data
-        .channels
-        .iter()
-        .filter(|channel| favorite_keys.contains(&channel.key()))
-        .map(watch_item)
-        .collect();
-    let state = if favorites.is_empty() { "empty" } else { "content" };
-    ui.set_favorite_dock(ModelRc::new(VecModel::from(favorites)));
-    ui.set_favorite_dock_state(state.into());
-    ui.set_favorite_dock_error("".into());
-}
-
-/// One card for the home rails. Progress stays 0 for live channels: a
-/// broadcast stream has no resumable position, and the card hides the bar at
-/// 0, so the rails never fake continue-watching state.
-fn watch_item(channel: &live::Channel) -> WatchNextItem {
-    WatchNextItem {
-        name: channel.name.clone().into(),
-        group: channel.group.clone().into(),
-        url: channel.url.clone().into(),
-        id: channel.id.clone().into(),
-        progress: 0.0,
-    }
-}
-
-/// The Watch Next shelf rows: the focused favorite first while row 0 leads
-/// (so the shelf relates to what the user is pointing at), then the persisted
-/// recents, most recent first, capped at 6. The lead is skipped in the recents
-/// pass so it never appears twice.
-fn watch_next_items(data: &LiveData) -> Vec<WatchNextItem> {
-    let lead = data
-        .watch_lead
-        .as_ref()
-        .and_then(|(name, url)| find_channel(&data.channels, name, url));
-    let lead_key = lead.map(|channel| channel.key());
-    let mut items: Vec<WatchNextItem> = Vec::with_capacity(6);
-    if let Some(channel) = lead {
-        items.push(watch_item(channel));
-    }
-    let room = 6 - items.len();
-    items.extend(
-        recent_channels(data)
-            .filter(|channel| lead_key.as_deref() != Some(channel.key().as_str()))
-            .take(room)
-            .map(watch_item),
-    );
-    items
-}
-
-/// The persisted recents still in the playlist, most recent first.
-fn recent_channels(data: &LiveData) -> impl Iterator<Item = &live::Channel> {
-    data.prefs
-        .recents
-        .iter()
-        .filter_map(|key| data.channels.iter().find(|channel| &channel.key() == key))
-}
-
-/// Publish the Watch Next shelf (row 1). Like the Favorites dock, it is a
-/// derived view of already-loaded data, so it never errors.
-fn publish_watch_next(ui: &AppWindow, data: &LiveData) {
-    let watch_next = watch_next_items(data);
-    let state = if watch_next.is_empty() { "empty" } else { "content" };
-    ui.set_watch_next(ModelRc::new(VecModel::from(watch_next)));
-    ui.set_watch_next_state(state.into());
-    ui.set_watch_next_error("".into());
 }
 
 /// Fetch the channel row off the UI thread and land one of the four states.
@@ -4234,8 +4061,6 @@ fn publish_watch_next(ui: &AppWindow, data: &LiveData) {
 fn load_channels(ui: &AppWindow, index_url: &str, limit: usize, live: &SharedLive) {
     ui.set_channel_state("loading".into());
     ui.set_channel_error("".into());
-    ui.set_watch_next_state("loading".into());
-    ui.set_watch_next_error("".into());
     let weak = ui.as_weak();
     let url = index_url.to_string();
     let data = Arc::clone(live);
@@ -4252,10 +4077,6 @@ fn load_channels(ui: &AppWindow, index_url: &str, limit: usize, live: &SharedLiv
             match result {
                 Ok(playlist) if playlist.channels.is_empty() => {
                     ui.set_channel_state("empty".into());
-                    ui.set_watch_next_state("empty".into());
-                    ui.set_favorite_dock_state("empty".into());
-                    ui.set_favorite_dock_error("".into());
-                    ui.set_favorite_dock(ModelRc::new(VecModel::from(Vec::<WatchNextItem>::new())));
                 }
                 Ok(playlist) => {
                     // Only a playlist that loaded is remembered, so a bad
@@ -4343,19 +4164,13 @@ fn load_channels(ui: &AppWindow, index_url: &str, limit: usize, live: &SharedLiv
                             ui.set_channels(ModelRc::new(VecModel::from(rows)));
                         });
                     }
-                    // Watch Next (row 1) is the recents-backed top shelf; it
-                    // shows what was actually watched, never a copy of the
-                    // playlist rows below it.
-                    publish_watch_next(&ui, &store);
                     publish_live(&ui, &store);
                     ui.set_channel_state("content".into());
                 }
                 Err(error) => {
                     log::warn!("channel fetch failed: {error}");
-                    ui.set_channel_error(error.clone().into());
+                    ui.set_channel_error(error.into());
                     ui.set_channel_state("error".into());
-                    ui.set_watch_next_error(error.into());
-                    ui.set_watch_next_state("error".into());
                 }
             }
         });
@@ -4663,12 +4478,23 @@ fn land_apps(
     }
 }
 
-/// Publish the app grid from the installed (package, label) list: hidden apps,
+/// Publish the Apps grid from the installed (package, label) list: hidden apps,
 /// names, icons and folders applied, then the launcher icons filled in as their
-/// fetches complete. An empty list leaves the state alone (still loading, or
-/// nothing installed).
+/// fetches complete. The dock (destinations + the first apps in grid order) is
+/// republished here too. An empty list leaves the state alone (still loading,
+/// or nothing installed).
 fn publish_apps(ui: &AppWindow, apps: &[(String, String)], settings: &launcher::LauncherSettings) {
+    // The dock always shows the destinations, even before any app query ran.
+    let mut dock: Vec<DockItem> = dock_entries()
+        .into_iter()
+        .map(|(label, screen)| DockItem {
+            label: i18n::t(label).into(),
+            screen: screen.into(),
+            ..Default::default()
+        })
+        .collect();
     if apps.is_empty() {
+        ui.set_dock_items(ModelRc::new(VecModel::from(dock)));
         return;
     }
     // (tile, member) slot of every app, with what its icon comes from.
@@ -4711,14 +4537,19 @@ fn publish_apps(ui: &AppWindow, apps: &[(String, String)], settings: &launcher::
     ui.set_apps_all_hidden(entries.is_empty());
     ui.set_apps_state(if entries.is_empty() { "empty" } else { "content" }.into());
     ui.set_apps(ModelRc::new(VecModel::from(entries)));
-    // Home shows the first two rows of the same grid (tvOS: the app grid IS
-    // the home centerpiece); cloned rows get the same icon deliveries below.
-    let home: Vec<AppInfo> = ui
-        .get_apps()
-        .iter()
-        .take(HOME_APP_ROWS * HOME_APP_COLUMNS)
-        .collect();
-    ui.set_home_apps(ModelRc::new(VecModel::from(home)));
+    // The dock's app run: the first grid tiles in display order (tvOS dock
+    // language — real app icons; the full grid stays on the Apps screen).
+    for entry in ui.get_apps().iter().take(DOCK_APP_LIMIT) {
+        dock.push(DockItem {
+            label: entry.label.clone(),
+            package: entry.package.clone(),
+            icon: entry.icon.clone(),
+            has_icon: entry.has_icon,
+            is_folder: entry.is_folder,
+            ..Default::default()
+        });
+    }
+    ui.set_dock_items(ModelRc::new(VecModel::from(dock)));
     for (index, member, app) in icons {
         let package = app.package.clone();
         app_icons::get_for(
@@ -4735,9 +4566,9 @@ fn publish_apps(ui: &AppWindow, apps: &[(String, String)], settings: &launcher::
 }
 
 /// Put an icon on the grid tile (or folder member) that still shows `package`.
-/// The first HOME_APP_ROWS * HOME_APP_COLUMNS plain-app tiles mirror onto the
-/// home grid, so the same delivery patches that model too (guarded by the
-/// package: a republish between request and delivery can never misplace it).
+/// Plain-app tiles inside the dock's app run mirror onto the dock model too,
+/// so the same delivery patches both (guarded by the package: a republish
+/// between request and delivery can never misplace it).
 fn set_app_icon(
     ui: &AppWindow,
     index: usize,
@@ -4745,13 +4576,14 @@ fn set_app_icon(
     package: &str,
     image: slint::Image,
 ) {
-    if member.is_none() && index < HOME_APP_ROWS * HOME_APP_COLUMNS {
-        let home = ui.get_home_apps();
-        if let Some(mut tile) = home.row_data(index) {
+    if member.is_none() && index < DOCK_APP_LIMIT {
+        let dock = ui.get_dock_items();
+        let offset = dock_entries().len();
+        if let Some(mut tile) = dock.row_data(offset + index) {
             if tile.package == package && !tile.is_folder {
                 tile.icon = image.clone();
                 tile.has_icon = true;
-                home.set_row_data(index, tile);
+                dock.set_row_data(offset + index, tile);
             }
         }
     }
@@ -5040,136 +4872,116 @@ mod tests {
         assert_eq!(audio_glyph(0), "");
     }
 
-    /// The weather chip and the control panel: UP from a bare home grid
-    /// reaches the chip, OK opens the panel, the panel navigates, BACK closes
-    /// it with the chip still focused, and DOWN returns to the content rows.
+    /// The control-center button and the control panel: UP from the dock
+    /// reaches the button, OK opens the panel, the panel navigates, BACK
+    /// closes it with the button still focused, and DOWN returns to the dock.
     #[test]
-    fn dpad_opens_the_control_panel_from_the_weather_chip() {
+    fn dpad_opens_the_control_panel_from_the_control_button() {
         use slint::platform::{Key, WindowEvent};
         i_slint_backend_testing::init_no_event_loop();
         let ui = AppWindow::new().unwrap();
         ui.show().unwrap();
+        publish_apps(&ui, &[], &launcher::LauncherSettings::default());
         let press = |key: Key| {
             ui.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
             ui.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
             slint::platform::update_timers_and_animations();
         };
-        ui.set_launcher_show_clock(true);
-        let status = ui.global::<WeatherStatus>();
-        status.set_ready(true);
-        status.set_temp("22°".into());
-        status.set_glyph("w-clear-day".into());
-        slint::platform::update_timers_and_animations();
 
-        // Cold start: row 2. UP walks toward row 0 (nothing loaded yet).
+        // Cold start: the dock holds focus (item 0 = Live TV).
+        assert_eq!(ui.get_dock_focus(), 0);
+        assert!(!ui.get_control_btn_focus());
+        // UP reaches the control-center button; OK opens the panel.
         press(Key::UpArrow);
-        // UP from the top row focuses the top-bar menu, and one more UP
-        // crosses the shared top strip to the status chip.
-        press(Key::UpArrow);
-        press(Key::UpArrow);
-        press(Key::UpArrow);
+        assert!(ui.get_control_btn_focus());
         press(Key::Return);
         assert!(ui.get_control_open());
         assert_eq!(ui.get_control_focus(), 0);
         // The panel is a single focus column.
         press(Key::DownArrow);
         assert_eq!(ui.get_control_focus(), 1);
-        // Arrow keys inside never leak into the grid (the dock would move).
         press(Key::DownArrow);
         assert_eq!(ui.get_control_focus(), 2);
         press(Key::Back);
         assert!(!ui.get_control_open());
-        // The chip still holds focus: OK reopens the panel.
+        // The button still holds focus: OK reopens the panel.
         press(Key::Return);
         assert!(ui.get_control_open());
         press(Key::Back);
-        // DOWN from the chip hands focus back to the content rows; the panel
-        // stays closed while the grid moves.
+        // DOWN hands focus back to the dock; OK then opens the first
+        // destination (Live TV) through the pure-UI screen switch.
         press(Key::DownArrow);
+        assert!(!ui.get_control_btn_focus());
         press(Key::Return);
-        assert!(!ui.get_control_open());
+        assert_eq!(ui.get_screen(), "live");
     }
 
     #[test]
-    fn menu_model_covers_every_destination_once() {
-        let menu = menu_entries();
-        assert_eq!(
-            menu.iter().map(|(tab, _)| *tab).collect::<Vec<_>>(),
-            ["WATCH", "LISTEN", "DISCOVER", "SYSTEM"]
-        );
-        // The dropdown rows: five watch entries at most (dropdown height).
-        assert_eq!(menu[0].1.len(), 5);
-        assert_eq!(menu[1].1.len(), 2);
-        assert_eq!(menu[2].1.len(), 4);
-        assert_eq!(menu[3].1.len(), 2);
+    fn dock_model_covers_every_destination_once() {
+        let dock = dock_entries();
+        assert_eq!(dock.len(), 13);
         // Every destination names an in-app screen, and no screen repeats.
         let mut screens: Vec<&str> = Vec::new();
-        for (_, items) in &menu {
-            for (label, screen) in items {
-                assert!(!label.is_empty());
-                assert!(screens.iter().all(|seen| *seen != *screen), "{screen}");
-                screens.push(screen);
-            }
+        for (label, screen) in &dock {
+            assert!(!label.is_empty());
+            assert!(screens.iter().all(|seen| *seen != *screen), "{screen}");
+            screens.push(screen);
         }
         assert_eq!(screens.len(), 13);
     }
 
-    /// The top-bar menu end to end on the real screen: UP from the top row
-    /// focuses the tabs, OK drops the list, LEFT/RIGHT switch categories,
-    /// OK opens the sub-screen, BACK closes without leaving home.
+    /// The dock end to end on the real screen: LEFT/RIGHT walk the
+    /// destinations, OK switches screens (pure UI), UP reaches the
+    /// control-center button and BACK reports through the home-back callback.
     #[test]
-    fn dpad_drives_the_top_bar_menu() {
+    fn dpad_drives_the_dock() {
         use slint::platform::{Key, WindowEvent};
         i_slint_backend_testing::init_no_event_loop();
         let ui = AppWindow::new().unwrap();
         ui.show().unwrap();
-        publish_menu(&ui);
-        // Wire the screen switch the same way create_ui does.
+        publish_apps(&ui, &[], &launcher::LauncherSettings::default());
+        assert!(ui.get_dock_items().row_count() >= 13);
+        let backs = std::rc::Rc::new(std::cell::Cell::new(0));
         {
-            let weak = ui.as_weak();
-            ui.on_menu_activate(move |tab, slot| {
-                let menu = menu_entries();
-                let (_, items) = &menu[tab as usize];
-                let (_, screen) = &items[slot as usize];
-                weak.unwrap().set_screen((*screen).into());
-            });
+            let backs = std::rc::Rc::clone(&backs);
+            ui.on_home_back(move || backs.set(backs.get() + 1));
         }
         let press = |key: Key| {
             ui.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
             ui.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
             slint::platform::update_timers_and_animations();
         };
-        press(Key::UpArrow);
-        press(Key::UpArrow);
-        assert!(ui.get_menu_focus());
-        assert!(!ui.get_menu_open());
-        // OK drops the list; the first Watch row is Live TV.
-        press(Key::Return);
-        assert!(ui.get_menu_open());
-        assert_eq!(ui.get_menu_tab(), 0);
-        assert_eq!(ui.get_menu_item_focus(), 0);
-        // RIGHT switches to LISTEN with the cursor reset.
+        // RIGHT walks the destinations.
         press(Key::RightArrow);
-        assert_eq!(ui.get_menu_tab(), 1);
-        assert_eq!(ui.get_menu_item_focus(), 0);
-        // DOWN walks to the second Listen row, then OK opens Podcasts.
-        press(Key::DownArrow);
-        assert_eq!(ui.get_menu_item_focus(), 1);
+        press(Key::RightArrow);
+        assert_eq!(ui.get_dock_focus(), 2);
+        press(Key::LeftArrow);
+        assert_eq!(ui.get_dock_focus(), 1);
+        // OK on "Guide" (dock slot 1) switches screens without Rust.
         press(Key::Return);
-        assert!(!ui.get_menu_open());
-        assert_eq!(ui.get_screen(), "podcasts");
-        // BACK from the sub-screen returns home; the menu stays closed.
+        assert_eq!(ui.get_screen(), "guide");
+        // BACK from the sub-screen returns home; BACK on home reports through
+        // home-back (the double-BACK ambient path).
         ui.set_screen("home".into());
         press(Key::Back);
-        assert_eq!(ui.get_screen(), "home");
-        assert!(!ui.get_menu_focus());
-        // BACK with the dropdown open only closes it.
+        assert_eq!(backs.get(), 1);
+        // UP reaches the control-center button.
         press(Key::UpArrow);
-        press(Key::Return);
-        assert!(ui.get_menu_open());
-        press(Key::Back);
-        assert!(!ui.get_menu_open());
-        assert!(ui.get_menu_focus());
+        assert!(ui.get_control_btn_focus());
+        press(Key::DownArrow);
+        assert!(!ui.get_control_btn_focus());
+    }
+
+    /// The greeting follows local time of day.
+    #[test]
+    fn greeting_follows_the_local_hour() {
+        // 2026-12-23 12:00 UTC.
+        let now = 1_798_027_200;
+        assert_eq!(greeting_text(now, 0), "Good afternoon");
+        assert_eq!(greeting_text(now, 2 * 3600), "Good afternoon");
+        assert_eq!(greeting_text(now - 7 * 3600, 0), "Good morning");
+        assert_eq!(greeting_text(now + 6 * 3600, 0), "Good evening");
+        assert_eq!(greeting_text(now + 11 * 3600, 0), "Good night");
     }
 
     fn watch_config() -> config::RuntimeConfig {

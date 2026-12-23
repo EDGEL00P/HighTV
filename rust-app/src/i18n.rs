@@ -104,19 +104,14 @@ mod tests {
             }
         }
         assert!(checked > 50, "the scan found only {checked}");
-        let dynamic = crate::menu_entries()
+        let dynamic = crate::dock_entries()
             .into_iter()
-            .flat_map(|(_, items)| items.into_iter().map(|(label, _)| label))
-            .chain(menu_entries_tabs())
+            .map(|(label, _)| label)
+            .chain(["Good morning", "Good afternoon", "Good evening", "Good night"])
             .chain((0..100).map(crate::weather::describe))
             .chain((1..=12).map(crate::home::month_name));
         for key in dynamic {
             assert!(table.contains(&format!("key == \"{key}\")")), "{key:?}");
         }
-    }
-
-    /// The tab labels go through `i18n::t` like the item labels.
-    fn menu_entries_tabs() -> Vec<&'static str> {
-        crate::menu_entries().into_iter().map(|(tab, _)| tab).collect()
     }
 }
