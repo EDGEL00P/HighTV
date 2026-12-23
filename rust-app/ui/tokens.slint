@@ -49,6 +49,12 @@ export global Tokens {
     out property <length> tile-height: 97px;
     out property <length> tile-gap: 14px;
     out property <length> tile-pitch: 186px;
+    // Home shelf cards (favorites row + Watch Next row): smaller than content
+    // tiles, AT4K top-shelf style, so the two shelves read as labeled
+    // sections instead of copies of the playlist row below them.
+    out property <length> shelf-width: 150px;
+    out property <length> shelf-height: 84px;
+    out property <length> shelf-pitch: 162px;
     // Six-column app grid (reference grid.jpg): 6 * 132 + 5 * 14 = 862px.
     out property <length> app-tile-width: 132px;
     out property <length> app-tile-height: 74px;
@@ -75,22 +81,26 @@ export global Tokens {
     out property <length> dock-visible-width: 898px;
 
     // ---- Layout positions (dp) ----
-    out property <length> layout-section-header-y: 72px;
+    // Vertical rhythm: FAVORITES eyebrow 68 · favorites shelf 84-168 ·
+    // WATCH NEXT eyebrow 176 · watch shelf 192-276 · playlist eyebrow 284 ·
+    // Channels title 298 · channel rail 324-421 · dock 430-496. Every band
+    // clears the previous one — no card overlaps a header or the next row.
+    out property <length> layout-section-header-y: 68px;
     out property <length> layout-section-title-y: 88px;
-    out property <length> layout-favorite-dock-y: 100px;
-    out property <length> layout-favorite-dock-height: 88px;
-    out property <length> layout-channel-rail-y: 292px;
+    out property <length> layout-favorite-dock-y: 84px;
+    out property <length> layout-favorite-dock-height: 84px;
+    out property <length> layout-channel-rail-y: 324px;
     out property <length> layout-channel-rail-height: 112px;
     out property <length> layout-channel-viewport: 600px;
     out property <length> layout-widget-x: 672px;
     out property <length> layout-widget-y-date: 76px;
     out property <length> layout-widget-y-now: 196px;
     out property <length> layout-widget-height: 108px;
-    out property <length> layout-featured-y: 196px;
-    out property <length> layout-featured-height: 88px;
+    out property <length> layout-featured-y: 192px;
+    out property <length> layout-featured-height: 84px;
     out property <length> layout-featured-radius: 18px;
     out property <length> layout-featured-width-pad: 96px;
-    out property <length> layout-dock-y: 418px;
+    out property <length> layout-dock-y: 430px;
     out property <length> layout-dock-height-pad: 12px;
     out property <length> layout-hint-bar-y-pad: 14px;
     out property <length> layout-grid-top: 146px;

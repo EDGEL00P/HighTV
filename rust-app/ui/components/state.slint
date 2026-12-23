@@ -6,8 +6,12 @@ import { Palette } from "../palette.slint";
 import { Skeleton } from "media.slint";
 
 // Loading: the shape of the cards that are coming, so the layout never jumps.
+// `skeleton-*` default to content-tile size; the home shelves pass their
+// smaller card size so the loading band stays inside its row.
 export component SkeletonRow inherits Rectangle {
     height: Tokens.state-row-height;
+    in property <length> skeleton-width: Tokens.tile-width;
+    in property <length> skeleton-height: Tokens.tile-height;
 
     accessible-role: groupbox;
     accessible-label: @tr("Loading channels");
@@ -15,8 +19,8 @@ export component SkeletonRow inherits Rectangle {
     HorizontalLayout {
         spacing: Tokens.tile-gap;
         for i in [0, 1, 2]: Skeleton {
-            width: Tokens.tile-width;
-            height: Tokens.tile-height;
+            width: root.skeleton-width;
+            height: root.skeleton-height;
             skeleton-radius: Tokens.radius-md;
         }
     }

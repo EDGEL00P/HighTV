@@ -243,6 +243,8 @@ export component AppWindow inherits Window {
     callback launcher-toggle(string);
     callback launcher-retry();
     callback open-system-settings();
+    callback apps-move(string, int);
+    callback watch-next-lead(string, string);
 
     // Android 16+ enforces edge-to-edge; keep interactive content and the
     // overlay inside the system safe area (0 on most TVs).
@@ -357,6 +359,8 @@ export component AppWindow inherits Window {
         live-favorite(name, url) => { root.live-favorite(name, url); }
         launcher-toggle(id) => { root.launcher-toggle(id); }
         launcher-retry => { root.launcher-retry(); }
+        apps-move(package, target) => { root.apps-move(package, target); }
+        watch-next-lead(name, url) => { root.watch-next-lead(name, url); }
         close-player => { root.close-player(); }
         toggle-player-pause => { root.toggle-player-pause(); }
         player-seek(delta) => { root.player-seek(delta); }

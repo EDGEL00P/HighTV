@@ -32,6 +32,13 @@ export component AppsScreen inherits FocusScope {
     callback launch(string);
     callback back();
     callback retry();
+    // Move mode ("arrange apps"): Rust swaps the named package with whatever
+    // sits at the target flat index and persists the order immediately.
+    callback move-app(string, int);
+
+    // AT4K's app reordering: MENU enters/leaves move mode, arrows swap the
+    // focused tile with its neighbour, OK/BACK leaves. Rust owns the order.
+    in-out property <bool> move-mode: false;
 
     // Six columns by default; the Launcher setting can request seven.
     in property <int> columns: 6;
@@ -53,6 +60,21 @@ export component AppsScreen inherits FocusScope {
 
     function fix-scroll() {
         root.scroll = max(0px, min((root.focus-row - 1) * root.pitch-y, max(0px, root.content-height - root.viewport)));
+    }
+
+    // The focused tile as one flat index into `apps`.
+    function focused-flat() -> int {
+        root.focus-row * root.columns + root.focus-col
+    }
+
+    // The flat index an arrow swaps with in move mode; -1 when that arrow
+    // cannot move the focused tile (edge of the grid).
+    function move-target(key: string) -> int {
+        let flat = root.focused-flat();
+        (key == Key.LeftArrow && flat > 0) ? flat - 1
+            : ((key == Key.RightArrow && flat < root.apps.length - 1) ? flat + 1
+            : ((key == Key.UpArrow && flat >= root.columns) ? flat - root.columns
+            : ((key == Key.DownArrow && flat + root.columns < root.apps.length) ? flat + root.columns : -1)))
     }
 
     // Keep focus on a real tile whenever the app list or state changes.
@@ -77,7 +99,28 @@ export component AppsScreen inherits FocusScope {
     key-pressed(event) => {
         root.note-key();
         if (event.text == Key.Back) {
-            root.back();
+            // BACK inside move mode cancels it; a second BACK leaves the screen.
+            if (root.move-mode) {
+                root.move-mode = false;
+            } else {
+                root.back();
+            }
+            accept
+        } else if (event.text == Key.Menu && root.state == "content" && root.apps.length > 1) {
+            root.move-mode = !root.move-mode;
+            accept
+        } else if (root.move-mode && root.state == "content") {
+            if (event.text == Key.Return) {
+                root.move-mode = false;
+            } else {
+                let target = root.move-target(event.text);
+                if (target >= 0) {
+                    root.move-app(root.apps[root.focused-flat()].package, target);
+                    root.focus-row = Math.floor(target / root.columns);
+                    root.focus-col = Math.mod(target, root.columns);
+                    root.fix-scroll();
+                }
+            }
             accept
         } else if (event.text == Key.LeftArrow) {
             if (root.focus-col > 0) { root.focus-col = root.focus-col - 1; }
@@ -269,14 +312,49 @@ export component AppsScreen inherits FocusScope {
                 label: app.label;
                 focused: root.focus-row == Math.floor(i / root.columns) && root.focus-col == Math.mod(i, root.columns);
             }
+
+            // Move mode marker: accent ring + MOVE badge on the tile being
+            // rearranged (sibling halo, no inner shadow — software renderer).
+            Rectangle {
+                private property <int> flat: root.focus-row * root.columns + root.focus-col;
+                x: Math.mod(self.flat, root.columns) * root.pitch-x;
+                y: Math.floor(self.flat / root.columns) * root.pitch-y - root.scroll;
+                width: root.tile-width;
+                height: root.tile-height;
+                border-radius: Tokens.radius-lg;
+                border-width: 3px;
+                border-color: Palette.accent;
+                background: transparent;
+                visible: root.move-mode;
+                accessible-role: groupbox;
+                accessible-label: @tr("Arranging apps. Arrow keys swap, OK finishes.");
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - self.height - Tokens.space-2;
+                    width: Tokens.space-5 * 3;
+                    height: Tokens.space-4;
+                    border-radius: Tokens.radius-pill;
+                    background: Palette.inverse-surface;
+                    HorizontalLayout {
+                        alignment: center;
+                        Text {
+                            text: @tr("MOVE");
+                            color: Palette.on-inverse-surface;
+                            font-size: Tokens.type-caption;
+                            font-weight: Tokens.weight-bold;
+                        }
+                    }
+                }
+            }
         }
     }
 
     HintBar {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
-        hints: root.state == "error" ? @tr("OK · Retry     BACK · Home")
-            : root.state == "content" ? @tr("OK · Open     ← → ↑ ↓ · Move     BACK · Home")
+        hints: root.move-mode ? @tr("← → ↑ ↓ · Swap     OK · Done")
+            : root.state == "error" ? @tr("OK · Retry     BACK · Home")
+            : root.state == "content" ? @tr("OK · Open     ← → ↑ ↓ · Move     MENU · Arrange     BACK · Home")
             : @tr("BACK · Home");
     }
 }

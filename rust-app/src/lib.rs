@@ -343,6 +343,7 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
         prefs: live::LivePrefs::load(),
         channels: Vec::new(),
         filter_index: 0,
+        watch_lead: None,
     }));
     {
         let weak = ui.as_weak();
@@ -379,6 +380,29 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             }
             log::info!("live: {key} favorite={now_favorite}");
             publish_live(&ui, &store);
+        });
+    }
+    {
+        // The home favorites row leads the Watch Next shelf: while a favorite
+        // is focused, Rust rebuilds the shelf with it pinned to slot 0. An
+        // empty pair clears the lead. The guard keeps repeated focus moves
+        // from republishing an unchanged shelf.
+        let weak = ui.as_weak();
+        let data = Arc::clone(&live_data);
+        ui.on_watch_next_lead(move |name, url| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let mut store = data.lock().unwrap();
+            let lead = if name.is_empty() && url.is_empty() {
+                None
+            } else {
+                Some((name.to_string(), url.to_string()))
+            };
+            if store.watch_lead != lead {
+                store.watch_lead = lead;
+                publish_watch_next(&ui, &store);
+            }
         });
     }
 
@@ -445,14 +469,43 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
 
     // The Apps screen: real Leanback apps from PackageManager. Load once at
     // startup so the dock's Apps tile opens straight into content (empty on
-    // the host, real apps on Android).
-    load_apps(&ui);
+    // the host, real apps on Android). The display list is cached so a move
+    // in the arrange grid never crosses the JNI bridge again.
+    let apps_cache = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+    load_apps(&ui, &apps_cache, &launcher_settings);
     {
         let weak = ui.as_weak();
+        let apps_cache = Arc::clone(&apps_cache);
+        let settings = Arc::clone(&launcher_settings);
         ui.on_retry_apps(move || {
             if let Some(ui) = weak.upgrade() {
-                load_apps(&ui);
+                load_apps(&ui, &apps_cache, &settings);
             }
+        });
+    }
+    {
+        let weak = ui.as_weak();
+        let apps_cache = Arc::clone(&apps_cache);
+        let settings = Arc::clone(&launcher_settings);
+        ui.on_apps_move(move |package, target| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let mut apps = apps_cache.lock().unwrap();
+            if !launcher::LauncherSettings::swap_to(&mut apps, &package, target as usize) {
+                return;
+            }
+            {
+                let mut current = settings.lock().unwrap();
+                current.record_order(apps.iter().map(|(pkg, _)| pkg.clone()).collect());
+                if let Err(error) = current.save() {
+                    // The in-memory order still applies for this run; the
+                    // next successful save (any toggle) rewrites the JSON.
+                    log::warn!("apps: persisting order failed: {error}");
+                }
+            }
+            publish_apps(&ui, &apps);
+            log::info!("apps: moved {} to slot {}", package, target);
         });
     }
 
@@ -2244,6 +2297,10 @@ struct LiveData {
     channels: Vec<live::Channel>,
     /// Index into `prefs.filters(&channels)`. 0 is always `All`.
     filter_index: usize,
+    /// The favorite focused on the home favorites row (name, url); it pins to
+    /// the front of the Watch Next shelf while row 0 holds focus. Cleared as
+    /// soon as focus leaves the row.
+    watch_lead: Option<(String, String)>,
 }
 type SharedLive = Arc<Mutex<LiveData>>;
 
@@ -2322,19 +2379,38 @@ fn watch_item(channel: &live::Channel) -> WatchNextItem {
     }
 }
 
-/// Publish the Watch Next shelf (row 1) from the persisted recents, most
-/// recent first, capped at 6. Empty until something has been watched, so the
-/// shelf never mirrors the playlist rows below it. Like the Favorites dock,
-/// it is a derived view of already-loaded data, so it never errors.
+/// The Watch Next shelf rows: the focused favorite first while row 0 leads
+/// (so the shelf relates to what the user is pointing at), then the persisted
+/// recents, most recent first, capped at 6. The lead is skipped in the recents
+/// pass so it never appears twice.
+fn watch_next_items(data: &LiveData) -> Vec<WatchNextItem> {
+    let lead = data
+        .watch_lead
+        .as_ref()
+        .and_then(|(name, url)| find_channel(&data.channels, name, url));
+    let lead_key = lead.map(|channel| channel.key());
+    let mut items: Vec<WatchNextItem> = Vec::with_capacity(6);
+    if let Some(channel) = lead {
+        items.push(watch_item(channel));
+    }
+    for key in &data.prefs.recents {
+        if items.len() >= 6 {
+            break;
+        }
+        if lead_key.as_deref() == Some(key.as_str()) {
+            continue;
+        }
+        if let Some(channel) = data.channels.iter().find(|channel| &channel.key() == key) {
+            items.push(watch_item(channel));
+        }
+    }
+    items
+}
+
+/// Publish the Watch Next shelf (row 1). Like the Favorites dock, it is a
+/// derived view of already-loaded data, so it never errors.
 fn publish_watch_next(ui: &AppWindow, data: &LiveData) {
-    let watch_next: Vec<WatchNextItem> = data
-        .prefs
-        .recents
-        .iter()
-        .take(6)
-        .filter_map(|key| data.channels.iter().find(|channel| &channel.key() == key))
-        .map(watch_item)
-        .collect();
+    let watch_next = watch_next_items(data);
     let state = if watch_next.is_empty() { "empty" } else { "content" };
     ui.set_watch_next(ModelRc::new(VecModel::from(watch_next)));
     ui.set_watch_next_state(state.into());
@@ -2593,8 +2669,13 @@ fn refresh_guide_now(ui: &AppWindow, shared: &SharedGuide) {
 }
 
 /// Fill the Apps screen from the JNI bridge with exactly one of the four
-/// states. A retry reuses this path.
-fn load_apps(ui: &AppWindow) {
+/// states. A retry reuses this path. The user's persisted order is applied
+/// and the display list cached so a move never re-walks PackageManager.
+fn load_apps(
+    ui: &AppWindow,
+    apps_cache: &Arc<Mutex<Vec<(String, String)>>>,
+    settings: &Arc<Mutex<launcher::LauncherSettings>>,
+) {
     ui.set_apps_state("loading".into());
     ui.set_apps_error("".into());
     #[cfg(target_os = "android")]
@@ -2607,14 +2688,12 @@ fn load_apps(ui: &AppWindow) {
             ui.set_apps_state("empty".into());
         }
         Ok(apps) => {
-            let entries: Vec<AppInfo> = apps
-                .into_iter()
-                .map(|(package, label)| AppInfo {
-                    package: package.into(),
-                    label: label.into(),
-                })
-                .collect();
-            ui.set_apps(ModelRc::new(VecModel::from(entries)));
+            let ordered = {
+                let settings = settings.lock().unwrap();
+                settings.apply_order(apps)
+            };
+            *apps_cache.lock().unwrap() = ordered.clone();
+            publish_apps(ui, &ordered);
             ui.set_apps_state("content".into());
         }
         Err(error) => {
@@ -2623,6 +2702,18 @@ fn load_apps(ui: &AppWindow) {
             ui.set_apps_state("error".into());
         }
     }
+}
+
+/// Publish the app grid rows from an ordered (package, label) list.
+fn publish_apps(ui: &AppWindow, apps: &[(String, String)]) {
+    let entries: Vec<AppInfo> = apps
+        .iter()
+        .map(|(package, label)| AppInfo {
+            package: package.clone().into(),
+            label: label.clone().into(),
+        })
+        .collect();
+    ui.set_apps(ModelRc::new(VecModel::from(entries)));
 }
 
 /// OK on a dock tile whose model entry names an Android package launches that

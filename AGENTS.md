@@ -614,6 +614,51 @@ showroom test). One app, adaptive renderer tier per device, self-updating.
   blank slot in row 4 and the search heading duplicates the empty-query copy;
   guide shows slight text overlap on adjacent short blocks; mini-dock strip
   visuals are rougher than the full dock.
+- App reordering + favorites link (2026-12-23): AT4K app reordering (move
+  mode) and the favorites-dock→Watch-Next link shipped together. launcher.rs:
+  `app_order: Vec<String>` (serde default; the full display order of package
+  names once the user first moves an app; empty = PackageManager order),
+  `apply_order` (arranged sequence first, rest appended, stale + duplicate
+  entries dropped), `record_order`, pure `swap_to` (rejects missing package /
+  out-of-bounds / no-op). lib.rs: `apps_cache` (Arc<Mutex<Vec<(package,
+  label)>>>) filled by `load_apps(ui, cache, settings)` so a move never
+  re-walks PackageManager over JNI; `on_apps_move` swaps, persists
+  (record_order + save; a failed save logs and keeps the in-memory order),
+  republishes via `publish_apps`; `on_watch_next_lead(name, url)` +
+  LiveData.watch_lead with a change-guard; pure `watch_next_items` (lead pins
+  slot 0, recents follow, lead skipped in the recents pass, cap 6).
+  apps.slint: `move-mode` toggled by Key.Menu — fact-checked in vendored
+  i-slint-backend-android-activity-1.19.1 `androidwindowadapter.rs:1014`
+  (`Keycode::Menu => Some(Key::Menu)`; MediaPlayPause etc. map to None, so
+  media keys are unusable) — arrows swap via `move-target()` (flat index,
+  -1 at grid edges), OK/BACK exits, accent ring + white MOVE pill on the
+  focused tile, hints "← → ↑ ↓ · Swap  OK · Done" and "MENU · Arrange".
+  home.slint: `sync-watch-lead()` fired from `changed focus-row` and
+  `changed focus-col` (row 0 + favorites content → lead name/url; else
+  clears). Slint quirks learned: element `id:` is rejected ("Unknown property
+  id in Text" — this codebase uses zero ids; center with a layout instead),
+  and Slint 1.19 `Text` has NO horizontal-align/vertical-align → wrap in
+  `HorizontalLayout { alignment: center; }`. Tests: launcher.rs +4;
+  `cargo test` 47 engine + 81 app green. Emulator gate (x86_64 debug APK,
+  fresh installs): MENU enters move mode (orange ring + MOVE badge + hint
+  swap), RIGHT swaps HighTV↔Live TV with focus follow, OK exits, the order
+  [Live TV, Play Games, HighTV, Play Store, Settings] survives force-stop +
+  cold relaunch (redb); favorites link: recents [Ajman(newest), Andorra] with
+  row 1 focus → shelf [Ajman, Andorra], row 0 focus → shelf [Andorra, Ajman]
+  (focused favorite pinned slot 0, recents deduped), NOW widget mirrors all
+  three rows; debug cold starts 287-490 ms on the emulator.
+  **EMULATOR SHARED-WRITE HAZARD: another process on this machine (not this
+  session) repeatedly uninstalled/reinstalled dev.hightv.tv on emulator-5554
+  mid-gate (installs at 12:02:21 and 12:07:31; adb launches of
+  `dev.hightv.tv/.MainActivity`, an activity our manifest does not declare —
+  ours is android.app.NativeActivity), killing the app mid-sequence twice.
+  Suspect a second agent session or an Android Studio run loop. Before any
+  gate run: reinstall, then verify `dumpsys package dev.hightv.tv`
+  lastUpdateTime; or use a dedicated emulator instance.** Arm64 release APK
+  rebuilt via build-android.ps1 with zipalign -c -P 16 4 pass; Shield install
+  + on-device gate still pending (TV in use — one install will gate this
+  change set plus the theme/hardening slices still unverified on device).
+
 ## Rules
 1. One phase at a time; scope changes update this file in the same change.
 2. Unknowns get measured, never guessed. "Feels fine" is not a gate.

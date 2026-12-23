@@ -175,13 +175,13 @@ export component HomeScreen inherits FocusScope {
     // Rows must stop before the right-hand widget column (x 672), exactly like
     // the channel rail — otherwise cards render underneath the glass widgets.
     private property <length> watch-viewport: Tokens.layout-channel-viewport;
-    private property <length> watch-content-width: Tokens.tile-pitch * root.watch-next.length + Tokens.tile-gap * max(root.watch-next.length - 1, 0);
+    private property <length> watch-content-width: Tokens.shelf-pitch * root.watch-next.length;
 
     // The Favorites dock scrolls horizontally; only cards inside the viewport
     // are instantiated (no clip layer).
     in-out property <length> favorite-scroll: 0px;
     private property <length> favorite-viewport: Tokens.layout-channel-viewport;
-    private property <length> favorite-content-width: Tokens.tile-pitch * root.favorite-dock.length + Tokens.tile-gap * max(root.favorite-dock.length - 1, 0);
+    private property <length> favorite-content-width: Tokens.shelf-pitch * root.favorite-dock.length;
 
     // The dock scrolls horizontally (12 tiles, 7 visible at 960dp); the focused
     // tile stays inside the centered 898px viewport.
@@ -255,6 +255,8 @@ export component HomeScreen inherits FocusScope {
     callback launcher-toggle(string);
     callback launcher-retry();
     callback open-system-settings();
+    callback apps-move(string, int);
+    callback watch-next-lead(string, string);
 
     function row-length(row: int) -> int {
         // Row 0 is the Favorites dock; outside the content state it holds the
@@ -313,6 +315,20 @@ export component HomeScreen inherits FocusScope {
     changed favorite-dock-state => { root.clamp-home-focus(); }
     changed dock-items => { root.clamp-home-focus(); }
 
+    // The Watch Next shelf relates to the focused favorite (AT4K): while row 0
+    // holds focus, the focused favorite pins to slot 0 and recents follow.
+    // Leaving the row restores the plain recents order. Rust rebuilds the shelf.
+    function sync-watch-lead() {
+        if (root.focus-row == 0 && root.favorite-dock-state == "content" && root.favorite-dock.length > 0) {
+            root.watch-next-lead(root.favorite-dock[root.focused-item-index()].name,
+                root.favorite-dock[root.focused-item-index()].url);
+        } else {
+            root.watch-next-lead("", "");
+        }
+    }
+    changed focus-row => { root.sync-watch-lead(); }
+    changed focus-col => { root.sync-watch-lead(); }
+
     // A card is instantiated only while it sits inside the rail. Geometry
     // hiding instead of `clip: true` (which allocates a full-width GPU layer).
     function tile-visible(i: int) -> bool {
@@ -323,7 +339,7 @@ export component HomeScreen inherits FocusScope {
     function keep-favorite-visible() {
         if (root.focus-row == 0) {
             root.favorite-scroll = max(0px, min(
-                Tokens.tile-pitch * (root.focus-col - 2),
+                Tokens.shelf-pitch * (root.focus-col - 2),
                 root.favorite-content-width - root.favorite-viewport));
         }
     }
@@ -393,14 +409,14 @@ export component HomeScreen inherits FocusScope {
     }
 
     function watch-tile-visible(i: int) -> bool {
-        Tokens.tile-pitch * i - root.watch-scroll > -Tokens.tile-width
-            && Tokens.tile-pitch * i - root.watch-scroll < root.watch-viewport
+        Tokens.shelf-pitch * i - root.watch-scroll > -Tokens.shelf-width
+            && Tokens.shelf-pitch * i - root.watch-scroll < root.watch-viewport
     }
 
     function keep-watch-visible() {
         if (root.focus-row == 1) {
             root.watch-scroll = max(0px, min(
-                Tokens.tile-pitch * (root.focus-col - 2),
+                Tokens.shelf-pitch * (root.focus-col - 2),
                 root.watch-content-width - root.watch-viewport));
         }
     }
@@ -555,6 +571,8 @@ TopBar {
             if root.favorite-dock-state == "loading": SkeletonRow {
                 width: parent.width;
                 height: parent.height;
+                skeleton-width: Tokens.shelf-width;
+                skeleton-height: Tokens.shelf-height;
             }
             if root.favorite-dock-state == "empty": EmptyRow {
                 width: parent.width;
@@ -572,22 +590,23 @@ TopBar {
                 x: -root.favorite-scroll;
                 y: 0;
                 width: root.favorite-content-width;
-                height: Tokens.tile-height;
+                height: Tokens.shelf-height;
                 animate x { duration: Tokens.focus-duration; easing: ease-out; }
                 for item[i] in root.favorite-dock: WatchNextCard {
-                    x: Tokens.tile-pitch * i;
-                    visible: Tokens.tile-pitch * i - root.favorite-scroll > -Tokens.tile-width
-                        && Tokens.tile-pitch * i - root.favorite-scroll < root.favorite-viewport;
+                    x: Tokens.shelf-pitch * i;
+                    visible: Tokens.shelf-pitch * i - root.favorite-scroll > -Tokens.shelf-width
+                        && Tokens.shelf-pitch * i - root.favorite-scroll < root.favorite-viewport;
                     item: item;
                     focused: root.focus-row == 0 && root.focus-col == i;
                 }
             }
         }
 
-        // Section header for the channel rail.
+        // Section header for the channel rail. Both lines sit fully above the
+        // rail band (rail-y - 40 / - 26, title ends right at the rail top).
         Text {
             x: Tokens.space-7;
-            y: Tokens.layout-channel-rail-y - 24px;
+            y: Tokens.layout-channel-rail-y - 40px;
             text: @tr("FROM YOUR PLAYLIST");
             color: Palette.on-surface-faint;
             font-size: Tokens.type-micro;
@@ -596,7 +615,7 @@ TopBar {
         }
         Text {
             x: Tokens.space-7;
-            y: Tokens.layout-channel-rail-y - 8px;
+            y: Tokens.layout-channel-rail-y - 26px;
             text: @tr("Channels");
             color: Palette.on-surface;
             font-size: Tokens.type-title;
@@ -640,6 +659,17 @@ TopBar {
             }
         }
 
+        // Section header for the Watch Next shelf (row 1).
+        Text {
+            x: Tokens.space-7;
+            y: Tokens.layout-featured-y - 16px;
+            text: @tr("KEEP WATCHING");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+
         // Watch Next shelf (row 1): AT4K's top shelf — horizontal cards with
         // continue-watching progress. Focus moves left/right; OK opens the card.
         Rectangle {
@@ -651,6 +681,8 @@ TopBar {
             if root.watch-next-state == "loading": SkeletonRow {
                 width: parent.width;
                 height: parent.height;
+                skeleton-width: Tokens.shelf-width;
+                skeleton-height: Tokens.shelf-height;
             }
             if root.watch-next-state == "empty": EmptyRow {
                 width: parent.width;
@@ -668,10 +700,10 @@ TopBar {
                 x: -root.watch-scroll;
                 y: 0;
                 width: root.watch-content-width;
-                height: Tokens.tile-height;
+                height: Tokens.shelf-height;
                 animate x { duration: Tokens.focus-duration; easing: ease-out; }
                 for item[i] in root.watch-next: WatchNextCard {
-                    x: Tokens.tile-pitch * i;
+                    x: Tokens.shelf-pitch * i;
                     visible: root.watch-tile-visible(i);
                     item: item;
                     focused: root.focus-row == 1 && root.focus-col == i;
@@ -745,6 +777,7 @@ TopBar {
         error: root.apps-error;
         launch(package) => { root.launch-app(package); }
         retry => { root.retry-apps(); }
+        move-app(package, target) => { root.apps-move(package, target); }
         note-key => { root.note-key(); }
         back => {
             root.screen = "home";

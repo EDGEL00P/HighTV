@@ -41,6 +41,7 @@ rquickjs-sys = { version = "0.9.0", features = ["bindgen"] }
 slint-build = "1.19.1"
 
 # cargo-apk2 packaging: the NativeActivity layout from Slint's Android guide.
+# cargo-apk2 packaging: the NativeActivity layout from Slint's Android guide.
 [package.metadata.android]
 package = "dev.hightv.tv"
 label = "HighTV"
@@ -104,3 +105,14 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+# Slint 1.19.1 with the GL context parked and reused across Android windows:
+# stock Slint creates a new EGL context + Skia DirectContext per window and
+# leaks ~1.6-1.9 MB of driver memory per window cycle on Mali GPUs (measured
+# on a Philips 65OLED818; slint-ui/slint#14397, still open). 1.19.1's backend
+# already calls renderer.suspend() on TerminateWindow, but the surface Drop
+# still destroys the context — this port parks it thread-locally instead
+# (ported from RustTV's third_party/slint-gl-context-reuse.patch, 1.18.1).
+# Remove once Slint ships the fix.
+[patch.crates-io]
+i-slint-renderer-skia = { path = "third_party/i-slint-renderer-skia-1.19.1" }
