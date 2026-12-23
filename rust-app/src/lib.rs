@@ -1220,6 +1220,7 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                         log::warn!("live: save failed: {error}");
                     }
                     publish_live(&ui, &store);
+                    publish_watch_next(&ui, &store);
                 }
             }
             open_player_stream(&ui, &name, &url);
@@ -2260,19 +2261,44 @@ fn publish_favorite_dock(ui: &AppWindow, data: &LiveData) {
         .channels
         .iter()
         .filter(|channel| favorite_keys.contains(&channel.key()))
-        .enumerate()
-        .map(|(i, channel)| WatchNextItem {
-            name: channel.name.clone().into(),
-            group: channel.group.clone().into(),
-            url: channel.url.clone().into(),
-            id: channel.id.clone().into(),
-            progress: (i as f32 * 0.33).rem_euclid(1.0),
-        })
+        .map(watch_item)
         .collect();
     let state = if favorites.is_empty() { "empty" } else { "content" };
     ui.set_favorite_dock(ModelRc::new(VecModel::from(favorites)));
     ui.set_favorite_dock_state(state.into());
     ui.set_favorite_dock_error("".into());
+}
+
+/// One card for the home rails. Progress stays 0 for live channels: a
+/// broadcast stream has no resumable position, and the card hides the bar at
+/// 0, so the rails never fake continue-watching state.
+fn watch_item(channel: &live::Channel) -> WatchNextItem {
+    WatchNextItem {
+        name: channel.name.clone().into(),
+        group: channel.group.clone().into(),
+        url: channel.url.clone().into(),
+        id: channel.id.clone().into(),
+        progress: 0.0,
+    }
+}
+
+/// Publish the Watch Next shelf (row 1) from the persisted recents, most
+/// recent first, capped at 6. Empty until something has been watched, so the
+/// shelf never mirrors the playlist rows below it. Like the Favorites dock,
+/// it is a derived view of already-loaded data, so it never errors.
+fn publish_watch_next(ui: &AppWindow, data: &LiveData) {
+    let watch_next: Vec<WatchNextItem> = data
+        .prefs
+        .recents
+        .iter()
+        .take(6)
+        .filter_map(|key| data.channels.iter().find(|channel| &channel.key() == key))
+        .map(watch_item)
+        .collect();
+    let state = if watch_next.is_empty() { "empty" } else { "content" };
+    ui.set_watch_next(ModelRc::new(VecModel::from(watch_next)));
+    ui.set_watch_next_state(state.into());
+    ui.set_watch_next_error("".into());
 }
 
 /// Fetch the channel row off the UI thread and land one of the four states.
@@ -2335,26 +2361,10 @@ fn load_channels(ui: &AppWindow, index_url: &str, live: &SharedLive) {
                         })
                         .collect();
                     ui.set_channels(ModelRc::new(VecModel::from(entries)));
-                    // Watch Next / top shelf: the first channels from the
-                    // playlist, with synthetic continue-watching progress so
-                    // the shelf shows progress bars on resume candidates.
-                    let watch_next: Vec<WatchNextItem> = store
-                        .channels
-                        .iter()
-                        .take(6)
-                        .enumerate()
-                        .map(|(i, channel)| WatchNextItem {
-                            name: channel.name.clone().into(),
-                            group: channel.group.clone().into(),
-                            url: channel.url.clone().into(),
-                            id: channel.id.clone().into(),
-                            // Staggered progress: 0%, 33%, 66%... so the shelf
-                            // shows a mix of fresh and in-progress items.
-                            progress: (i as f32 * 0.33).rem_euclid(1.0),
-                        })
-                        .collect();
-                    ui.set_watch_next(ModelRc::new(VecModel::from(watch_next)));
-                    ui.set_watch_next_state("content".into());
+                    // Watch Next (row 1) is the recents-backed top shelf; it
+                    // shows what was actually watched, never a copy of the
+                    // playlist rows below it.
+                    publish_watch_next(&ui, &store);
                     publish_live(&ui, &store);
                     ui.set_channel_state("content".into());
                 }

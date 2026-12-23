@@ -652,6 +652,8 @@ TopBar {
             if root.watch-next-state == "empty": EmptyRow {
                 width: parent.width;
                 height: parent.height;
+                message: @tr("Nothing watched yet");
+                hint: @tr("Watch a channel to see it here");
             }
             if root.watch-next-state == "error": ErrorRow {
                 width: parent.width;
