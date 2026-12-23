@@ -22,20 +22,12 @@ serde_json = "1"
 percent-encoding = "2"
 redb = "5.0.1"
 tokio = { version = "1", features = ["rt-multi-thread"] }
-# Pure-Rust TLS only: rustypipe's default feature pulls reqwest 0.12's
-# native-tls -> openssl-sys, which cannot cross-compile for Android.
-rustypipe = { version = "0.11.4", default-features = false, features = ["rustls-tls-webpki-roots"] }
-magnet-url = "3.0"
 
 # The player and JNI bridge are Android-only. Host builds stay player-free.
 [target.'cfg(target_os = "android")'.dependencies]
 mpv-engine = "0.2.1"
 android_logger = "0.15.1"
 jni = "0.22.5"
-# rustypipe -> rquickjs -> rquickjs-sys 0.9.0 ships no aarch64-linux-android
-# prebuilt bindings. Enable its bindgen feature for Android and point it at
-# the NDK's libclang (build-android.ps1 sets LIBCLANG_PATH and clang args).
-rquickjs-sys = { version = "0.9.0", features = ["bindgen"] }
 
 [build-dependencies]
 slint-build = "1.19.1"

@@ -658,6 +658,64 @@ showroom test). One app, adaptive renderer tier per device, self-updating.
   rebuilt via build-android.ps1 with zipalign -c -P 16 4 pass; Shield install
   + on-device gate still pending (TV in use — one install will gate this
   change set plus the theme/hardening slices still unverified on device).
+- Duplication fixes (2026-12-23, second session): `search.slint` +
+  `movies.slint` no longer pass the same string as both `placeholder` and
+  `prompt-text` (search showed "Type to search channels" twice on screen;
+  now the prompt reads "Results appear here as you type"); home watch-next
+  EmptyRow gained `message`/`hint` ("Nothing watched yet" / "Watch a channel
+  to see it here"); lib.rs: shared `watch_item()` replaces the two copied
+  WatchNextItem mappings, favorites rail progress 0 (bar hidden — the
+  synthetic 0%/33%/66% fake continue-watching bars are gone), and
+  `publish_watch_next` is called from `load_channels` AND `open_channel`
+  (shelf refreshes when something is watched). The concurrent session's
+  `watch_next_items`/`watch_lead` logic (entry above) supplies the rows on
+  top of these call sites; combined tree: `cargo test` 47 engine + 81 app
+  green. Verified on the emulator's installed build: home row 1 = the two
+  real recents (no channels-row copy, no fake bars), search heading and
+  prompt now distinct. r29 trap for ad-hoc x86_64 release builds: picking
+  the first NDK directory (r29.0.14206865 is also installed) links against
+  r29 libc++ while the packer ships the r30-derived `libc++_shared.so` from
+  `runtime_libs` — `dlopen` fails at startup with `cannot locate symbol
+  "_ZNSt6__ndk113__hash_memoryEPKvm"` and NativeActivity dies before
+  `android_main`. Always filter NDK r30+ (as `build-android.ps1` does).
+  Shared-device note: the "second process" in the hazard entry above was
+  this session (uninstall at 12:03 to swap debug→release signing killed the
+  gate mid-run, mutually). Rule of thumb: one session owns emulator-5554 at
+  a time; launch-only checks (no install/uninstall/force-stop) are safe to
+  interleave. Current Shield artifact: `rust-app\target\release\apk\
+  hightv_app.apk` (12:12, arm64, script-built, zipalign -c -P 16 4 pass).
+- Home row-overlap fix (2026-12-23): the "duplicate cards" report was data
+  being correct (favorite + recent + first playlist channel are three views
+  of Andorra TV) rendered as an undifferentiated stack — a real layout bug
+  under it: favorites container 88px vs 97px cards (9px overflow), watch
+  shelf y196 + 97px cards ending at 293 while the playlist eyebrow (y268)
+  and "Channels" title (y284) rendered UNDER the shelf cards (declared
+  earlier in z-order), zero gap between the three rows, focused cards
+  (media-focus-scale 1.1) bleeding into the next row, and no eyebrow on the
+  watch row at all. Fix: new shelf tokens `shelf-width/height/pitch`
+  150/84/162 (AT4K top-shelf cards smaller than content tiles);
+  WatchNextCard uses them; layout rhythm re-flowed — FAVORITES eyebrow 68,
+  favorites 84-168, KEEP WATCHING eyebrow 176 (new), watch 192-276,
+  playlist eyebrow 284, Channels title 298, rail 324 (container height
+  stays 112 for the four states), dock 430-496 — every band clears the
+  previous one; header offsets rail-y -40/-26 (the old -24/-8 put the title
+  under the cards even before this pass); shelf scroll/visibility/content
+  width move to shelf-pitch/shelf-width (content width = pitch * n; the old
+  pitch + gap formula double-counted the gap); SkeletonRow gains
+  `skeleton-width/height` (tile defaults; home shelves pass shelf size so
+  the loading band stays in its row). Verified card internals fit 84px
+  (text block ends 77px, scrim/progress scale by ratio). Emulator gate
+  PASSED (x86_64 debug, fresh install, cold start 382 ms): home renders
+  three labeled bands — FAVORITES / KEEP WATCHING (new eyebrow) /
+  FROM YOUR PLAYLIST + Channels — every header fully visible, shelf cards
+  150x84 clearly smaller than the 172x97 channel tiles, no card overlaps a
+  header or the next row, dock clear at 430; the favorites-link lead swap
+  still works after the re-layout (row 1 focus → shelf [Ajman, Andorra],
+  row 0 focus → [Andorra, Ajman], NOW widget mirrors each row).
+  Residual cosmetic: the focused card's ring kisses the eyebrow text above
+  it by ~2px (row gap is 8px + ~5px focus bleed; window height allows no
+  more separation without dropping a header line). Arm64 12:12 artifact
+  STALE for this layout change — rebuilt after the gate (see next entry).
 
 ## Rules
 1. One phase at a time; scope changes update this file in the same change.

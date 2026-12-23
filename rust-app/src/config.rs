@@ -1,31 +1,16 @@
 //! Runtime configuration and tunables.
 //!
-//! Deployment secrets and machine-specific overrides are never compiled into
+//! Deployment and machine-specific overrides are never compiled into
 //! the binary. On Android they come from launch intent extras
-//! (`am start ... --es tmdb-key <key>`); on the host or as a fallback they
+//! (`am start ... --es theme oled`); on the host or as a fallback they
 //! come from environment variables. Only safe defaults live in source.
-
-use std::path::PathBuf;
 
 /// Default Android TV settings package. Override with the `settings-package`
 /// launch extra or `HIGH_TV_SETTINGS_PACKAGE`.
 pub const DEFAULT_SETTINGS_PACKAGE: &str = "com.android.tv.settings";
 
-/// Subdirectory under the app's private files dir for rustypipe's PO token
-/// cache and the bundled botguard state.
-pub const YOUTUBE_CACHE_SUBDIR: &str = "rustypipe_cache";
-
 /// Channel cap applied after parsing a playlist.
 pub const PLAYLIST_CHANNEL_LIMIT: usize = 400;
-/// YouTube search result cap.
-pub const YOUTUBE_SEARCH_LIMIT: usize = 20;
-/// TMDb search result cap.
-pub const TMDB_SEARCH_LIMIT: usize = 10;
-/// Artwork entries fetched per kind (posters, backdrops) for a title.
-pub const TMDB_ARTWORK_LIMIT: usize = 6;
-/// Debrid add-and-resolve: max poll attempts and delay between polls.
-pub const DEBRID_MAX_POLLS: u32 = 30;
-pub const DEBRID_POLL_DELAY_MS: u64 = 1000;
 /// Search result caps for the keyless content sources.
 pub const PODCAST_SEARCH_LIMIT: usize = 20;
 /// Episodes listed for one podcast (iTunes lookup).
@@ -39,6 +24,7 @@ pub const SPORTS_SEARCH_LIMIT: usize = 20;
 pub const OVERLAY_INTERVAL_MS: u64 = 500;
 
 /// How long the player's seek/volume OSD stays on screen.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub const PLAYER_OSD_MS: u64 = 1600;
 /// Radio type-ahead debounce: coalesces keystrokes into one search request.
 pub const RADIO_DEBOUNCE_MS: u64 = 350;
@@ -61,28 +47,15 @@ pub const ITUNES_BASE_URL: &str = "https://itunes.apple.com";
 pub const OPEN_METEO_BASE_URL: &str = "https://api.open-meteo.com";
 pub const THESPORTSDB_BASE_URL: &str = "https://www.thesportsdb.com";
 pub const ONLINE_RADIOS_BASE_URL: &str = "https://www.onlineradios.app/api/v1";
-pub const AIRWAVE_DB_BASE_URL: &str = "https://raw.githubusercontent.com/AirwaveDB/api/main/v1";
 pub const IPWHO_BASE_URL: &str = "https://ipwho.is";
 /// MySubs API (keyless title search + subtitle lists; The Subtitle DB's
 /// by-imdb endpoint has no title search, so title queries use MySubs).
 pub const MYSUBS_BASE_URL: &str = "https://www.mysubs.org";
 
-pub const MLS_BASE_URL: &str = "https://statsapi.mlb.com";
-pub const NHL_BASE_URL: &str = "https://api-web.nhle.com";
-pub const TMDB_API_BASE_URL: &str = "https://api.themoviedb.org/3";
-pub const TMDB_IMAGE_BASE_URL: &str = "https://image.tmdb.org/t/p/";
-pub const DEBRID_BASE_URL: &str = "https://api.torbox.app";
-
 /// Deployment configuration resolved once at startup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeConfig {
-    pub tmdb_api_key: String,
-    pub tmdb_api_base_url: String,
-    pub tmdb_image_base_url: String,
-    pub debrid_api_key: String,
-    pub debrid_base_url: String,
     pub settings_package: String,
-    pub youtube_cache_dir: PathBuf,
     pub streamx_base_url: String,
     pub itunes_base_url: String,
     pub open_meteo_base_url: String,
@@ -100,28 +73,8 @@ impl RuntimeConfig {
     /// variables, then safe defaults.
     pub fn load() -> Self {
         Self {
-            tmdb_api_key: secret_value("tmdb-key", "HIGH_TV_TMDB_API_KEY")
-                .unwrap_or_default(),
-            tmdb_api_base_url: base_url(
-                "tmdb-api-base-url",
-                "HIGH_TV_TMDB_API_BASE_URL",
-                TMDB_API_BASE_URL,
-            ),
-            tmdb_image_base_url: base_url(
-                "tmdb-image-base-url",
-                "HIGH_TV_TMDB_IMAGE_BASE_URL",
-                TMDB_IMAGE_BASE_URL,
-            ),
-            debrid_api_key: secret_value("debrid-key", "HIGH_TV_DEBRID_API_KEY")
-                .unwrap_or_default(),
-            debrid_base_url: base_url(
-                "debrid-base-url",
-                "HIGH_TV_DEBRID_BASE_URL",
-                DEBRID_BASE_URL,
-            ),
             settings_package: runtime_value("settings-package", "HIGH_TV_SETTINGS_PACKAGE")
                 .unwrap_or_else(|| DEFAULT_SETTINGS_PACKAGE.to_string()),
-            youtube_cache_dir: youtube_cache_dir(),
             streamx_base_url: base_url(
                 "streamx-base-url",
                 "HIGH_TV_STREAMX_BASE_URL",
@@ -156,8 +109,6 @@ impl RuntimeConfig {
 
 /// Upper bound for any runtime override string (intent extra or env var).
 const MAX_RUNTIME_VALUE_LEN: usize = 1024;
-/// Upper bound for API keys / tokens.
-const MAX_SECRET_LEN: usize = 256;
 
 /// Resolve a base URL override; only HTTPS (or loopback HTTP for local
 /// testing) is accepted, anything else is logged and ignored.
@@ -178,6 +129,7 @@ fn base_url(intent_key: &str, env_key: &str, default: &str) -> String {
 
 /// Validate a playlist/guide URL override: any `http(s)://host/...` URL is
 /// allowed (IPTV playlists are sometimes plain HTTP), other schemes are not.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn allowed_fetch_url(candidate: Option<String>) -> Option<String> {
     candidate.filter(|value| {
         let ok = is_allowed_fetch_url(value);
@@ -204,6 +156,7 @@ pub fn is_allowed_base_url(value: &str) -> bool {
 }
 
 /// Accept `http(s)://host...` with a non-empty authority and no userinfo.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn is_allowed_fetch_url(value: &str) -> bool {
     if value.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
@@ -278,34 +231,6 @@ fn sanitize_runtime_value(value: &str) -> Option<String> {
     Some(value.to_string())
 }
 
-/// Keys must be visible ASCII with no whitespace (URL-encoded by callers).
-fn secret_value(intent_key: &str, env_key: &str) -> Option<String> {
-    let value = runtime_value(intent_key, env_key)?;
-    let valid = value.len() <= MAX_SECRET_LEN
-        && value
-            .chars()
-            .all(|c| c.is_ascii_graphic());
-    if !valid {
-        log::warn!("config: ignoring malformed {intent_key} value");
-        return None;
-    }
-    Some(value)
-}
-
-/// rustypipe's storage directory: a subdirectory of the app's private files
-/// dir on Android, `HIGH_TV_YOUTUBE_CACHE_DIR` or `./rustypipe_cache` on the
-/// host.
-pub fn youtube_cache_dir() -> PathBuf {
-    #[cfg(target_os = "android")]
-    if let Some(files) = crate::android::files_dir() {
-        return PathBuf::from(files).join(YOUTUBE_CACHE_SUBDIR);
-    }
-    if let Some(dir) = runtime_value("youtube-cache-dir", "HIGH_TV_YOUTUBE_CACHE_DIR") {
-        return PathBuf::from(dir);
-    }
-    PathBuf::from(".").join(YOUTUBE_CACHE_SUBDIR)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,13 +271,5 @@ mod tests {
         assert_eq!(sanitize_runtime_value("   "), None);
         assert_eq!(sanitize_runtime_value("abc\nrenderer=x"), None);
         assert_eq!(sanitize_runtime_value(&"a".repeat(MAX_RUNTIME_VALUE_LEN + 1)), None);
-    }
-
-    #[test]
-    fn secrets_reject_whitespace_and_non_ascii() {
-        // secret_value reads env on host; exercise the same predicate directly.
-        assert!("a1b2c3".chars().all(|c| c.is_ascii_graphic()));
-        assert!(!"abc def".chars().all(|c| c.is_ascii_graphic()));
-        assert!(!"abc\u{7f}".chars().all(|c| c.is_ascii_graphic()));
     }
 }

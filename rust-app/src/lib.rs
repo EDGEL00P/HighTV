@@ -1,14 +1,13 @@
 //! HighTV — the pure-Rust Android TV launcher.
 //!
-//! R3: the premium home screen. The engine runs in-process (demo playlist
-//! until the network layer lands), the focus grid lives in the markup, and
-//! the perf overlay now measures key→frame latency — the focus-feel gate.
+//! The engine runs in-process (live IPTV playlist + XMLTV guide over the
+//! network layer), the focus grid lives in the markup, and the perf overlay
+//! measures key→frame latency — the focus-feel gate.
 
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_os = "android")]
 mod player;
-mod debrid;
 mod guide;
 mod home;
 mod launcher;
@@ -22,10 +21,7 @@ mod streamx;
 mod sports_api;
 mod subtitles;
 mod theme;
-mod tmdb;
-mod torrent;
 mod weather;
-mod youtube;
 mod config;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,6 +36,7 @@ slint::include_modules!();
 /// session) that needs to read or change UI state.
 static WINDOW: std::sync::OnceLock<slint::Weak<AppWindow>> = std::sync::OnceLock::new();
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn window() -> Option<AppWindow> {
     WINDOW.get()?.upgrade()
 }
@@ -49,7 +46,9 @@ pub use home::INDEX_URL;
 
 /// The logical frame size used for software video rendering when the Slint
 /// window size is not available yet (0x0 before first layout or in tests).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const FALLBACK_FRAME_WIDTH: i32 = 960;
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 const FALLBACK_FRAME_HEIGHT: i32 = 540;
 
 /// A Dock tile entry: the Rust-owned single source for the home dock's labels,
@@ -90,6 +89,7 @@ fn dock_entries() -> Vec<DockEntry> {
 /// Convert the logical window size to the software video frame size: Slint's
 /// logical pixels (physical / scale factor), rounded to even dimensions so
 /// RGBA rows and YUV chroma stay aligned, with a safe fallback.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn player_frame_size(
     physical_width: u32,
     physical_height: u32,
@@ -509,243 +509,8 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
         });
     }
 
-    // Content sources: YouTube (rustypipe), TMDb art, magnet links, debrid.
-    // Each source runs on a background thread and lands one of the four states.
-    // YouTube search.
-    let youtube_cache = config.youtube_cache_dir.clone();
-    {
-        let weak = ui.as_weak();
-        let cache = youtube_cache.clone();
-        ui.on_youtube_search(move |query| {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let query = query.to_string();
-            ui.set_youtube_state("loading".into());
-            ui.set_youtube_error("".into());
-            ui.set_youtube_query(query.clone().into());
-            let weak = ui.as_weak();
-            let storage = cache.clone();
-            std::thread::spawn(move || {
-                let result = youtube::YouTube::new(storage)
-                    .and_then(|yt| yt.search(&query, config::YOUTUBE_SEARCH_LIMIT));
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = weak.upgrade() else {
-                        return;
-                    };
-                    match result {
-                        Ok(videos) if videos.is_empty() => {
-                            ui.set_youtube_state("empty".into());
-                        }
-                        Ok(videos) => {
-                            let json = serde_json::to_string(&videos).unwrap_or_else(|_| "[]".to_string());
-                            ui.set_youtube_results(json.into());
-                            ui.set_youtube_state("content".into());
-                        }
-                        Err(error) => {
-                            log::warn!("youtube search failed: {error}");
-                            ui.set_youtube_error(error.into());
-                            ui.set_youtube_state("error".into());
-                        }
-                    }
-                });
-            });
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        ui.on_youtube_retry(move || {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let query = ui.get_youtube_query().to_string();
-            if !query.is_empty() {
-                ui.invoke_youtube_search(query.into());
-            }
-        });
-    }
-    // TMDb art search.
-    let tmdb_key = config.tmdb_api_key.clone();
-    let tmdb_api_base = config.tmdb_api_base_url.clone();
-    let tmdb_image_base = config.tmdb_image_base_url.clone();
-    {
-        let weak = ui.as_weak();
-        let api_key = tmdb_key.clone();
-        let api_base = tmdb_api_base.clone();
-        let image_base = tmdb_image_base.clone();
-        ui.on_tmdb_search(move |query| {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let query = query.to_string();
-            ui.set_tmdb_query(query.clone().into());
-            if api_key.is_empty() {
-                let message = "TMDb API key not configured (launch with --es tmdb-key <key> or set HIGH_TV_TMDB_API_KEY)";
-                log::warn!("tmdb search skipped: {message}");
-                ui.set_tmdb_error(message.into());
-                ui.set_tmdb_state("error".into());
-                return;
-            }
-            ui.set_tmdb_state("loading".into());
-            ui.set_tmdb_error("".into());
-            let weak = ui.as_weak();
-            let api_key = api_key.clone();
-            let api_base = api_base.clone();
-            let image_base = image_base.clone();
-            std::thread::spawn(move || {
-                let tmdb = tmdb::Tmdb::with_base(&api_key, &api_base, &image_base);
-                let result = tmdb.search(&query, config::TMDB_SEARCH_LIMIT);
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = weak.upgrade() else {
-                        return;
-                    };
-                    match result {
-                        Ok(results) if results.is_empty() => {
-                            ui.set_tmdb_state("empty".into());
-                        }
-                        Ok(results) => {
-                            let json = serde_json::to_string(&results).unwrap_or_else(|_| "[]".to_string());
-                            ui.set_tmdb_results(json.into());
-                            ui.set_tmdb_state("content".into());
-                        }
-                        Err(error) => {
-                            log::warn!("tmdb search failed: {error}");
-                            ui.set_tmdb_error(error.into());
-                            ui.set_tmdb_state("error".into());
-                        }
-                    }
-                });
-            });
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        ui.on_tmdb_retry(move || {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let query = ui.get_tmdb_query().to_string();
-            if !query.is_empty() {
-                ui.invoke_tmdb_search(query.into());
-            }
-        });
-    }
-    // Magnet link parsing.
-    {
-        let weak = ui.as_weak();
-        ui.on_magnet_parse(move |input| {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let input = input.to_string();
-            ui.set_magnet_state("loading".into());
-            ui.set_magnet_error("".into());
-            ui.set_magnet_input(input.clone().into());
-            let weak = ui.as_weak();
-            std::thread::spawn(move || {
-                let result = torrent::parse_magnet(&input);
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = weak.upgrade() else {
-                        return;
-                    };
-                    match result {
-                        Some(parsed) => {
-                            let json = serde_json::to_string(&parsed).unwrap_or_else(|_| "{}".to_string());
-                            ui.set_magnet_parsed(json.into());
-                            ui.set_magnet_state("content".into());
-                        }
-                        None => {
-                            ui.set_magnet_error("Not a valid magnet link".into());
-                            ui.set_magnet_state("error".into());
-                        }
-                    }
-                });
-            });
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        ui.on_magnet_retry(move || {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let input = ui.get_magnet_input().to_string();
-            if !input.is_empty() {
-                ui.invoke_magnet_parse(input.into());
-            }
-        });
-    }
-    // Debrid resolution.
-    let debrid_key = config.debrid_api_key.clone();
-    let debrid_base = config.debrid_base_url.clone();
-    {
-        let weak = ui.as_weak();
-        let api_key = debrid_key.clone();
-        let api_base = debrid_base.clone();
-        ui.on_debrid_resolve(move |input| {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let input = input.to_string();
-            ui.set_debrid_input(input.clone().into());
-            if api_key.is_empty() {
-                let message = "Debrid API key not configured (launch with --es debrid-key <key> or set HIGH_TV_DEBRID_API_KEY)";
-                log::warn!("debrid resolve skipped: {message}");
-                ui.set_debrid_error(message.into());
-                ui.set_debrid_state("error".into());
-                return;
-            }
-            ui.set_debrid_state("loading".into());
-            ui.set_debrid_error("".into());
-            let weak = ui.as_weak();
-            let api_key = api_key.clone();
-            let api_base = api_base.clone();
-            std::thread::spawn(move || {
-                let debrid = debrid::Debrid::with_base(&api_key, &api_base);
-                let result = debrid.add_and_resolve(
-                    &input,
-                    config::DEBRID_MAX_POLLS,
-                    config::DEBRID_POLL_DELAY_MS,
-                );
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = weak.upgrade() else {
-                        return;
-                    };
-                    match result {
-                        Ok(streams) if streams.is_empty() => {
-                            ui.set_debrid_state("empty".into());
-                        }
-                        Ok(streams) => {
-                            let json = serde_json::to_string(&streams).unwrap_or_else(|_| "[]".to_string());
-                            ui.set_debrid_streams(json.into());
-                            ui.set_debrid_state("content".into());
-                        }
-                        Err(error) => {
-                            log::warn!("debrid resolve failed: {error}");
-                            ui.set_debrid_error(error.into());
-                            ui.set_debrid_state("error".into());
-                        }
-                    }
-                });
-            });
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        ui.on_debrid_retry(move || {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            let input = ui.get_debrid_input().to_string();
-            if !input.is_empty() {
-                ui.invoke_debrid_resolve(input.into());
-            }
-        });
-    }
-
-    // Keyless alternative sources: StreamX metadata (movies/TV), Podcast
-    // Index (podcasts), Online Radios + AirwaveDB (radio), ipwho.is (locate),
-    // The Subtitle DB (subtitles), Jolpica F1 (sports). Each runs on a
+    // Keyless alternative sources: StreamX metadata (movies/TV), iTunes
+    // (podcasts), Online Radios (radio), MySubs (subtitles). Each runs on a
     // background thread and lands one of the four states.
     //
     // Movies & TV (StreamX API): an empty query browses the top movie
@@ -1023,51 +788,6 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
         });
     }
 
-    {
-        let weak = ui.as_weak();
-        let base = config.ipwho_base_url.clone();
-        ui.on_locate_search(move |_| {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            ui.set_locate_state("loading".into());
-            ui.set_locate_error("".into());
-            ui.set_locate_query("current-ip".into());
-            let weak = ui.as_weak();
-            let base = base.clone();
-            std::thread::spawn(move || {
-                let locate = locate::Locate::new(&base);
-                let result = locate.current();
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = weak.upgrade() else {
-                        return;
-                    };
-                    match result {
-                        Ok(loc) => {
-                            let json = serde_json::to_string(&loc).unwrap_or_else(|_| "{}".to_string());
-                            ui.set_locate_results(json.into());
-                            ui.set_locate_state("content".into());
-                        }
-                        Err(error) => {
-                            log::warn!("ipwho.is lookup failed: {error}");
-                            ui.set_locate_error(error.into());
-                            ui.set_locate_state("error".into());
-                        }
-                    }
-                });
-            });
-        });
-    }
-    {
-        let weak = ui.as_weak();
-        ui.on_locate_retry(move || {
-            let Some(ui) = weak.upgrade() else {
-                return;
-            };
-            ui.invoke_locate_search("current-ip".into());
-        });
-    }
-
     // Subtitles (MySubs): title search in the shared shell; OK lists the
     // title's subtitle files.
     let mysubs_base = config.mysubs_base_url.clone();
@@ -1310,6 +1030,7 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             let show = show_osd.clone();
             ui.on_player_seek(move |delta| {
                 if player::seek_relative(delta as f64).is_some() {
+                    log::info!("player: seek {}s", delta);
                     let direction = if delta < 0.0 { "back" } else { "forward" };
                     show(format!("Seek {direction} 10s"));
                 }
@@ -1319,6 +1040,7 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
             let show = show_osd;
             ui.on_player_volume(move |up| {
                 if let Some(volume) = player::step_volume(if up { 5 } else { -5 }) {
+                    log::info!("player: volume {}%", volume);
                     show(format!("Volume {volume}%"));
                 }
             });
@@ -1341,8 +1063,8 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
                 typed => query.push_str(typed),
             }
             ui.set_search_query(query.as_str().into());
-            // Case-insensitive substring match over name and group. The
-            // engine's unified index (tantivy) replaces this in a later rung.
+            // Case-insensitive substring match over name and group; the
+            // engine's tantivy index stays deferred (no UI contract yet).
             let needle = query.to_lowercase();
             let matches: Vec<ResultCard> = if needle.is_empty() {
                 Vec::new()

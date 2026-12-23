@@ -15,18 +15,13 @@ use hightv_core::m3u;
 /// `best.m3u` picks one working stream per channel; `online.m3u` lists only
 /// streams that passed the last health check.
 pub const INDEX_URL: &str = "https://dearbulut.github.io/iptv/playlists/best.m3u";
-/// IPTV Nexus merged EPG (XMLTV, gzipped): 270,000+ programmes matched to
-/// the playlist channel ids.
-pub const GUIDE_URL: &str = "https://dearbulut.github.io/iptv/epg/guide.xml.gz";
-/// Per-country playlists: `{country}` is a two-letter code (us, gb, de, …).
-pub const COUNTRY_PLAYLIST: &str = "https://dearbulut.github.io/iptv/playlists/country/{country}.m3u";
 
 /// HTTP timeout for playlist fetches (seconds).
 const PLAYLIST_TIMEOUT_SECS: u64 = 120;
 /// HTTP timeout for guide fetches (seconds).
 const GUIDE_TIMEOUT_SECS: u64 = 60;
 /// Shared client default for callers that do not set a per-request timeout
-/// (playlist, guide, TMDb and debrid requests override it per request).
+/// (playlist and guide requests override it per request).
 const SAFETY_NET_TIMEOUT_SECS: u64 = PLAYLIST_TIMEOUT_SECS;
 /// gzip magic bytes: a `.xml.gz` guide is detected by its bytes, not the URL.
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
@@ -222,11 +217,6 @@ pub fn date_iso(epoch: i64, utc_offset: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-/// UTC calendar year for an epoch second (e.g. a default F1 season).
-pub fn year_utc(epoch: i64) -> u32 {
-    civil_from_days(epoch.div_euclid(86_400)).0 as u32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,16 +237,6 @@ mod tests {
         // Offset crosses midnight into the next day.
         assert_eq!(date_text(0, 37_800), "Thu 1 Jan");
         assert_eq!(date_text(0, 86_400), "Fri 2 Jan");
-    }
-
-    #[test]
-    fn year_utc_follows_the_gregorian_calendar() {
-        assert_eq!(year_utc(0), 1970);
-        assert_eq!(year_utc(1_797_940_800), 2026);
-        // One second before 1970 is still 1969.
-        assert_eq!(year_utc(-1), 1969);
-        // Leap day 2024-02-29T12:00:00Z.
-        assert_eq!(year_utc(1_709_208_000), 2024);
     }
 
     /// Serve one canned HTTP/1.0 response (no Content-Length) to one request.

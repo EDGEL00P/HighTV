@@ -98,31 +98,8 @@ export component AppWindow inherits Window {
     // The guide link the playlist named (or a launch extra): read by Rust.
     in-out property <string> guide-source: "";
 
-    // Content sources: YouTube (rustypipe), TMDb art, magnet links, debrid.
-    // Each source carries a query/input, state ("loading"|"content"|"empty"|"error"),
-    // an error message, and a JSON-serialized results string.
-    in-out property <string> youtube-query: "";
-    in-out property <string> youtube-state: "empty";
-    in-out property <string> youtube-error: "";
-    in-out property <string> youtube-results: "[]";
-    in-out property <string> tmdb-query: "";
-    in-out property <string> tmdb-state: "empty";
-    in-out property <string> tmdb-error: "";
-    in-out property <string> tmdb-results: "[]";
-    in-out property <string> magnet-input: "";
-    in-out property <string> magnet-state: "empty";
-    in-out property <string> magnet-error: "";
-    in-out property <string> magnet-parsed: "{}";
-    in-out property <string> debrid-input: "";
-    in-out property <string> debrid-state: "empty";
-    in-out property <string> debrid-error: "";
-    in-out property <string> debrid-streams: "[]";
-    // Keyless alternative sources (configurable base URL). Each carries a
-    // query, one of four states, an error, and JSON results.
-    in-out property <string> locate-query: "";
-    in-out property <string> locate-state: "empty";
-    in-out property <string> locate-error: "";
-    in-out property <string> locate-results: "[]";
+    // Internet radio: query, one of four states ("loading"|"content"|"empty"|
+    // "error"), an error message, and the station cards.
     in-out property <string> radio-query: "";
     in-out property <string> radio-state: "empty";
     in-out property <string> radio-error: "";
@@ -203,16 +180,6 @@ export component AppWindow inherits Window {
     callback guide-retry();
     callback guide-focus-moved(int, int, length);
     // Content source callbacks.
-    callback youtube-search(string);
-    callback youtube-retry();
-    callback tmdb-search(string);
-    callback tmdb-retry();
-    callback magnet-parse(string);
-    callback magnet-retry();
-    callback debrid-resolve(string);
-    callback debrid-retry();
-    callback locate-search(string);
-    callback locate-retry();
     callback radio-search(string);
     callback radio-retry();
     callback radio-request();

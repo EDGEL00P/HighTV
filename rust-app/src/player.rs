@@ -392,11 +392,13 @@ pub fn step_volume(delta: i32) -> Option<i32> {
     }
 }
 
-/// Leave the player: stop playback, drop the engine (mpv terminates), and
-/// clear the Now Playing card.
+/// Leave the player: stop playback and clear the Now Playing card. The
+/// engine stays warm in its slot: the next `open()` takes the reuse path
+/// (stop + load) instead of paying mpv build + CA bundle again — the
+/// click→video budget work. Drop it only if idle memory says otherwise.
 pub fn close() {
     end_session();
-    if let Some(player) = slot().lock().unwrap().take() {
+    if let Some(player) = slot().lock().unwrap().as_ref() {
         let _ = player.engine.stop();
     }
 }

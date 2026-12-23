@@ -1,10 +1,7 @@
-//! Internet radio via AirwaveDB (GitHub-hosted JSON, no server) and the
-//! Online Radios API (keyless REST, CORS-enabled CDN).
+//! Internet radio via the Online Radios API (keyless REST, CORS-enabled CDN).
 //!
-//! AirwaveDB: raw country/language/category JSON files on GitHub, CC0, no
-//! API key, SDK, or server. Good for offline-first or bundled directory data.
-//! Online Radios API: `https://www.onlineradios.app/api/v1` — 66,000+
-//! stations, 212 countries, 13 genres, HTTPS-only, rate-limited 120/min.
+//! `https://www.onlineradios.app/api/v1` — 66,000+ stations, 212 countries,
+//! 13 genres, HTTPS-only, rate-limited 120/min.
 //!
 //! All calls are fat and rare: browse/search once, then the player opens the
 //! stream URL. Never per-frame.
@@ -34,7 +31,7 @@ pub struct Station {
     pub tags: Vec<String>,
     #[serde(default)]
     pub stream_url: String,
-    /// Online Radios calls it `logo_url`; AirwaveDB has no logo.
+    /// Online Radios calls it `logo_url`.
     #[serde(default, alias = "logo_url")]
     pub logo: String,
     #[serde(default)]
@@ -72,16 +69,10 @@ impl Station {
 #[derive(Debug, Deserialize)]
 struct StationsResponse {
     stations: Vec<Station>,
-    limit: usize,
-    offset: usize,
-    #[serde(default)]
-    next_offset: Option<usize>,
 }
 
-/// The radio source: picks AirwaveDB or Online Radios at construction time.
+/// The radio source: picks a provider at construction time.
 pub enum RadioSource {
-    /// AirwaveDB country file on GitHub (raw JSON, no server).
-    AirwaveDB { country_code: String },
     /// Online Radios REST API.
     OnlineRadios { base: String },
 }
@@ -89,56 +80,9 @@ pub enum RadioSource {
 impl RadioSource {
     /// Search/browse stations. Returns up to `limit` matches.
     ///
-    /// For AirwaveDB this loads the whole country file and filters client-side
-    /// (the file is small per country). For Online Radios it uses the `q`,
-    /// `country`, `genre` and `limit` query parameters.
+    /// Uses the `q` and `limit` query parameters.
     pub fn stations(&self, query: Option<&str>, limit: usize) -> Result<Vec<Station>, String> {
         match self {
-            RadioSource::AirwaveDB { country_code } => {
-                let client = home::client()?;
-                let url = format!(
-                    "{}/countries/{}.json",
-                    crate::config::AIRWAVE_DB_BASE_URL,
-                    country_code
-                );
-                let response: AirwaveCountry = client
-                    .get(&url)
-                    .send()
-                    .map_err(|error| format!("airwavedb request failed: {error}"))?
-                    .json_limited(home::MAX_JSON_BYTES)
-                    .map_err(|error| format!("airwavedb parse failed: {error}"))?;
-                let out: Vec<Station> = response
-                    .stations
-                    .into_iter()
-                    .filter_map(|s| {
-                        let matches = query
-                            .map(|q| {
-                                s.name.to_lowercase().contains(&q.to_lowercase())
-                                    || s
-                                        .streams
-                                        .iter()
-                                        .any(|st| st.url.to_lowercase().contains(&q.to_lowercase()))
-                            })
-                            .unwrap_or(true);
-                        matches.then(|| Station {
-                            id: s.id,
-                            name: s.name,
-                            country: country_code.clone(),
-                            genre: String::new(),
-                            tags: Vec::new(),
-                            stream_url: s
-                                .streams
-                                .first()
-                                .map(|st| st.url.clone())
-                                .unwrap_or_default(),
-                            logo: String::new(),
-                            station_url: s.homepage,
-                        })
-                    })
-                    .take(limit)
-                    .collect();
-                Ok(out)
-            }
             RadioSource::OnlineRadios { base } => {
                 let client = home::client()?;
                 let mut url = format!("{}/stations?limit={}", base, limit.min(100));
@@ -165,37 +109,6 @@ impl RadioSource {
     }
 }
 
-/// One country's station file from AirwaveDB.
-#[derive(Debug, Deserialize)]
-struct AirwaveCountry {
-    #[serde(default, rename = "stationCount")]
-    station_count: usize,
-    #[serde(default)]
-    stations: Vec<AirwaveStation>,
-}
-
-/// One station inside an AirwaveDB country file.
-#[derive(Debug, Deserialize)]
-struct AirwaveStation {
-    id: String,
-    name: String,
-    #[serde(default)]
-    homepage: String,
-    #[serde(default)]
-    streams: Vec<AirwaveStream>,
-}
-
-/// One stream rendition inside an AirwaveDB station.
-#[derive(Debug, Deserialize)]
-struct AirwaveStream {
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    codec: String,
-    #[serde(default)]
-    hls: bool,
-}
-
 impl Default for RadioSource {
     fn default() -> Self {
         RadioSource::OnlineRadios {
@@ -207,16 +120,6 @@ impl Default for RadioSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn airwave_country_deserializes() {
-        let json = r#"{"stationCount":2,"stations":[{"id":"s1","name":"Jazz Radio","homepage":"https://example.com","streams":[{"url":"https://stream.example/jazz","codec":"aac","hls":false}]}]}"#;
-        let country: AirwaveCountry = serde_json::from_str(json).unwrap();
-        assert_eq!(country.station_count, 2);
-        assert_eq!(country.stations.len(), 1);
-        assert_eq!(country.stations[0].name, "Jazz Radio");
-        assert_eq!(country.stations[0].streams[0].url, "https://stream.example/jazz");
-    }
 
     #[test]
     fn stations_response_deserializes_live_shape() {
@@ -231,7 +134,6 @@ mod tests {
         assert_eq!(station.country, "JP");
         assert_eq!(station.logo, "https://cdn.onlineradios.app/466135.avif");
         assert_eq!(station.genre, "Japan · Tokyo · Jazz");
-        assert_eq!(resp.next_offset, Some(30));
     }
 
     #[test]
@@ -241,7 +143,6 @@ mod tests {
         assert_eq!(resp.stations[0].id, "s1");
         assert_eq!(resp.stations[0].genre, "rock");
         assert_eq!(resp.stations[0].logo, "https://logo.example/r.png");
-        assert_eq!(resp.next_offset, None);
     }
 
     #[test]

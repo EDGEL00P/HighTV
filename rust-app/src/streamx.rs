@@ -44,29 +44,15 @@ pub struct MetaResult {
 #[derive(Debug, Clone, Deserialize)]
 pub struct MetaDetail {
     #[serde(default)]
-    pub id: String,
-    #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub r#type: String,
     #[serde(default)]
     pub year: Option<u16>,
     #[serde(default)]
-    pub poster: String,
-    #[serde(default)]
-    pub backdrop: String,
-    #[serde(default)]
-    pub logo: String,
-    #[serde(default)]
     pub rating: String,
     #[serde(default)]
     pub imdb_rating: String,
-    #[serde(default)]
-    pub rotten_tomatoes: String,
-    #[serde(default)]
-    pub metacritic: String,
-    #[serde(default)]
-    pub imdb_id: String,
     #[serde(default)]
     pub synopsis: String,
     #[serde(default)]
@@ -78,35 +64,7 @@ pub struct MetaDetail {
     #[serde(default)]
     pub director: String,
     #[serde(default)]
-    pub seasons: Vec<MetaSeason>,
-    #[serde(default)]
     pub where_to_watch: Vec<String>,
-    #[serde(default)]
-    pub budget: String,
-    #[serde(default)]
-    pub box_office: String,
-}
-
-/// One season with episode stills.
-#[derive(Debug, Clone, Deserialize)]
-pub struct MetaSeason {
-    #[serde(default)]
-    pub season: u32,
-    #[serde(default)]
-    pub poster: String,
-    #[serde(default)]
-    pub episodes: Vec<MetaEpisode>,
-}
-
-/// One episode with still.
-#[derive(Debug, Clone, Deserialize)]
-pub struct MetaEpisode {
-    #[serde(default)]
-    pub episode: u32,
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub still: String,
 }
 
 /// Raw catalogue response.
@@ -152,8 +110,6 @@ struct DetailResponse {
 #[derive(Debug, Deserialize)]
 struct StreamXDetail {
     #[serde(default)]
-    id: String,
-    #[serde(default)]
     name: String,
     #[serde(default)]
     r#type: String,
@@ -162,21 +118,9 @@ struct StreamXDetail {
     #[serde(default, rename = "releaseInfo")]
     release_info: Option<String>,
     #[serde(default)]
-    poster: String,
-    #[serde(default, alias = "background")]
-    backdrop: String,
-    #[serde(default)]
-    logo: String,
-    #[serde(default)]
     rating: String,
     #[serde(default, alias = "imdbRating")]
     imdb_rating: String,
-    #[serde(default)]
-    rotten_tomatoes: String,
-    #[serde(default)]
-    metacritic: String,
-    #[serde(default)]
-    imdb_id: String,
     #[serde(default)]
     synopsis: String,
     #[serde(default)]
@@ -192,26 +136,9 @@ struct StreamXDetail {
     #[serde(default, deserialize_with = "string_or_list")]
     director: Vec<String>,
     #[serde(default)]
-    seasons: Vec<StreamXSeasonEntry>,
-    #[serde(default)]
     where_to_watch: Vec<String>,
     #[serde(default)]
     links: Vec<StreamXLink>,
-    #[serde(default)]
-    budget: String,
-    #[serde(default)]
-    box_office: String,
-    #[serde(default)]
-    facts: Option<StreamXFacts>,
-}
-
-/// Money/box-office facts from Wikidata (integers in the live API).
-#[derive(Debug, Default, Deserialize)]
-struct StreamXFacts {
-    #[serde(default)]
-    budget: Option<i64>,
-    #[serde(default, rename = "boxOffice")]
-    box_office: Option<i64>,
 }
 
 /// A provider link row (`links` in the live detail payload).
@@ -221,14 +148,6 @@ struct StreamXLink {
     name: String,
     #[serde(default)]
     category: String,
-}
-
-/// A season may be a bare number (live API) or an object with episodes.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum StreamXSeasonEntry {
-    Number(u32),
-    Object(StreamXSeason),
 }
 
 /// Accept either a single string or an array of strings.
@@ -262,35 +181,6 @@ fn parse_year(raw: &str) -> Option<u16> {
         .take(4)
         .collect();
     digits.parse().ok()
-}
-
-/// Raw season.
-#[derive(Debug, Deserialize)]
-struct StreamXSeason {
-    #[serde(default)]
-    season: u32,
-    #[serde(default)]
-    poster: String,
-    #[serde(default)]
-    episodes: Vec<StreamXEpisode>,
-}
-
-/// Raw episode.
-#[derive(Debug, Deserialize)]
-struct StreamXEpisode {
-    #[serde(default)]
-    episode: u32,
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    still: String,
-}
-
-/// Raw IMDb search response.
-#[derive(Debug, Deserialize)]
-struct ImdbSearchResponse {
-    #[serde(default)]
-    results: Vec<StreamXMeta>,
 }
 
 /// The StreamX source: keyless, base URL configurable (self-host or public).
@@ -401,37 +291,6 @@ impl StreamX {
             .collect())
     }
 
-    /// Search by IMDb suggestion (posters, year, top cast).
-    pub fn imdb_search(&self, query: &str) -> Result<Vec<MetaResult>, String> {
-        let client = home::client()?;
-        let url = format!(
-            "{}/imdb/search?q={}",
-            self.base,
-            percent_encoding::utf8_percent_encode(query, percent_encoding::NON_ALPHANUMERIC)
-        );
-        let response: ImdbSearchResponse = client
-            .get(&url)
-            .send()
-            .map_err(|error| format!("streamx imdb search request failed: {error}"))?
-            .json_limited(home::MAX_JSON_BYTES)
-            .map_err(|error| format!("streamx imdb search parse failed: {error}"))?;
-        Ok(response
-            .results
-            .into_iter()
-            .map(|m| MetaResult {
-                id: m.id,
-                title: m.name,
-                r#type: m.r#type,
-                year: m.year.as_deref().or(m.release_info.as_deref()).and_then(parse_year),
-                poster: m.poster,
-                backdrop: m.backdrop,
-                rating: m.rating,
-                imdb_id: m.imdb_id,
-                synopsis: m.synopsis,
-            })
-            .collect())
-    }
-
     /// Full metadata for one title by id (IMDb id or StreamX id).
     /// The live API serves `/meta/{movie|series}/{id}` (no `.json` suffix).
     pub fn detail(&self, r#type: &str, id: &str) -> Result<Option<MetaDetail>, String> {
@@ -459,30 +318,6 @@ impl StreamX {
             }
             let synopsis = if m.synopsis.is_empty() { m.description } else { m.synopsis };
             let director = m.director.join(", ");
-            let seasons = m
-                .seasons
-                .into_iter()
-                .map(|entry| match entry {
-                    StreamXSeasonEntry::Number(season) => MetaSeason {
-                        season,
-                        poster: String::new(),
-                        episodes: Vec::new(),
-                    },
-                    StreamXSeasonEntry::Object(s) => MetaSeason {
-                        season: s.season,
-                        poster: s.poster,
-                        episodes: s
-                            .episodes
-                            .into_iter()
-                            .map(|e| MetaEpisode {
-                                episode: e.episode,
-                                title: e.title,
-                                still: e.still,
-                            })
-                            .collect(),
-                    },
-                })
-                .collect();
             let mut where_to_watch = m.where_to_watch;
             for link in &m.links {
                 let category = link.category.to_ascii_lowercase();
@@ -493,35 +328,18 @@ impl StreamX {
                     where_to_watch.push(link.name.clone());
                 }
             }
-            let (budget, box_office) = match m.facts {
-                Some(facts) => (
-                    facts.budget.map(|v| v.to_string()).unwrap_or(m.budget),
-                    facts.box_office.map(|v| v.to_string()).unwrap_or(m.box_office),
-                ),
-                None => (m.budget, m.box_office),
-            };
             MetaDetail {
-                id: m.id,
                 title: m.name,
                 r#type: m.r#type,
                 year: m.year.as_deref().or(m.release_info.as_deref()).and_then(parse_year),
-                poster: m.poster,
-                backdrop: m.backdrop,
-                logo: m.logo,
                 rating: m.rating,
                 imdb_rating: m.imdb_rating,
-                rotten_tomatoes: m.rotten_tomatoes,
-                metacritic: m.metacritic,
-                imdb_id: m.imdb_id,
                 synopsis,
                 runtime: m.runtime,
                 genres,
                 cast: m.cast,
                 director,
-                seasons,
                 where_to_watch,
-                budget,
-                box_office,
             }
         }))
     }
@@ -588,7 +406,7 @@ mod tests {
     #[test]
     fn live_detail_shape_parses() {
         // Live /meta/movie: description, genre+genres arrays, director array,
-        // imdbRating, facts ints, links objects.
+        // imdbRating, links objects.
         let json = r#"{"meta":{"id":"tt0133093","imdb_id":"tt0133093","name":"The Matrix","type":"movie","year":"1999","releaseInfo":"1999","description":"A hacker learns the truth.","genre":["Action","Sci-Fi"],"genres":["Action","Sci-Fi"],"cast":["Keanu Reeves"],"director":["Lana Wachowski","Lilly Wachowski"],"imdbRating":"8.7","runtime":"136 min","poster":"https://img.example/p.jpg","background":"https://img.example/b.jpg","logo":"https://img.example/l.png","links":[{"name":"8.7","category":"imdb"},{"name":"Stremio","category":"share"}],"facts":{"budget":63000000,"boxOffice":467222728}}}"#;
         let resp: DetailResponse = serde_json::from_str(json).unwrap();
         let m = resp.meta.unwrap();
@@ -596,17 +414,7 @@ mod tests {
         assert_eq!(m.genres, vec!["Action", "Sci-Fi"]);
         assert_eq!(m.director, vec!["Lana Wachowski", "Lilly Wachowski"]);
         assert_eq!(m.imdb_rating, "8.7");
-        assert_eq!(m.facts.as_ref().unwrap().box_office, Some(467222728));
         assert_eq!(parse_year(m.year.as_deref().unwrap()), Some(1999));
-    }
-
-    #[test]
-    fn series_seasons_accept_bare_numbers() {
-        let json = r#"{"meta":{"id":"tt0944947","name":"Game of Thrones","type":"series","seasons":[0,1,2,3,4,5,6,7,8]}}"#;
-        let resp: DetailResponse = serde_json::from_str(json).unwrap();
-        let seasons = resp.meta.unwrap().seasons;
-        assert_eq!(seasons.len(), 9);
-        assert!(matches!(seasons[1], StreamXSeasonEntry::Number(1)));
     }
 
     #[test]

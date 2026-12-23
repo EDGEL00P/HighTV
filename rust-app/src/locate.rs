@@ -71,24 +71,6 @@ impl Locate {
         Ok(response)
     }
 
-    /// Resolve the location of a specific IP address.
-    pub fn lookup(&self, ip: &str) -> Result<Location, String> {
-        let client = home::client()?;
-        let url = format!("{}/{}", self.base, ip);
-        let response: Location = client
-            .get(&url)
-            .send()
-            .map_err(|error| format!("ipwho.is request failed: {error}"))?
-            .json_limited(home::MAX_JSON_BYTES)
-            .map_err(|error| format!("ipwho.is parse failed: {error}"))?;
-        if !response.success {
-            return Err(format!(
-                "ipwho.is lookup for {ip} failed: {}",
-                response.message
-            ));
-        }
-        Ok(response)
-    }
 }
 
 #[cfg(test)]

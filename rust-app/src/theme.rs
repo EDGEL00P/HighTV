@@ -70,6 +70,7 @@ impl From<Rgba> for slint::Color {
 }
 
 /// WCAG contrast ratio between two opaque colors.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn contrast_ratio(a: Rgba, b: Rgba) -> f32 {
     let (la, lb) = (a.relative_luminance(), b.relative_luminance());
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
@@ -159,6 +160,7 @@ macro_rules! palette_roles {
 
         impl Palette {
             /// Every role as `(slint-name, value)` in declaration order.
+            #[cfg_attr(not(test), allow(dead_code))]
             pub fn entries(&self) -> Vec<(&'static str, Rgba)> {
                 vec![$(($slint, self.$field),)*]
             }
@@ -236,9 +238,6 @@ palette_roles! {
     "backdrop-radio-a" => backdrop_radio_a / set_backdrop_radio_a,
     "backdrop-radio-b" => backdrop_radio_b / set_backdrop_radio_b,
 }
-
-/// Per-screen backdrop role names, shared by the presets and the tests.
-const SCREENS: [&str; 6] = ["home", "live", "guide", "apps", "search", "radio"];
 
 impl Palette {
     /// Default theme: smoked glass over cinematic backdrops, white focus pill
@@ -434,6 +433,9 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Per-screen backdrop role names checked against every preset.
+    const SCREENS: [&str; 6] = ["home", "live", "guide", "apps", "search", "radio"];
     use std::path::Path;
 
     /// Parse the `Palette` global from `ui/palette.slint`:
