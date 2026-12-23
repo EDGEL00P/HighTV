@@ -75,6 +75,7 @@ export component AppWindow inherits Window {
     in-out property <string> player-position: "0:00";
     in-out property <string> player-duration: "0:00";
     in-out property <float> player-progress: 0.0;
+    in-out property <string> player-osd: "";
     in-out property <bool> player-paused: false;
     // Search: filtered by Rust, query kept across visits.
     in-out property <[ResultCard]> search-results: [];
@@ -195,6 +196,8 @@ export component AppWindow inherits Window {
     callback live-favorite(string, string);
     callback close-player();
     callback toggle-player-pause();
+    callback player-seek(float);
+    callback player-volume(bool);
     callback search-key(string);
     callback guide-request();
     callback guide-retry();
@@ -275,6 +278,7 @@ export component AppWindow inherits Window {
         player-duration: root.player-duration;
         player-progress: root.player-progress;
         player-paused: root.player-paused;
+        player-osd: root.player-osd;
         search-results: root.search-results;
         search-query: root.search-query;
         radio-results: root.radio-results;
@@ -355,6 +359,8 @@ export component AppWindow inherits Window {
         launcher-retry => { root.launcher-retry(); }
         close-player => { root.close-player(); }
         toggle-player-pause => { root.toggle-player-pause(); }
+        player-seek(delta) => { root.player-seek(delta); }
+        player-volume(up) => { root.player-volume(up); }
         search-key(key) => { root.search-key(key); }
         radio-request => { root.radio-request(); }
         radio-key(key) => { root.radio-key(key); }

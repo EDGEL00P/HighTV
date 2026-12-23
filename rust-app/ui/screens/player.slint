@@ -21,9 +21,14 @@ export component PlayerScreen inherits FocusScope {
     // Playback progress 0.0-1.0, computed in Rust from position/duration.
     in property <float> progress: 0.0;
     in property <bool> paused: false;
+    // Transient seek/volume feedback; Rust clears it (see PLAYER_OSD_MS).
+    in property <string> osd: "";
 
     callback back();
     callback toggle-pause();
+    // Relative seek in seconds (LEFT/RIGHT) and a volume nudge (UP/DOWN).
+    callback seek-seconds(float);
+    callback volume-step(bool);
 
     init => { root.focus(); }
 
@@ -36,6 +41,18 @@ export component PlayerScreen inherits FocusScope {
             accept
         } else if (event.text == Key.Return && root.state == "playing") {
             root.toggle-pause();
+            accept
+        } else if (event.text == Key.LeftArrow && root.state == "playing") {
+            root.seek-seconds(-10);
+            accept
+        } else if (event.text == Key.RightArrow && root.state == "playing") {
+            root.seek-seconds(10);
+            accept
+        } else if (event.text == Key.UpArrow && root.state == "playing") {
+            root.volume-step(true);
+            accept
+        } else if (event.text == Key.DownArrow && root.state == "playing") {
+            root.volume-step(false);
             accept
         } else {
             reject
@@ -107,6 +124,21 @@ export component PlayerScreen inherits FocusScope {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
+    }
+
+    // Seek/volume feedback, centred below the pause overlay so they never
+    // collide; Rust clears `osd` after PLAYER_OSD_MS.
+    if root.state == "playing" && root.osd != "": Text {
+        x: 0;
+        y: root.height / 2 + 40px;
+        width: root.width;
+        height: 48px;
+        text: root.osd;
+        color: Palette.on-surface;
+        font-size: Tokens.type-title;
+        font-weight: Tokens.weight-black;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     // Bottom scrim so the title and hint stay readable over bright frames.
@@ -181,6 +213,8 @@ export component PlayerScreen inherits FocusScope {
     HintBar {
         x: root.width - self.width - Tokens.space-7;
         y: root.height - self.height - Tokens.hint-bar-bottom-pad;
-        hints: root.state == "playing" ? @tr("OK · Pause     BACK · Close") : @tr("BACK · Close");
+        hints: root.state == "playing"
+            ? @tr("OK · Pause     LEFT/RIGHT · Seek     UP/DOWN · Volume     BACK · Close")
+            : @tr("BACK · Close");
     }
 }

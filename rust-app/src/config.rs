@@ -37,6 +37,9 @@ pub const SUBTITLE_LIST_LIMIT: usize = 40;
 pub const SPORTS_SEARCH_LIMIT: usize = 20;
 /// Overlay timer interval: clock text, perf readout, and the now-line tick.
 pub const OVERLAY_INTERVAL_MS: u64 = 500;
+
+/// How long the player's seek/volume OSD stays on screen.
+pub const PLAYER_OSD_MS: u64 = 1600;
 /// Radio type-ahead debounce: coalesces keystrokes into one search request.
 pub const RADIO_DEBOUNCE_MS: u64 = 350;
 /// Movie/TV type-ahead debounce.

@@ -1230,6 +1230,46 @@ pub fn create_ui(index_url: &str, guide_url: Option<&str>, preferred_renderer: O
     {
         ui.on_close_player(player::close);
         ui.on_toggle_player_pause(player::toggle_pause);
+        // Seek/volume feedback: show an OSD line, clear it after a beat.
+        let osd_timer = std::sync::Arc::new(std::sync::Mutex::new(slint::Timer::default()));
+        let show_osd = {
+            let weak = ui.as_weak();
+            let timer = std::sync::Arc::clone(&osd_timer);
+            move |text: String| {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                ui.set_player_osd(text.into());
+                let weak = weak.clone();
+                let timer = std::sync::Arc::clone(&timer);
+                timer.lock().unwrap().start(
+                    slint::TimerMode::SingleShot,
+                    Duration::from_millis(config::PLAYER_OSD_MS),
+                    move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.set_player_osd("".into());
+                        }
+                    },
+                );
+            }
+        };
+        {
+            let show = show_osd.clone();
+            ui.on_player_seek(move |delta| {
+                if player::seek_relative(delta as f64).is_some() {
+                    let direction = if delta < 0.0 { "back" } else { "forward" };
+                    show(format!("Seek {direction} 10s"));
+                }
+            });
+        }
+        {
+            let show = show_osd;
+            ui.on_player_volume(move |up| {
+                if let Some(volume) = player::step_volume(if up { 5 } else { -5 }) {
+                    show(format!("Volume {volume}%"));
+                }
+            });
+        }
     }
 
     {

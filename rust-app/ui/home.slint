@@ -54,6 +54,7 @@ export component HomeScreen inherits FocusScope {
     in property <string> player-position: "0:00";
     in property <string> player-duration: "0:00";
     in property <float> player-progress: 0.0;
+    in property <string> player-osd: "";
     in property <bool> player-paused: false;
     // Search: filtered by Rust, query kept across visits.
     in property <[ResultCard]> search-results;
@@ -219,6 +220,8 @@ export component HomeScreen inherits FocusScope {
     callback live-favorite(string, string);
     callback close-player();
     callback toggle-player-pause();
+    callback player-seek(float);
+    callback player-volume(bool);
     callback search-key(string);
     callback radio-request();
     callback radio-key(string);
@@ -1080,12 +1083,15 @@ TopBar {
         duration: root.player-duration;
         progress: root.player-progress;
         paused: root.player-paused;
+        osd: root.player-osd;
         back => {
             root.screen = root.player-return;
             root.focus();
             root.close-player();
         }
         toggle-pause => { root.toggle-player-pause(); }
+        seek-seconds(delta) => { root.player-seek(delta); }
+        volume-step(up) => { root.player-volume(up); }
         note-key => { root.note-key(); }
     }
 }

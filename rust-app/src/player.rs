@@ -367,6 +367,28 @@ fn seek(seconds: f64) {
     }
 }
 
+/// Relative seek (LEFT/RIGHT on the player): `delta` seconds from the
+/// current position, clamped to the stream's bounds. Returns the target
+/// position when a stream is open.
+pub fn seek_relative(delta: f64) -> Option<f64> {
+    let target = (position()? + delta).max(0.0);
+    seek(target);
+    Some(target)
+}
+
+/// Nudge the volume by `delta` (UP/DOWN on the player), clamped to 0-100.
+/// Returns the new volume, or None when nothing is open.
+pub fn step_volume(delta: i32) -> Option<i32> {
+    let player = slot().lock().unwrap().as_ref()?;
+    let current = player.engine.get_property::<f64>("volume").ok()?;
+    let next = (current.round() as i32 + delta).clamp(0, 100);
+    player
+        .engine
+        .set_property("volume", format!("{next}").as_str())
+        .ok()?;
+    Some(next)
+}
+
 /// Leave the player: stop playback, drop the engine (mpv terminates), and
 /// clear the Now Playing card.
 pub fn close() {
