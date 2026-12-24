@@ -211,7 +211,7 @@ export component LauncherScreen inherits FocusScope {
             text: @tr("Couldn’t save the launcher settings");
             color: Palette.on-surface;
             font-size: Tokens.type-title;
-            font-family: "Inter Display";
+            font-family: "SF Pro Display";
             font-weight: Tokens.weight-bold;
         }
         Text {
@@ -276,7 +276,7 @@ export component LauncherScreen inherits FocusScope {
                 color: root.zone == 0 && root.focus-index == row
                     ? Palette.on-inverse-surface : Palette.on-surface;
                 font-size: Tokens.type-title;
-                font-family: "Inter Display";
+                font-family: "SF Pro Display";
                 font-weight: root.zone == 0 && root.focus-index == row
                     ? Tokens.weight-black : Tokens.weight-bold;
                 overflow: elide;

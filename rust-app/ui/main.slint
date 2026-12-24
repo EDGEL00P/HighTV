@@ -23,13 +23,15 @@ import { Strings } from "strings.slint";
 // Re-exported so Rust can write the palette through `AppWindow::global::<Palette>()`.
 export { Palette, Tokens, Strings, WeatherStatus }
 
-// The Inter family (OFL-licensed), embedded via the official font-import
-// pattern; "Inter" becomes available to every element below. "Inter Display"
-// is the large-title cut (screen headings, hero, big clock).
-import "fonts/Inter-Regular.ttf";
-import "fonts/Inter-Medium.ttf";
-import "fonts/Inter-SemiBold.ttf";
-import "fonts/InterDisplay-Bold.ttf";
+// The SF Pro families (Apple system typography), embedded via the official
+// font-import pattern; "SF Pro Text" becomes available to every element
+// below. "SF Pro Display" is the large-title cut (screen headings, hero,
+// big clock). Subset to Latin + punctuation (fontTools) to keep the APK
+// small; bundled for this personal build per the recorded user decision.
+import "fonts/SF-Pro-Text-Regular.otf";
+import "fonts/SF-Pro-Text-Medium.otf";
+import "fonts/SF-Pro-Text-Semibold.otf";
+import "fonts/SF-Pro-Display-Semibold.otf";
 
 export component AppWindow inherits Window {
     // Host-preview window: the 960x540 dp reference the responsive layout
@@ -38,7 +40,7 @@ export component AppWindow inherits Window {
     preferred-width: 960px;
     preferred-height: 540px;
     background: Palette.base;
-    default-font-family: "Inter";
+    default-font-family: "SF Pro Text";
     forward-focus: home;
 
     // Navigation lives at the window root so Rust can act on it (the media

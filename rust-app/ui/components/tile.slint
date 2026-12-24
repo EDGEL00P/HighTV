@@ -55,12 +55,18 @@ export component Tile inherits Rectangle {
         border-color: root.focused ? Palette.focus-ring : Palette.outline;
 
         if root.has-artwork: Image {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
+            // tvOS parallax: the artwork drifts up when the tile takes
+            // focus, oversized by the drift so no edge is ever exposed.
+            x: -Tokens.parallax-shift;
+            y: root.focused ? -2 * Tokens.parallax-shift : -Tokens.parallax-shift;
+            width: parent.width + 2 * Tokens.parallax-shift;
+            height: parent.height + 2 * Tokens.parallax-shift;
             source: root.artwork;
             image-fit: cover;
+            animate y {
+                duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration;
+                easing: ease-out;
+            }
         }
 
         VerticalLayout {
@@ -159,10 +165,18 @@ export component MediaCard inherits Rectangle {
             border-radius: Tokens.radius-md;
             clip: true;
             Image {
-                width: parent.width;
-                height: parent.height;
+                // tvOS parallax: the artwork drifts up under the scrim on
+                // focus (clip keeps it inside the rounded card).
+                x: -Tokens.parallax-shift;
+                y: root.focused ? -2 * Tokens.parallax-shift : -Tokens.parallax-shift;
+                width: parent.width + 2 * Tokens.parallax-shift;
+                height: parent.height + 2 * Tokens.parallax-shift;
                 source: root.artwork;
                 image-fit: cover;
+                animate y {
+                    duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration;
+                    easing: ease-out;
+                }
             }
         }
 

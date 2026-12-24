@@ -79,7 +79,7 @@ component ThemeCard inherits Rectangle {
         text: root.label;
         color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
 font-size: Tokens.type-title;
-        font-family: "Inter Display";
+        font-family: "SF Pro Display";
         font-weight: Tokens.weight-black;
         overflow: elide;
     }
@@ -801,7 +801,7 @@ export component SettingsScreen inherits FocusScope {
             text: @tr("Couldn’t save the theme");
             color: Palette.on-surface;
 font-size: Tokens.type-title;
-            font-family: "Inter Display";
+            font-family: "SF Pro Display";
             font-weight: Tokens.weight-bold;
         }
         Text {

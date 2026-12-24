@@ -46,3 +46,6 @@ Icons
              available at https://lucide.dev/license and in the Lucide package
              (lucide-static). No icon files are bundled; only the path data is
              embedded.
+SF Pro fonts + SF Symbols 7 glyph geometry
+Copyright (c) Apple Inc. Bundled unmodified for this personal, non-distributed build by explicit owner decision (recorded in the project ledger). Not for redistribution.
+

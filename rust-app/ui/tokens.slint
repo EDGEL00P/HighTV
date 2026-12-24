@@ -28,7 +28,7 @@ export global Tokens {
             : min(Tokens.radius-lg, size / 2);
     }
 
-    // ---- Typography (Inter; large titles use the "Inter Display" cut) ----
+    // ---- Typography (SF Pro; large titles use the "SF Pro Display" cut) ----
     out property <length> type-display: 38px * Tokens.font-scale;
     out property <length> type-heading: 24px * Tokens.font-scale;
     out property <length> type-title: 18px * Tokens.font-scale;
@@ -59,6 +59,9 @@ export global Tokens {
 
     // ---- Motion ----
     out property <duration> focus-duration: 140ms;
+    // tvOS parallax: the artwork layer drifts this far on focus (foreground
+    // counter-movement), oversized by the same amount so no edge shows.
+    out property <length> parallax-shift: 2px;
 
     // Ambient mode: how far the home content fades, and how fast.
     out property <float> idle-opacity: 0.25;
