@@ -1,7 +1,7 @@
 //! Simkl account watchlist: AUTH V2 device flow (RFC 8628) and the
 //! `plantowatch` lists. Verified against
-//! https://api.simkl.org/api-reference/oauth2-device.md and
-//! .../api-reference/simkl/get-all-items.md.
+//! <https://api.simkl.org/api-reference/oauth2-device.md> and
+//! <.../api-reference/simkl/get-all-items.md>.
 //!
 //! Needs the user's own V2 app client id (no secret). Every request carries
 //! `client_id`, `app-name`, `app-version` and a `User-Agent`. Access tokens
@@ -15,7 +15,7 @@ use crate::config::RuntimeConfig;
 use crate::home;
 use crate::home::JsonLimited as _;
 use crate::trakt::DeviceCode;
-use crate::watchlist::{fetch_json, WatchItem, USER_AGENT};
+use crate::watchlist::{USER_AGENT, WatchItem, fetch_json};
 
 /// One token poll outcome. There is no "denied": Simkl keeps answering
 /// pending, so the caller must stop at `expires_in_secs`.
@@ -125,6 +125,13 @@ fn form(
         .header("content-type", "application/x-www-form-urlencoded")
         .header("user-agent", USER_AGENT)
         .body(body.join("&")))
+}
+
+/// Validate a Simkl OAuth V2 app client id against the real device endpoint.
+pub fn validate_client(id: &str, cfg: &RuntimeConfig) -> Result<(), String> {
+    let mut cfg = cfg.clone();
+    cfg.simkl_client_id = Some(id.to_string());
+    device_code(&cfg).map(|_| ())
 }
 
 /// Start the device flow, asking for read access only.

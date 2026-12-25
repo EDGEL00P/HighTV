@@ -7,10 +7,37 @@
 //!
 //! Uses the shared, Android-safe TLS client from `home::client()`.
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use crate::home;
 use crate::home::JsonLimited as _;
+
+/// The IP's timezone from ipwho.is: a nested object in current responses
+/// (`{"id":"Australia/Brisbane","offset":36000}`), a bare name in older ones.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub struct Timezone {
+    #[serde(default)]
+    pub id: String,
+    /// Seconds east of UTC (the nested object's `offset`).
+    #[serde(default)]
+    pub offset: Option<i64>,
+}
+
+fn timezone_from_any<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Timezone, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value {
+        serde_json::Value::String(id) => Timezone { id, offset: None },
+        serde_json::Value::Object(map) => Timezone {
+            id: map
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            offset: map.get("offset").and_then(|v| v.as_i64()),
+        },
+        _ => Timezone::default(),
+    })
+}
 
 /// The resolved location of the device's public IP.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
@@ -30,6 +57,8 @@ pub struct Location {
     pub latitude: f64,
     #[serde(default)]
     pub longitude: f64,
+    #[serde(default, deserialize_with = "timezone_from_any")]
+    pub timezone: Timezone,
     #[serde(default)]
     pub message: String,
 }
@@ -59,18 +88,14 @@ impl Locate {
         let response: Location = client
             .get(&url)
             .send()
-            .map_err(|error| format!("ipwho.is request failed: {error}"))?
+            .map_err(|error| format!("ipwho.is request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("ipwho.is parse failed: {error}"))?;
         if !response.success {
-            return Err(format!(
-                "ipwho.is lookup failed: {}",
-                response.message
-            ));
+            return Err(format!("ipwho.is lookup failed: {}", response.message));
         }
         Ok(response)
     }
-
 }
 
 #[cfg(test)]
@@ -85,6 +110,8 @@ mod tests {
         assert_eq!(loc.country, "United States");
         assert_eq!(loc.city, "Mountain View");
         assert!((loc.latitude - 37.4).abs() < 0.001);
+        assert_eq!(loc.timezone.id, "America/Los_Angeles");
+        assert_eq!(loc.timezone.offset, None);
     }
 
     #[test]
@@ -100,6 +127,8 @@ mod tests {
         assert!((loc.latitude + 27.47).abs() < 0.001);
         assert!((loc.longitude - 153.03).abs() < 0.001);
         assert!(loc.message.is_empty());
+        assert_eq!(loc.timezone.id, "Australia/Brisbane");
+        assert_eq!(loc.timezone.offset, Some(36000));
     }
 
     #[test]

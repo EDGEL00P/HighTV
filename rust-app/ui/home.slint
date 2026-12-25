@@ -27,6 +27,7 @@ import { SportsScreen, SportsDay, SportsEvent } from "screens/sports.slint";
 import { WeatherScreen, WeatherDay } from "screens/weather.slint";
 import { SettingsScreen, ThemeOption, AccentOption, CustomRole, OptionRow } from "screens/settings.slint";
 import { LauncherScreen } from "screens/launcher-settings.slint";
+import { LibraryScreen, LibraryItem } from "screens/library.slint";
 import { AppManagerScreen, ManagerRow } from "screens/app-manager.slint";
 import { ResultCard } from "components/search-shell.slint";
 
@@ -143,9 +144,19 @@ export component HomeScreen inherits FocusScope {
     in-out property <string> premiumize-plan: "";
     in-out property <string> premiumize-key-tail: "";
     in-out property <string> premiumize-error: "";
+    in-out property <string> fanarttv-status: "none";
+    in-out property <string> fanarttv-key-tail: "";
+    in-out property <string> fanarttv-error: "";
+    in-out property <string> rpdb-status: "none";
+    in-out property <string> rpdb-key-tail: "";
+    in-out property <string> rpdb-error: "";
+    in-out property <string> xtream-status: "none";
+    in-out property <string> xtream-key-tail: "";
+    in-out property <string> xtream-error: "";
     in-out property <bool> account-entry: false;
     in-out property <string> entry-target: "torbox";
     in-out property <int> entry-draft-len: 0;
+    in-out property <int> entry-field: 0;
     in property <bool> settings-custom-active: false;
     in property <[CustomRole]> settings-custom-roles: [];
     in property <string> settings-adjusted: "";
@@ -199,8 +210,10 @@ export component HomeScreen inherits FocusScope {
     in property <length> guide-now-x;
     in property <length> guide-column-scroll;
     in property <length> guide-slot-width: 0px;
-    // The tvOS dock: destinations + apps, published by Rust.
+    // The tvOS dock: primary destinations + apps, published by Rust.
     in property <[DockItem]> dock-items;
+    // Secondary destinations behind the Library hub tile.
+    in property <[LibraryItem]> library-items;
     // Time-of-day greeting ("Good evening"), published by Rust.
     in property <string> greeting-text;
     // Filtered Live TV rows + chips owned by Rust (favourites/recents/groups).
@@ -255,6 +268,10 @@ export component HomeScreen inherits FocusScope {
     callback control-refresh();
     callback control-volume(int);
     callback control-open-settings(string);
+    // Phone pairing dialog (rendered on AppWindow, triggered from Settings).
+    in-out property <bool> pair-open: false;
+    in-out property <string> pair-status: "";
+    callback pair-start();
 
     // Window-responsive geometry. The reference window is 960x540 dp where
     // every expression below evaluates to its token value exactly; other
@@ -274,7 +291,19 @@ export component HomeScreen inherits FocusScope {
     private property <length> dock-bottom: root.compact ? 56px : 72px;
     private property <length> dock-y: root.height - root.dock-bottom - root.dock-strip-height;
     // Horizontal scroll; only fully-inside tiles instantiate (no clip layer).
+    // Not animated: a sliding scroll would drop the edge tile the moment it
+    // straddles the viewport (whole-tile visibility), a visible pop. The label
+    // pill below still animates its x/width across the move.
     in-out property <length> dock-scroll: 0px;
+    // One shared floating label for the focused dock tile: derived atomically
+    // from focus + scroll so moving never leaves two pills or a stale label.
+    private property <length> dock-tile-center-x:
+        (root.width - root.dock-strip-width) / 2
+        + root.dock-pad + root.dock-pitch * root.dock-focus - root.dock-scroll
+        + root.dock-tile-size / 2;
+    private property <string> dock-label-text:
+        root.dock-focus >= 0 && root.dock-focus < root.dock-items.length
+            ? root.dock-items[root.dock-focus].label : "";
 
     // The dock keeps the focused tile in view: two tiles of lead-in.
     function keep-dock-visible() {
@@ -330,6 +359,7 @@ export component HomeScreen inherits FocusScope {
     callback player-seek(float);
     callback player-volume(bool);
     callback search-key(string);
+    callback search-request();
     callback radio-request();
     callback radio-key(string);
     callback radio-retry();
@@ -375,6 +405,21 @@ export component HomeScreen inherits FocusScope {
     callback premiumize-submit();
     callback premiumize-sign-out();
     callback premiumize-key(string);
+    callback fanarttv-open-entry();
+    callback fanarttv-cancel-entry();
+    callback fanarttv-submit();
+    callback fanarttv-sign-out();
+    callback fanarttv-key(string);
+    callback rpdb-open-entry();
+    callback rpdb-cancel-entry();
+    callback rpdb-submit();
+    callback rpdb-sign-out();
+    callback rpdb-key(string);
+    callback xtream-open-entry();
+    callback xtream-cancel-entry();
+    callback xtream-submit();
+    callback xtream-sign-out();
+    callback xtream-key(string);
     callback settings-hue-select(int);
     callback settings-role-hue(string, int);
     callback settings-role-cycle(string);
@@ -640,6 +685,37 @@ export component HomeScreen inherits FocusScope {
                 }
             }
 
+            // ONE label pill above the dock, centred on the focused tile and
+            // clamped inside the window. Long names elide instead of bleeding
+            // over neighbouring icons. Animated so focus moves feel like tvOS.
+            if !root.control-btn-focus
+                && root.dock-focus >= 0 && root.dock-focus < root.dock-items.length: Rectangle {
+                x: max(Tokens.space-7, min(root.width - Tokens.space-7 - self.width,
+                    root.dock-tile-center-x - self.width / 2));
+                y: root.dock-y - 20px;
+                width: min(Tokens.dock-label-max-width, dock-label-name.preferred-width) + 24px;
+                height: 28px;
+                border-radius: Tokens.radius-pill;
+                background: Palette.scrim;
+                border-width: 1px;
+                border-color: Palette.glass-edge;
+                animate x { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+                animate width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+
+                dock-label-name := Text {
+                    x: 12px;
+                    y: 0;
+                    width: parent.width - 24px;
+                    height: parent.height;
+                    text: root.dock-label-text;
+                    color: Palette.on-surface;
+                    font-size: Tokens.type-caption;
+                    font-weight: Tokens.weight-bold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
             HintBar {
                 x: root.width - self.width - Tokens.space-7;
                 y: root.height - self.height - Tokens.hint-bar-bottom-pad;
@@ -661,6 +737,8 @@ export component HomeScreen inherits FocusScope {
             background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
             border-width: root.control-btn-focus ? Tokens.focus-ring-width : 1px;
             border-color: root.control-btn-focus ? Palette.focus-ring : Palette.glass-edge;
+            animate border-width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+            animate border-color { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
             accessible-role: button;
             accessible-label: @tr("Control panel") + (root.control-btn-focus ? ", " + @tr("focused") : "");
 
@@ -690,6 +768,22 @@ export component HomeScreen inherits FocusScope {
         launch(package) => { root.launch-app(package); }
         retry => { root.retry-apps(); }
         move-app(package, target) => { root.apps-move(package, target); }
+        note-key => { root.note-key(); }
+        back => {
+            root.screen = "home";
+            root.focus();
+        }
+    }
+
+    // The Library hub: secondary destinations behind the slim dock's tile.
+    if root.screen == "library": LibraryScreen {
+        width: root.width;
+        height: root.height;
+        clock-text: root.clock-text;
+        items: root.library-items;
+        open(screen) => {
+            root.screen = screen;
+        }
         note-key => { root.note-key(); }
         back => {
             root.screen = "home";
@@ -781,6 +875,7 @@ export component HomeScreen inherits FocusScope {
         result-index <=> root.search-result-index;
         history: root.search-history;
         search-key(key) => { root.search-key(key); }
+        search-request => { root.search-request(); }
         retry => { root.retry(); }
         note-key => { root.note-key(); }
         open(name, url) => {
@@ -1036,9 +1131,19 @@ export component HomeScreen inherits FocusScope {
         premiumize-plan: root.premiumize-plan;
         premiumize-key-tail: root.premiumize-key-tail;
         premiumize-error: root.premiumize-error;
+        fanarttv-status: root.fanarttv-status;
+        fanarttv-key-tail: root.fanarttv-key-tail;
+        fanarttv-error: root.fanarttv-error;
+        rpdb-status: root.rpdb-status;
+        rpdb-key-tail: root.rpdb-key-tail;
+        rpdb-error: root.rpdb-error;
+        xtream-status: root.xtream-status;
+        xtream-key-tail: root.xtream-key-tail;
+        xtream-error: root.xtream-error;
         account-entry <=> root.account-entry;
         entry-target <=> root.entry-target;
         entry-draft-len: root.entry-draft-len;
+        entry-field <=> root.entry-field;
         custom-active: root.settings-custom-active;
         custom-roles: root.settings-custom-roles;
         adjusted: root.settings-adjusted;
@@ -1070,6 +1175,21 @@ export component HomeScreen inherits FocusScope {
         premiumize-submit => { root.premiumize-submit(); }
         premiumize-sign-out => { root.premiumize-sign-out(); }
         premiumize-key(ch) => { root.premiumize-key(ch); }
+        fanarttv-open-entry => { root.fanarttv-open-entry(); }
+        fanarttv-cancel-entry => { root.fanarttv-cancel-entry(); }
+        fanarttv-submit => { root.fanarttv-submit(); }
+        fanarttv-sign-out => { root.fanarttv-sign-out(); }
+        fanarttv-key(ch) => { root.fanarttv-key(ch); }
+        rpdb-open-entry => { root.rpdb-open-entry(); }
+        rpdb-cancel-entry => { root.rpdb-cancel-entry(); }
+        rpdb-submit => { root.rpdb-submit(); }
+        rpdb-sign-out => { root.rpdb-sign-out(); }
+        rpdb-key(ch) => { root.rpdb-key(ch); }
+        xtream-open-entry => { root.xtream-open-entry(); }
+        xtream-cancel-entry => { root.xtream-cancel-entry(); }
+        xtream-submit => { root.xtream-submit(); }
+        xtream-sign-out => { root.xtream-sign-out(); }
+        xtream-key(ch) => { root.xtream-key(ch); }
         hue-select(index) => { root.settings-hue-select(index); }
         role-hue(role, delta) => { root.settings-role-hue(role, delta); }
         role-cycle(role) => { root.settings-role-cycle(role); }
@@ -1081,6 +1201,8 @@ export component HomeScreen inherits FocusScope {
         wallpaper-key(ch) => { root.wallpaper-key(ch); }
         open-system => { root.open-system-settings(); }
         open-launcher => { root.screen = "launcher-settings"; }
+        pair-status <=> root.pair-status;
+        pair-start => { root.pair-start(); }
         note-key => { root.note-key(); }
         back => {
             root.screen = "home";

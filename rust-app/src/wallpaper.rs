@@ -14,7 +14,7 @@ use serde::Deserialize;
 use slint::{ComponentHandle, Image};
 
 use crate::appearance::WallpaperCfg;
-use crate::{config, home, logos, prefs, AppWindow};
+use crate::{AppWindow, config, adaptive_theme, home, logos, prefs};
 
 const FILE_NAME: &str = "wallpaper.img";
 const BLUR_FILE_NAME: &str = "wallpaper-blur.img";
@@ -38,7 +38,24 @@ pub(crate) const ADAPTIVE_TARGET_LUMA: u32 = 32;
 const MAX_SOURCE_DIM: u32 = 8192;
 const MAX_DECODE_ALLOC: u64 = 128 * 1024 * 1024;
 const FADE: Duration = Duration::from_millis(600);
-const USER_AGENT: &str = concat!("android:dev.hightv.tv:v", env!("CARGO_PKG_VERSION"), " (wallpaper)");
+const USER_AGENT: &str = concat!(
+    "android:dev.hightv.tv:v",
+    env!("CARGO_PKG_VERSION"),
+    " (wallpaper)"
+);
+
+/// Key color extracted from the most recently displayed wallpaper.
+/// Populated by `frosted()`; read by `appearance` when the Dynamic preset is
+/// active. Not persisted: re-derived from the wallpaper on each load.
+static CURRENT_KEY_COLOR: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+
+/// The key color from the current wallpaper, if any.
+pub fn current_key_color() -> Option<u32> {
+    CURRENT_KEY_COLOR
+        .lock()
+        .ok()
+        .and_then(|guard| *guard)
+}
 
 struct State {
     /// Bumped on every new request or clear; older results are dropped.
@@ -83,7 +100,10 @@ fn source_key(cfg: &WallpaperCfg) -> Option<String> {
 
 /// `(source bytes, frosted frame)` cache files.
 fn cache_paths() -> Option<(PathBuf, PathBuf)> {
-    Some((prefs::data_file(FILE_NAME)?, prefs::data_file(BLUR_FILE_NAME)?))
+    Some((
+        prefs::data_file(FILE_NAME)?,
+        prefs::data_file(BLUR_FILE_NAME)?,
+    ))
 }
 
 /// True once per `minutes` (with slack for the minute-boundary caller).
@@ -91,7 +111,9 @@ pub fn shuffle_due(minutes: u32) -> bool {
     if minutes == 0 {
         return false;
     }
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let due = state.changed.elapsed() >= Duration::from_secs(u64::from(minutes) * 60 - 30);
     if due {
         state.changed = Instant::now();
@@ -106,7 +128,10 @@ pub fn restore(ui: &AppWindow, cfg: &WallpaperCfg) {
     }
     let weak = ui.as_weak();
     let cfg = cfg.clone();
-    let generation = STATE.lock().unwrap().generation;
+    let generation = STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .generation;
     std::thread::spawn(move || {
         let cached = cache_paths().and_then(|(source, frame)| read_cache(&source, &frame));
         let cached = cached.map(|(pixels, rebuilt)| {
@@ -119,7 +144,12 @@ pub fn restore(ui: &AppWindow, cfg: &WallpaperCfg) {
             let Some(ui) = weak.upgrade() else {
                 return;
             };
-            if STATE.lock().unwrap().generation != generation {
+            if STATE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .generation
+                != generation
+            {
                 return;
             }
             match cached {
@@ -133,7 +163,9 @@ pub fn restore(ui: &AppWindow, cfg: &WallpaperCfg) {
 /// The provider or its address changed: drop the old frame, fetch the new one.
 pub fn source_changed(ui: &AppWindow, cfg: &WallpaperCfg) {
     {
-        let mut state = STATE.lock().unwrap();
+        let mut state = STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.generation += 1;
         state.inflight = None;
         state.last_pick = None;
@@ -156,7 +188,9 @@ pub fn fetch(ui: &AppWindow, cfg: &WallpaperCfg) {
         return;
     };
     let generation = {
-        let mut state = STATE.lock().unwrap();
+        let mut state = STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if state.inflight.as_deref() == Some(key.as_str()) {
             return;
         }
@@ -178,7 +212,9 @@ pub fn fetch(ui: &AppWindow, cfg: &WallpaperCfg) {
                 return;
             };
             {
-                let mut state = STATE.lock().unwrap();
+                let mut state = STATE
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 if state.generation != generation {
                     return;
                 }
@@ -211,7 +247,12 @@ fn show(ui: &AppWindow, pixels: logos::Pixels, generation: u64) {
         let Some(ui) = weak.upgrade() else {
             return;
         };
-        if STATE.lock().unwrap().generation == generation {
+        if STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .generation
+            == generation
+        {
             ui.set_wallpaper_image(Image::from_rgba8(pixels));
         }
         ui.set_wallpaper_fading(false);
@@ -226,6 +267,13 @@ fn decode(bytes: &[u8]) -> Result<logos::Pixels, String> {
 /// Worker thread: the frame that goes behind the glass panels.
 fn frosted(bytes: &[u8]) -> Result<logos::Pixels, String> {
     let small = decode(bytes)?;
+    // Extract the key color from the sharp decoded image before blurring,
+    // so dynamic themes can derive their palette from the wallpaper.
+    if let Some(key) = adaptive_theme::extract_key_color(&small)
+        && let Ok(mut guard) = CURRENT_KEY_COLOR.lock()
+    {
+        *guard = Some(key);
+    }
     let started = Instant::now();
     let (width, height) = (small.width(), small.height());
     let sharp = image::RgbaImage::from_raw(width, height, small.as_bytes().to_vec())
@@ -262,13 +310,20 @@ fn frosted(bytes: &[u8]) -> Result<logos::Pixels, String> {
         blurred.as_raw().len(),
         started.elapsed().as_millis()
     );
-    Ok(logos::Pixels::clone_from_slice(blurred.as_raw(), width, height))
+    Ok(logos::Pixels::clone_from_slice(
+        blurred.as_raw(),
+        width,
+        height,
+    ))
 }
 
 /// The cached frame, else one rebuilt from the cached source bytes; the flag
 /// says it was rebuilt and still needs storing.
 fn read_cache(source: &Path, frame: &Path) -> Option<(logos::Pixels, bool)> {
-    if let Some(pixels) = std::fs::read(frame).ok().and_then(|bytes| decode(&bytes).ok()) {
+    if let Some(pixels) = std::fs::read(frame)
+        .ok()
+        .and_then(|bytes| decode(&bytes).ok())
+    {
         return Some((pixels, false));
     }
     let pixels = frosted(&std::fs::read(source).ok()?).ok()?;
@@ -290,7 +345,9 @@ fn store(source: Option<&[u8]>, pixels: &logos::Pixels, generation: u64) {
         image::ExtendedColorType::Rgba8,
         image::ImageFormat::Png,
     );
-    let state = STATE.lock().unwrap();
+    let state = STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if state.generation != generation {
         return;
     }
@@ -307,7 +364,9 @@ fn store(source: Option<&[u8]>, pixels: &logos::Pixels, generation: u64) {
 
 fn write_file(path: &Path, bytes: &[u8]) {
     let partial = path.with_extension("part");
-    if let Err(error) = std::fs::write(&partial, bytes).and_then(|()| std::fs::rename(&partial, path)) {
+    if let Err(error) =
+        std::fs::write(&partial, bytes).and_then(|()| std::fs::rename(&partial, path))
+    {
         log::warn!("wallpaper: could not cache the image: {error}");
     }
 }
@@ -336,23 +395,35 @@ fn load_with(
 
 fn pick_from_subreddit(name: &str) -> Result<String, String> {
     let cached = {
-        let state = STATE.lock().unwrap();
-        state.listing.as_ref().filter(|(n, _)| n == name).map(|(_, urls)| urls.clone())
+        let state = STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state
+            .listing
+            .as_ref()
+            .filter(|(n, _)| n == name)
+            .map(|(_, urls)| urls.clone())
     };
     let urls = match cached {
         Some(urls) => urls,
         None => {
             let listing = format!("https://www.reddit.com/r/{name}/top.json?limit=50&t=month");
-            let body = home::get_bytes_as(&listing, Some(USER_AGENT), TIMEOUT_SECS, MAX_LISTING_BYTES)?;
+            let body =
+                home::get_bytes_as(&listing, Some(USER_AGENT), TIMEOUT_SECS, MAX_LISTING_BYTES)?;
             let urls = parse_listing(&body)?;
-            STATE.lock().unwrap().listing = Some((name.to_string(), urls.clone()));
+            STATE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .listing = Some((name.to_string(), urls.clone()));
             urls
         }
     };
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as usize);
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let pick = pick_next(&urls, state.last_pick.as_deref(), seed)
         .ok_or("no images in that subreddit")?
         .to_string();
@@ -409,8 +480,15 @@ struct PreviewSource {
 }
 
 fn is_image_url(url: &str) -> bool {
-    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
-    is_https(url) && [".jpg", ".jpeg", ".png", ".webp"].iter().any(|ext| path.ends_with(ext))
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    is_https(url)
+        && [".jpg", ".jpeg", ".png", ".webp"]
+            .iter()
+            .any(|ext| path.ends_with(ext))
 }
 
 /// HTTPS image URLs of a reddit listing, skipping adult posts: the linked
@@ -558,8 +636,10 @@ mod tests {
     #[test]
     fn every_photo_provider_produces_a_frosted_frame() {
         let source = split_png(64, 36);
-        STATE.lock().unwrap().listing =
-            Some(("walls".into(), vec!["https://i.redd.it/a.png".into()]));
+        STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .listing = Some(("walls".into(), vec!["https://i.redd.it/a.png".into()]));
         for provider in ["curated", "url", "subreddit"] {
             let cfg = WallpaperCfg {
                 provider: provider.into(),
@@ -569,7 +649,11 @@ mod tests {
             };
             let bytes = load_with(&cfg, |_| Ok(source.clone())).unwrap();
             let frame = frosted(&bytes).unwrap();
-            assert_ne!(frame.as_bytes(), decode(&bytes).unwrap().as_bytes(), "{provider}");
+            assert_ne!(
+                frame.as_bytes(),
+                decode(&bytes).unwrap().as_bytes(),
+                "{provider}"
+            );
         }
     }
 

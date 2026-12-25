@@ -1,7 +1,7 @@
 [package]
 name = "hightv-app"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 description = "HighTV — the pure-Rust premium Android TV launcher."
 build = "build.rs"
 
@@ -22,9 +22,16 @@ serde_json = "1"
 percent-encoding = "2"
 magnet-url = "3"
 redb = "5.0.1"
+# Phone pairing: OS-random one-time session token + QR matrix (no image dep).
+getrandom = "0.4"
+qrcode = { version = "=0.15.0", default-features = false }
 # Logo decode + downscale off the UI thread. Already in the tree through
 # i-slint-core (png + jpeg); webp adds the pure-Rust image-webp decoder.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+# Dynamic themes: CAM16 + HCT (Material Design 3) perceptual color math for
+# Auto Smart wallpaper-derived palettes. Dependency-free apart from std.
+hct-cam16 = "0.1"
 
 # The player and JNI bridge are Android-only. Host builds stay player-free.
 [target.'cfg(target_os = "android")'.dependencies]
@@ -115,14 +122,6 @@ categories = [
 # CARGO_APK_RELEASE_KEYSTORE and CARGO_APK_RELEASE_KEYSTORE_PASSWORD from the
 # local keystore / password file (or the environment) for cargo-apk2.
 
-# Cold start is dominated by loading our .so; smaller code = fewer pages and
-# relocations. Thin LTO keeps the build time reasonable.
-[profile.release]
-lto = "thin"
-codegen-units = 1
-strip = "symbols"
-panic = "abort"
-
 # Slint 1.19.1 with the GL context parked and reused across Android windows:
 # stock Slint creates a new EGL context + Skia DirectContext per window and
 # leaks ~1.6-1.9 MB of driver memory per window cycle on Mali GPUs (measured
@@ -131,5 +130,4 @@ panic = "abort"
 # still destroys the context — this port parks it thread-locally instead
 # (ported from RustTV's third_party/slint-gl-context-reuse.patch, 1.18.1).
 # Remove once Slint ships the fix.
-[patch.crates-io]
-i-slint-renderer-skia = { path = "third_party/i-slint-renderer-skia-1.19.1" }
+

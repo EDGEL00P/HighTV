@@ -9,7 +9,7 @@ use serde::Deserialize;
 use crate::config::RuntimeConfig;
 use crate::home;
 use crate::home::JsonLimited as _;
-use crate::watchlist::{fetch_json, WatchItem, USER_AGENT};
+use crate::watchlist::{USER_AGENT, WatchItem, fetch_json};
 
 /// What the sign-in screen shows, and what polling needs.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -77,6 +77,32 @@ fn headers(request: RequestBuilder, client_id: &str) -> RequestBuilder {
         .header("user-agent", USER_AGENT)
         .header("trakt-api-version", "2")
         .header("trakt-api-key", client_id)
+}
+
+/// Validate a Trakt OAuth app's client id and secret against the real device
+/// code endpoint. Invalid apps answer 403/420 with their own error message.
+pub fn validate_client(id: &str, secret: &str, cfg: &RuntimeConfig) -> Result<(), String> {
+    let request = home::client()?
+        .post(format!("{}/oauth/device/code", cfg.trakt_api_base_url))
+        .body(serde_json::json!({ "client_id": id, "client_secret": secret }).to_string());
+    let response = headers(request, id)
+        .send()
+        .map_err(|error| error.without_url().to_string())?;
+    let status = response.status();
+    let body: serde_json::Value = match response.json_limited(home::MAX_JSON_BYTES) {
+        Ok(body) => body,
+        Err(_) if !status.is_success() => return Err(format!("trakt: HTTP {status}")),
+        Err(error) => return Err(format!("trakt: {error}")),
+    };
+    if status.is_success() && serde_json::from_value::<DeviceCode>(body.clone()).is_ok() {
+        return Ok(());
+    }
+    let reason = body["error_description"]
+        .as_str()
+        .or_else(|| body["error"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("HTTP {status}"));
+    Err(format!("trakt: {reason}"))
 }
 
 /// Start the device flow.

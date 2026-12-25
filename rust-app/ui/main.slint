@@ -2,6 +2,7 @@
 // the perf overlay; HomeScreen owns layout and the focus grid.
 
 import { HomeScreen, DockItem } from "home.slint";
+import { LibraryItem } from "screens/library.slint";
 import { AppInfo } from "screens/apps.slint";
 import { ManagerRow } from "screens/app-manager.slint";
 import { ChannelInfo } from "screens/live.slint";
@@ -14,6 +15,7 @@ import { WeatherDay } from "screens/weather.slint";
 import { ThemeOption, AccentOption, CustomRole, OptionRow } from "screens/settings.slint";
 import { ResultCard } from "components/search-shell.slint";
 import { ControlPanel } from "components/control-panel.slint";
+import { PairPanel } from "components/pair-panel.slint";
 import { WeatherStatus } from "status.slint";
 import { StreamsScreen } from "screens/streams.slint";
 import { WatchlistScreen, WatchRow } from "screens/watchlist.slint";
@@ -103,6 +105,7 @@ export component AppWindow inherits Window {
     in-out property <length> guide-slot-width: 0px;
     // The tvOS dock: destinations + apps, and the home greeting line.
     in-out property <[DockItem]> dock-items: [];
+    in-out property <[LibraryItem]> library-items: [];
     in-out property <string> greeting-text: "";
     // The guide link the playlist named (or a launch extra): read by Rust.
     in-out property <string> guide-source: "";
@@ -206,9 +209,19 @@ export component AppWindow inherits Window {
     in-out property <string> premiumize-plan: "";
     in-out property <string> premiumize-key-tail: "";
     in-out property <string> premiumize-error: "";
+    in-out property <string> fanarttv-status: "none";
+    in-out property <string> fanarttv-key-tail: "";
+    in-out property <string> fanarttv-error: "";
+    in-out property <string> rpdb-status: "none";
+    in-out property <string> rpdb-key-tail: "";
+    in-out property <string> rpdb-error: "";
+    in-out property <string> xtream-status: "none";
+    in-out property <string> xtream-key-tail: "";
+    in-out property <string> xtream-error: "";
     in-out property <bool> account-entry: false;
     in-out property <string> entry-target: "torbox";
     in-out property <int> entry-draft-len: 0;
+    in-out property <int> entry-field: 0;
     // Appearance beyond presets, and the home wallpaper (see appearance.rs).
     in-out property <bool> settings-custom-active: false;
     in-out property <[CustomRole]> settings-custom-roles: [];
@@ -262,6 +275,18 @@ export component AppWindow inherits Window {
     in-out property <string> control-memory-text: "";
     in-out property <string> control-sleep-text: "";
 
+    // Phone credential pairing (one-time QR session served by this TV).
+    in-out property <bool> pair-open: false;
+    in-out property <string> pair-url: "";
+    in-out property <string> pair-status: "";
+    in-out property <string> pair-state: "loading";
+    in-out property <int> pair-seconds: 0;
+    in-out property <image> pair-qr;
+    in-out property <bool> pair-has-qr: false;
+    callback pair-start();
+    callback pair-refresh();
+    callback pair-close();
+
     callback note-key();
     callback note-screen(string);
     // Home ambient mode and the SYSTEM rows of Settings.
@@ -283,6 +308,7 @@ export component AppWindow inherits Window {
     callback player-seek(float);
     callback player-volume(bool);
     callback search-key(string);
+    callback search-request();
     callback guide-request();
     callback guide-retry();
     callback guide-focus-moved(int, int, length);
@@ -338,6 +364,21 @@ export component AppWindow inherits Window {
     callback premiumize-submit();
     callback premiumize-sign-out();
     callback premiumize-key(string);
+    callback fanarttv-open-entry();
+    callback fanarttv-cancel-entry();
+    callback fanarttv-submit();
+    callback fanarttv-sign-out();
+    callback fanarttv-key(string);
+    callback rpdb-open-entry();
+    callback rpdb-cancel-entry();
+    callback rpdb-submit();
+    callback rpdb-sign-out();
+    callback rpdb-key(string);
+    callback xtream-open-entry();
+    callback xtream-cancel-entry();
+    callback xtream-submit();
+    callback xtream-sign-out();
+    callback xtream-key(string);
     callback settings-hue-select(int);
     callback settings-role-hue(string, int);
     callback settings-role-cycle(string);
@@ -467,9 +508,19 @@ export component AppWindow inherits Window {
         premiumize-plan: root.premiumize-plan;
         premiumize-key-tail: root.premiumize-key-tail;
         premiumize-error: root.premiumize-error;
+        fanarttv-status: root.fanarttv-status;
+        fanarttv-key-tail: root.fanarttv-key-tail;
+        fanarttv-error: root.fanarttv-error;
+        rpdb-status: root.rpdb-status;
+        rpdb-key-tail: root.rpdb-key-tail;
+        rpdb-error: root.rpdb-error;
+        xtream-status: root.xtream-status;
+        xtream-key-tail: root.xtream-key-tail;
+        xtream-error: root.xtream-error;
         account-entry <=> root.account-entry;
         entry-target <=> root.entry-target;
         entry-draft-len: root.entry-draft-len;
+        entry-field <=> root.entry-field;
         settings-custom-active: root.settings-custom-active;
         settings-custom-roles: root.settings-custom-roles;
         settings-adjusted: root.settings-adjusted;
@@ -485,9 +536,9 @@ export component AppWindow inherits Window {
         settings-export-status: root.settings-export-status;
         settings-import-status: root.settings-import-status;
         settings-export => { root.settings-export(); }
-        settings-import => { root.settings-import(); }
         refresh-status => { root.refresh-status(); }
         refresh-accounts => { root.refresh-accounts(); }
+        settings-import => { root.settings-import(); }
         wallpaper-status: root.wallpaper-status;
         entry-draft-text: root.entry-draft-text;
         wallpaper-entry-error: root.wallpaper-entry-error;
@@ -532,6 +583,7 @@ export component AppWindow inherits Window {
         guide-column-scroll: root.guide-column-scroll;
         guide-slot-width: root.guide-slot-width;
         dock-items: root.dock-items;
+        library-items: root.library-items;
         greeting-text: root.greeting-text;
         dock-focus <=> root.dock-focus;
         control-btn-focus <=> root.control-btn-focus;
@@ -553,6 +605,7 @@ export component AppWindow inherits Window {
         player-seek(delta) => { root.player-seek(delta); }
         player-volume(up) => { root.player-volume(up); }
         search-key(key) => { root.search-key(key); }
+        search-request => { root.search-request(); }
         radio-request => { root.radio-request(); }
         radio-key(key) => { root.radio-key(key); }
         radio-retry => { root.radio-retry(); }
@@ -593,6 +646,21 @@ export component AppWindow inherits Window {
         premiumize-submit => { root.premiumize-submit(); }
         premiumize-sign-out => { root.premiumize-sign-out(); }
         premiumize-key(ch) => { root.premiumize-key(ch); }
+        fanarttv-open-entry => { root.fanarttv-open-entry(); }
+        fanarttv-cancel-entry => { root.fanarttv-cancel-entry(); }
+        fanarttv-submit => { root.fanarttv-submit(); }
+        fanarttv-sign-out => { root.fanarttv-sign-out(); }
+        fanarttv-key(ch) => { root.fanarttv-key(ch); }
+        rpdb-open-entry => { root.rpdb-open-entry(); }
+        rpdb-cancel-entry => { root.rpdb-cancel-entry(); }
+        rpdb-submit => { root.rpdb-submit(); }
+        rpdb-sign-out => { root.rpdb-sign-out(); }
+        rpdb-key(ch) => { root.rpdb-key(ch); }
+        xtream-open-entry => { root.xtream-open-entry(); }
+        xtream-cancel-entry => { root.xtream-cancel-entry(); }
+        xtream-submit => { root.xtream-submit(); }
+        xtream-sign-out => { root.xtream-sign-out(); }
+        xtream-key(ch) => { root.xtream-key(ch); }
         settings-hue-select(index) => { root.settings-hue-select(index); }
         settings-role-hue(role, delta) => { root.settings-role-hue(role, delta); }
         settings-role-cycle(role) => { root.settings-role-cycle(role); }
@@ -605,6 +673,9 @@ export component AppWindow inherits Window {
         open-system-settings => { root.open-system-settings(); }
         control-open <=> root.control-open;
         control-focus <=> root.control-focus;
+        pair-open <=> root.pair-open;
+        pair-status <=> root.pair-status;
+        pair-start => { root.pair-start(); }
         control-refresh => { root.control-refresh(); }
         control-volume(delta) => { root.control-volume(delta); }
         control-open-settings(target) => { root.control-open-settings(target); }
@@ -690,15 +761,31 @@ export component AppWindow inherits Window {
         sleep-value: root.control-sleep-text;
     }
 
+    // Phone pairing overlay: topmost dialog, owns its own D-pad focus.
+    if root.pair-open: PairPanel {
+        x: home.x;
+        y: home.y;
+        width: home.width;
+        height: home.height;
+        url: root.pair-url;
+        status: root.pair-status;
+        state: root.pair-state;
+        seconds: root.pair-seconds;
+        qr: root.pair-qr;
+        has-qr: root.pair-has-qr;
+        refresh => { root.pair-refresh(); }
+        close => { root.pair-close(); }
+    }
+
     // Instrumentation HUD, bottom-left: a scrim badge sitting in the strip
-    // below the bottom-anchored dock. Bare text there interleaved with the
-    // dock edge (two lines don't fit the 44px strip); the badge reads as
-    // intentional chrome on every screen and at every window size.
+    // below the bottom-anchored dock. Hidden unless the debug HUD is enabled
+    // (both strings empty when off).
     Rectangle {
         x: Tokens.space-7 + root.safe-area-insets.left;
         y: parent.height - 46px - root.safe-area-insets.bottom;
         width: 500px;
         height: 44px;
+        visible: root.build-info != "" || root.perf-info != "";
         border-radius: Tokens.radius-md;
         background: Palette.base.with-alpha(0.72);
         border-width: 1px;

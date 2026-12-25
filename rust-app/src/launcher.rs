@@ -175,11 +175,10 @@ impl LauncherSettings {
         let mut ordered = Vec::with_capacity(remaining.len());
         let mut seen = HashSet::new();
         for package in &self.app_order {
-            if seen.insert(package.clone()) {
-                if let Some(pos) = remaining.iter().position(|(pkg, _)| pkg == package) {
+            if seen.insert(package.clone())
+                && let Some(pos) = remaining.iter().position(|(pkg, _)| pkg == package) {
                     ordered.push(remaining.remove(pos));
                 }
-            }
         }
         ordered.extend(remaining);
         ordered
@@ -226,8 +225,10 @@ impl LauncherSettings {
     /// first, then the apps outside them. Hidden apps appear nowhere, and a
     /// folder with nothing to show is left out.
     pub fn grid(&self, apps: &[(String, String)]) -> Vec<GridTile> {
-        let visible: Vec<&(String, String)> =
-            apps.iter().filter(|(pkg, _)| !self.is_hidden(pkg)).collect();
+        let visible: Vec<&(String, String)> = apps
+            .iter()
+            .filter(|(pkg, _)| !self.is_hidden(pkg))
+            .collect();
         let mut grouped = HashSet::new();
         let mut tiles = Vec::new();
         for folder in &self.folders {
@@ -410,8 +411,16 @@ mod tests {
         // A JSON array is not a settings object: one entry would deserialise
         // as the first field's value, so the fallback is pinned with a type
         // error no sequence can satisfy either.
-        for raw in ["not json", r#"{"hidden":"x"}"#, r#"{"app_columns":"seven"}"#] {
-            assert_eq!(LauncherSettings::parse(raw), LauncherSettings::default(), "{raw}");
+        for raw in [
+            "not json",
+            r#"{"hidden":"x"}"#,
+            r#"{"app_columns":"seven"}"#,
+        ] {
+            assert_eq!(
+                LauncherSettings::parse(raw),
+                LauncherSettings::default(),
+                "{raw}"
+            );
         }
     }
 
@@ -467,7 +476,10 @@ mod tests {
         assert_eq!(describe(&settings.grid(&installed)).len(), 4);
         settings.toggle_folder_member(games, "d");
         settings.toggle_folder_member(games, "b");
-        assert_eq!(describe(&settings.grid(&installed)), ["Games[B,D]", "A", "C"]);
+        assert_eq!(
+            describe(&settings.grid(&installed)),
+            ["Games[B,D]", "A", "C"]
+        );
         // Hidden members stay hidden inside the folder.
         settings.toggle_hidden("b");
         assert_eq!(describe(&settings.grid(&installed)), ["Games[D]", "A", "C"]);

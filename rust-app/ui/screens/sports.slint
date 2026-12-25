@@ -1,13 +1,20 @@
 // The Sports screen: a day selector (Today / Tomorrow / next days) over the
 // day's fixtures from TheSportsDB (keyless demo key). Rust owns the calendar
-// math, the fetch and the four states; this file owns D-pad focus:
+// math, the fetch (UTC kickoff times converted to local time, status codes
+// mapped to labels) and the four states; this file owns D-pad focus:
 //   zone 0 = day chips, zone 1 = event list (browse), zone 2 = error retry.
 // Events are informational rows: focus browses them, there is no play action.
+//
+// tvOS visual language (same as Live/Apps/Library): SF Pro Display title +
+// subtitle header, glass capsules for the day chips, a skeleton of the coming
+// rows while loading, a centered glass empty card, the shared error card with
+// the Retry pill, and pill rows whose focus is a solid white pill with dark
+// text.
 
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
-import { ErrorRow } from "../components/state.slint";
+import { ErrorRow, SkeletonRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
 
 export struct SportsDay {
@@ -42,7 +49,7 @@ export component SportsScreen inherits FocusScope {
     callback back();
     callback note-key();
 
-    private property <length> list-top: Tokens.layout-body-y;
+    private property <length> list-top: Tokens.sports-list-top;
     private property <length> viewport: root.height - root.list-top - Tokens.layout-body-bottom-pad;
 
     init => {
@@ -152,44 +159,67 @@ export component SportsScreen inherits FocusScope {
         glow-b: Palette.backdrop-guide-b;
     }
 
+    // Header: the tvOS display title + subtitle, same rhythm as Live/Apps.
+    VerticalLayout {
+        x: Tokens.space-7;
+        y: Tokens.layout-header-y;
+        width: Tokens.layout-header-width;
+        height: Tokens.layout-header-height;
+        spacing: Tokens.layout-header-spacing;
+        Text {
+            text: @tr("Sports");
+            color: Palette.on-surface;
+            font-family: "SF Pro Display";
+            font-size: Tokens.type-display;
+            font-weight: Tokens.weight-black;
+        }
+        Text {
+            text: @tr("Fixtures for the next four days");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-body;
+        }
+    }
+
     ClockMark {
         x: root.width - self.width - Tokens.space-7;
         y: 0;
         clock-text: root.clock-text;
     }
 
-    Text {
-        x: Tokens.space-7;
-        y: Tokens.layout-search-header-y;
-        width: Tokens.layout-search-header-width;
-        height: Tokens.layout-search-header-height;
-        text: @tr("SPORTS");
-        color: Palette.on-surface-faint;
-        font-size: Tokens.type-micro;
-        font-weight: Tokens.weight-bold;
-        letter-spacing: Tokens.eyebrow-letter-spacing;
-    }
-
-    // Day chips: Today / Tomorrow / +2 / +3, supplied by Rust.
+    // Day chips: Today / Tomorrow / +2 / +3, supplied by Rust. Glass capsules;
+    // focus is the solid white pill with the orange ring, and the selected
+    // chip keeps the accent edge while the event list owns focus.
     for day[i] in root.days: Rectangle {
         x: Tokens.space-7 + i * (Tokens.chip-width + Tokens.chip-gap);
         y: Tokens.layout-chip-row-y;
         width: Tokens.chip-width;
         height: Tokens.chip-height;
-        border-radius: Tokens.radius-lg;
+        border-radius: Tokens.radius-xl;
         background: root.zone == 0 && root.selected-day == i
-            ? Palette.inverse-surface : Palette.surface-sunken;
-        border-width: root.selected-day == i ? 2px : 1px;
-        border-color: root.zone == 0 && root.selected-day == i ? Palette.focus-ring
-            : root.selected-day == i ? Palette.accent : Palette.outline;
+            ? Palette.inverse-surface
+            : @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: root.zone == 0 && root.selected-day == i ? Tokens.focus-ring-width
+            : root.selected-day == i ? 2px : 1px;
+        border-color: root.zone == 0 && root.selected-day == i ? Palette.focus-ring-accent
+            : root.selected-day == i ? Palette.accent : Palette.glass-edge;
         accessible-role: button;
         accessible-label: day.label + ", " + day.date;
         accessible-item-selected: root.selected-day == i;
         animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
+        // Glass edge light along the top bevel (hidden under the white pill).
+        Rectangle {
+            x: Tokens.radius-xl;
+            y: 0;
+            width: parent.width - 2 * Tokens.radius-xl;
+            height: 1px;
+            background: Palette.glass-edge;
+            visible: !(root.zone == 0 && root.selected-day == i);
+        }
+
         Text {
             x: Tokens.space-3;
-            y: 6px;
+            y: 5px;
             width: parent.width - 2 * Tokens.space-3;
             height: 24px;
             text: day.label;
@@ -201,9 +231,9 @@ export component SportsScreen inherits FocusScope {
         }
         Text {
             x: Tokens.space-3;
-            y: 28px;
+            y: 27px;
             width: parent.width - 2 * Tokens.space-3;
-            height: 18px;
+            height: 16px;
             text: day.date;
             color: root.zone == 0 && root.selected-day == i
                 ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
@@ -212,105 +242,140 @@ export component SportsScreen inherits FocusScope {
         }
     }
 
+    // Body: exactly one state.
     Rectangle {
         x: Tokens.space-7;
         y: root.list-top;
         width: root.width - 2 * Tokens.space-7;
         height: root.viewport;
 
-        if root.state == "loading": Rectangle {
+        if root.state == "loading": SkeletonRow {
             x: 0;
             y: 0;
             width: parent.width;
             height: parent.height;
-            accessible-role: progress-indicator;
-            accessible-label: @tr("Loading sports events…");
-            Text {
-                x: 0;
-                y: 0;
-                width: Tokens.loading-text-width;
-                height: Tokens.loading-text-height;
-                text: @tr("Loading sports events…");
-                color: Palette.on-surface-dim;
-                font-size: Tokens.type-body;
-            }
+            label: @tr("Loading sports events…");
+            skeleton-count: 5;
+            skeleton-columns: 1;
+            skeleton-width: parent.width;
+            skeleton-height: Tokens.event-row-height;
+            skeleton-gap: Tokens.event-row-pitch - Tokens.event-row-height;
+            skeleton-radius: Tokens.radius-pill;
         }
 
-        if root.state == "empty": Text {
-            x: 0;
-            y: 0;
-            width: Tokens.empty-text-width;
-            height: Tokens.empty-text-height;
-            text: @tr("No events scheduled for this day");
-            color: Palette.on-surface-faint;
-            font-size: Tokens.type-body;
+        if root.state == "empty": Rectangle {
+            y: (root.viewport - Tokens.empty-box-height) / 2;
+            width: parent.width;
+            height: Tokens.empty-box-height;
+            border-radius: Tokens.radius-xl;
+            background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+            border-width: 1px;
+            border-color: Palette.outline;
+            accessible-role: groupbox;
+            accessible-label: @tr("No events scheduled");
+
+            Rectangle {
+                x: Tokens.radius-xl;
+                y: 0;
+                width: parent.width - 2 * Tokens.radius-xl;
+                height: 1px;
+                background: Palette.glass-edge;
+            }
+
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.error-text-y-title;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-title-height;
+                text: @tr("No events scheduled");
+                color: Palette.on-surface;
+                font-family: "SF Pro Display";
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+                overflow: elide;
+            }
+            Text {
+                x: Tokens.error-text-x;
+                y: Tokens.card-body-y;
+                width: parent.width - Tokens.card-text-inset;
+                height: Tokens.card-body-height;
+                text: @tr("Try another day with ← →");
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+                overflow: elide;
+            }
         }
 
         if root.state == "error": ErrorRow {
             x: 0;
-            y: 0;
+            y: (root.viewport - Tokens.state-row-height) / 2;
             width: parent.width;
             title: @tr("Couldn’t load sports events");
             message: root.error;
             retry-focused: root.zone == 2;
         }
 
-        for item[i] in root.events: Rectangle {
+        if root.state == "content": Rectangle {
             x: 0;
-            y: i * Tokens.event-row-pitch - root.scroll;
+            y: 0;
             width: parent.width;
-            height: Tokens.event-row-height;
-            visible: root.state == "content"
-                && i * Tokens.event-row-pitch - root.scroll > -Tokens.event-row-pitch
-                && i * Tokens.event-row-pitch - root.scroll < root.viewport;
-            border-radius: Tokens.radius-pill;
-            background: root.zone == 1 && root.focus-index == i
-                ? Palette.inverse-surface : Palette.surface-sunken;
-            border-width: root.zone == 1 && root.focus-index == i ? 0px : 1px;
-            border-color: Palette.outline;
-            accessible-role: list-item;
-            accessible-label: item.name + ", " + item.detail + ", " + item.when;
-            accessible-item-selected: root.zone == 1 && root.focus-index == i;
-            animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
+            height: parent.height;
+            for item[i] in root.events: Rectangle {
+                y: i * Tokens.event-row-pitch - root.scroll;
+                width: parent.width;
+                height: Tokens.event-row-height;
+                // Geometry hiding instead of clip: no extra GPU layer.
+                visible: i * Tokens.event-row-pitch - root.scroll > -Tokens.event-row-pitch
+                    && i * Tokens.event-row-pitch - root.scroll < root.viewport;
+                border-radius: Tokens.radius-pill;
+                background: root.zone == 1 && root.focus-index == i
+                    ? Palette.inverse-surface : Palette.surface-sunken;
+                border-width: root.zone == 1 && root.focus-index == i ? 0px : 1px;
+                border-color: Palette.outline;
+                accessible-role: list-item;
+                accessible-label: item.name + ", " + item.detail + ", " + item.when;
+                accessible-item-selected: root.zone == 1 && root.focus-index == i;
+                animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
-            Text {
-                x: Tokens.space-4;
-                y: 0;
-                width: parent.width - 2 * Tokens.space-4 - Tokens.event-detail-width - Tokens.event-time-width;
-                height: parent.height;
-                text: item.name;
-                color: root.zone == 1 && root.focus-index == i
-                    ? Palette.on-inverse-surface : Palette.on-surface;
-                font-size: Tokens.type-label;
-                font-weight: root.zone == 1 && root.focus-index == i
-                    ? Tokens.weight-black : Tokens.weight-bold;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Text {
-                x: parent.width - Tokens.event-time-width - Tokens.event-detail-width - Tokens.space-4;
-                y: 0;
-                width: Tokens.event-detail-width;
-                height: parent.height;
-                text: item.detail;
-                color: root.zone == 1 && root.focus-index == i
-                    ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
-                font-size: Tokens.type-micro;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Text {
-                x: parent.width - Tokens.event-time-width - Tokens.space-4;
-                y: 0;
-                width: Tokens.event-time-width;
-                height: parent.height;
-                text: item.when;
-                color: root.zone == 1 && root.focus-index == i
-                    ? Palette.on-inverse-surface-dim : Palette.on-surface-dim;
-                font-size: Tokens.type-caption;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-                overflow: elide;
+                Text {
+                    x: Tokens.space-4;
+                    y: 0;
+                    width: parent.width - 2 * Tokens.space-4 - Tokens.event-detail-width - Tokens.event-time-width;
+                    height: parent.height;
+                    text: item.name;
+                    color: root.zone == 1 && root.focus-index == i
+                        ? Palette.on-inverse-surface : Palette.on-surface;
+                    font-size: Tokens.type-label;
+                    font-weight: root.zone == 1 && root.focus-index == i
+                        ? Tokens.weight-black : Tokens.weight-bold;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    x: parent.width - Tokens.event-time-width - Tokens.event-detail-width - Tokens.space-4;
+                    y: 0;
+                    width: Tokens.event-detail-width;
+                    height: parent.height;
+                    text: item.detail;
+                    color: root.zone == 1 && root.focus-index == i
+                        ? Palette.on-inverse-surface-dim : Palette.on-surface-faint;
+                    font-size: Tokens.type-micro;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    x: parent.width - Tokens.event-time-width - Tokens.space-4;
+                    y: 0;
+                    width: Tokens.event-time-width;
+                    height: parent.height;
+                    text: item.when;
+                    color: root.zone == 1 && root.focus-index == i
+                        ? Palette.on-inverse-surface-dim : Palette.on-surface-dim;
+                    font-size: Tokens.type-caption;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
         }
     }

@@ -1,0 +1,8 @@
+# HighTV safety-critical compiler flags.
+#
+# Panic on integer overflow in every build profile (debug and release).
+# This is a pure codegen flag: it does not change source and does not break
+# the build; overflowing arithmetic becomes a runtime panic instead of silent
+# wrap-around.
+[build]
+rustflags = ["-C", "overflow-checks=true"]

@@ -279,6 +279,7 @@ export component LiveScreen inherits FocusScope {
         Text {
             text: @tr("Live TV");
             color: Palette.on-surface;
+            font-family: "SF Pro Display";
             font-size: Tokens.type-display;
             font-weight: Tokens.weight-black;
         }
@@ -314,6 +315,18 @@ export component LiveScreen inherits FocusScope {
         }
     }
 
+    // Glass panel behind the channel list.
+    if root.state == "content" && root.channels.length > 0: Rectangle {
+        x: Tokens.space-7;
+        y: root.list-top;
+        width: root.list-width;
+        height: root.viewport;
+        border-radius: Tokens.radius-xl;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: 1px;
+        border-color: Palette.outline;
+    }
+
     // Channel list: exactly one state.
     Rectangle {
         x: Tokens.space-7;
@@ -342,6 +355,13 @@ export component LiveScreen inherits FocusScope {
             background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
             border-width: 1px;
             border-color: Palette.outline;
+            Rectangle {
+                x: Tokens.radius-xl;
+                y: 0;
+                width: parent.width - 2 * Tokens.radius-xl;
+                height: 1px;
+                background: Palette.glass-edge;
+            }
             accessible-role: groupbox;
             accessible-label: @tr("No channels");
             Text {
@@ -351,8 +371,8 @@ export component LiveScreen inherits FocusScope {
                 height: Tokens.card-title-height;
                 text: @tr("No channels yet");
                 color: Palette.on-surface;
-font-size: Tokens.type-title;
                 font-family: "SF Pro Display";
+                font-size: Tokens.type-title;
                 font-weight: Tokens.weight-bold;
             }
             Text {
@@ -360,7 +380,7 @@ font-size: Tokens.type-title;
                 y: Tokens.card-body-y;
                 width: parent.width - Tokens.card-text-inset;
                 height: Tokens.card-body-height;
-                text: @tr("Supported: M3U and Xtream playlists");
+                text: @tr("Supported: M3U playlists");
                 color: Palette.on-surface-faint;
                 font-size: Tokens.type-caption;
                 overflow: elide;
@@ -401,6 +421,13 @@ font-size: Tokens.type-title;
                 background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
                 border-width: 1px;
                 border-color: Palette.outline;
+                Rectangle {
+                    x: Tokens.radius-xl;
+                    y: 0;
+                    width: parent.width - 2 * Tokens.radius-xl;
+                    height: 1px;
+                    background: Palette.glass-edge;
+                }
                 accessible-role: groupbox;
                 accessible-label: @tr("Nothing in this view");
                 Text {
@@ -410,8 +437,8 @@ font-size: Tokens.type-title;
                     height: Tokens.card-title-height;
                     text: @tr("Nothing in this view");
                     color: Palette.on-surface;
-font-size: Tokens.type-title;
                     font-family: "SF Pro Display";
+                    font-size: Tokens.type-title;
                     font-weight: Tokens.weight-bold;
                 }
                 Text {
@@ -524,6 +551,7 @@ font-size: Tokens.type-title;
             height: Tokens.preview-title-height;
             text: root.channels[root.preview-index()].name;
             color: Palette.on-surface;
+            font-family: "SF Pro Display";
             font-size: Tokens.type-heading;
             font-weight: Tokens.weight-black;
             overflow: elide;

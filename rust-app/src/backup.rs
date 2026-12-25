@@ -8,7 +8,7 @@ use crate::i18n;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::appearance::Appearance;
 use crate::launcher::LauncherSettings;
@@ -164,7 +164,7 @@ mod tests {
         let appearance = Appearance {
             text_scale: 125,
             corner_style: "sharp".into(),
-            clock_24h: false,
+            clock_format: "12h".into(),
             idle_minutes: 10,
             idle_keep_clock: false,
             takeover: crate::takeover::Takeover {
@@ -256,7 +256,11 @@ mod tests {
             r#"{"app":"hightv","version":1,"settings":{"live":"[]"}}"#,
         ] {
             assert!(import_backup(&db, bad).is_err(), "{bad}");
-            assert_eq!(load(&db, "appearance").as_deref(), Some(r#"{"glass":80}"#), "{bad}");
+            assert_eq!(
+                load(&db, "appearance").as_deref(),
+                Some(r#"{"glass":80}"#),
+                "{bad}"
+            );
         }
         let _ = std::fs::remove_dir_all(dir);
     }

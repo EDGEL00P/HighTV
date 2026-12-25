@@ -1,9 +1,9 @@
 //! Cached-torrent search against a Zilean instance (DMM hashlist index).
 //!
-//! Keyless: `GET /dmm/filtered?Query=`. There is no default instance; the
-//! search is disabled until `zilean-base-url` is configured. "Cached" means
-//! the hash appears in the DMM hashlists, not that the user's debrid account
-//! has it.
+//! Keyless: `GET /dmm/filtered?Query=`. Defaults to the public instance
+//! (`config::ZILEAN_BASE_URL`); override with `zilean-base-url` or set it to
+//! `off` to disable. "Cached" means the hash appears in the DMM hashlists,
+//! not that the user's debrid account has it.
 
 use serde::Deserialize;
 
@@ -53,7 +53,7 @@ pub fn search_cached(cfg: &RuntimeConfig, query: &str) -> Result<Vec<ZileanHit>,
         .get(&url)
         .send()
         .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(|error| format!("zilean: request failed: {error}"))?
+        .map_err(|error| format!("zilean: request failed: {}", error.without_url()))?
         .json_limited(home::MAX_JSON_BYTES)
         .map_err(|error| format!("zilean: parse failed: {error}"))?;
     Ok(hits(response))
@@ -113,6 +113,20 @@ mod tests {
         assert_eq!(found[0].name, "d");
         let many = vec![r#"{"info_hash":"ee"}"#; ZILEAN_RESULT_LIMIT + 5].join(",");
         assert_eq!(parse(&format!("[{many}]")).len(), ZILEAN_RESULT_LIMIT);
+    }
+
+    #[test]
+    fn live_shape_parses_size_string_and_ignores_extra_fields() {
+        // Trimmed live response of the public instance (2026-12-25).
+        let found = parse(
+            r#"[{"raw_title":"The Matrix 1999 1080p Bluray","info_hash":"15cf23ef5be63f724ec1a34dbc92ea0208fe22cc","size":"5543099871","year":1999,"resolution":"1080p","seasons":[],"episodes":[],"trash":false}]"#,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].size, 5_543_099_871);
+        assert_eq!(
+            found[0].info_hash,
+            "15cf23ef5be63f724ec1a34dbc92ea0208fe22cc"
+        );
     }
 
     #[test]

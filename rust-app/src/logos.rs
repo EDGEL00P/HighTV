@@ -11,7 +11,7 @@ use std::sync::{Condvar, LazyLock, Mutex, Once};
 
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
-use crate::{config, home, AppWindow};
+use crate::{AppWindow, config, home};
 
 /// Decoded logos kept in memory (48 at 128 px is at most ~3 MB).
 const CACHE_CAPACITY: usize = 48;
@@ -101,8 +101,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
 });
 static QUEUED: Condvar = Condvar::new();
 
-/// Deliver the logo at `url`, scaled to fit `max_dim` pixels, to `on_done` on
-/// the UI thread; `None` means "draw the monogram". Call from the UI thread:
+/// Deliver the logo at `url`, scaled to fit `max_dim` pixels, to `on_done` on/// the UI thread; `None` means "draw the monogram". Call from the UI thread:
 /// cached and known-bad URLs are answered before this returns.
 pub fn get(
     ui: slint::Weak<AppWindow>,
@@ -110,7 +109,9 @@ pub fn get(
     max_dim: u32,
     on_done: impl FnOnce(&AppWindow, Option<Image>) + Send + 'static,
 ) {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let answer = if url.is_empty() {
         Lookup::Failed
     } else {
@@ -124,7 +125,9 @@ pub fn get(
                 waiters.push(Box::new(on_done));
                 return;
             }
-            state.pending.insert(url.to_string(), vec![Box::new(on_done)]);
+            state
+                .pending
+                .insert(url.to_string(), vec![Box::new(on_done)]);
             state.queue.push(Job {
                 url: url.to_string(),
                 max_dim,
@@ -154,17 +157,23 @@ fn start_workers() {
 fn work() {
     loop {
         let job = {
-            let mut state = STATE.lock().unwrap();
+            let mut state = STATE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             loop {
                 if let Some(job) = state.queue.pop() {
                     break job;
                 }
-                state = QUEUED.wait(state).unwrap();
+                state = QUEUED
+                    .wait(state)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
             }
         };
         let result = load(&job.url, job.max_dim);
         let (pixels, waiters) = {
-            let mut state = STATE.lock().unwrap();
+            let mut state = STATE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let waiters = state.pending.remove(&job.url).unwrap_or_default();
             let pixels = match result {
                 Ok(pixels) => {

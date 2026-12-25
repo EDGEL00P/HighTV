@@ -40,6 +40,10 @@ pub const MAX_JSON_BYTES: u64 = 4 * 1024 * 1024;
 /// ("error sending request") hides whether the failure was DNS, TCP, TLS or
 /// certificate verification, and on-device logcat is the only witness.
 fn describe(error: reqwest::Error) -> String {
+    // Strip the URL: callers pass URLs that can carry credentials in the query
+    // (playlist/guide overrides, Xtream panels) and these messages reach logs,
+    // the UI and phone-pairing JSON. The cause chain still names the failure.
+    let error = error.without_url();
     let mut message = error.to_string();
     let mut source = std::error::Error::source(&error);
     while let Some(cause) = source {
@@ -56,6 +60,23 @@ fn describe(error: reqwest::Error) -> String {
 /// NativeActivity never hands us (verified: it panics on device), so verify
 /// against webpki-roots instead. One client for the process lifetime keeps
 /// connection pooling and TLS session reuse working across fetches.
+/// Refuse redirects that downgrade HTTPS to plain HTTP (credentials and
+/// tokens must not travel cleartext after a redirect) and keep reqwest's
+/// default cap of 10 hops (`previous` starts with the original URL, so more
+/// than 10 entries means 10 hops were already followed).
+fn redirect_allowed(previous: &[reqwest::Url], next: &reqwest::Url) -> Result<(), &'static str> {
+    if previous.len() > 10 {
+        return Err("too many redirects");
+    }
+    if let Some(last) = previous.last()
+        && last.scheme() == "https"
+        && next.scheme() == "http"
+    {
+        return Err("redirect downgraded HTTPS to plain HTTP");
+    }
+    Ok(())
+}
+
 pub fn client() -> Result<&'static reqwest::blocking::Client, String> {
     static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
     Ok(CLIENT.get_or_init(|| {
@@ -68,9 +89,16 @@ pub fn client() -> Result<&'static reqwest::blocking::Client, String> {
             .expect("safe default TLS versions exist")
             .with_root_certificates(roots)
             .with_no_client_auth();
+        let redirect = reqwest::redirect::Policy::custom(|attempt| {
+            match redirect_allowed(attempt.previous(), attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(reason) => attempt.error(reason),
+            }
+        });
         reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(SAFETY_NET_TIMEOUT_SECS))
             .tls_backend_preconfigured(tls)
+            .redirect(redirect)
             .build()
             .expect("reqwest client builds")
     }))
@@ -79,11 +107,22 @@ pub fn client() -> Result<&'static reqwest::blocking::Client, String> {
 /// Percent-encode a user or API query so every character is safe in a URL
 /// path or query segment (non-alphanumerics become %XX).
 pub fn encode_query(input: &str) -> String {
-    use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-    utf8_percent_encode(input, NON_ALPHANUMERIC).to_string()
+    use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+    // RFC 3986 unreserved characters stay literal: hyphens in API keys and
+    // dots in hostnames are valid in a path or query segment.
+    const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    utf8_percent_encode(input, UNRESERVED).to_string()
 }
 
-pub(crate) fn get_bytes(url: &str, timeout_seconds: u64, max_bytes: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn get_bytes(
+    url: &str,
+    timeout_seconds: u64,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
     get_bytes_as(url, None, timeout_seconds, max_bytes)
 }
 
@@ -109,15 +148,13 @@ pub(crate) fn get_bytes_as(
 
 /// Read a response body up to `max_bytes`, checking Content-Length first and
 /// enforcing the cap while streaming (never buffers more than limit+1 bytes).
-fn read_bounded(
-    response: reqwest::blocking::Response,
-    max_bytes: u64,
-) -> Result<Vec<u8>, String> {
-    if let Some(length) = response.content_length() {
-        if length > max_bytes {
-            return Err(format!("response too large: {length} bytes (limit {max_bytes})"));
+fn read_bounded(response: reqwest::blocking::Response, max_bytes: u64) -> Result<Vec<u8>, String> {
+    if let Some(length) = response.content_length()
+        && length > max_bytes {
+            return Err(format!(
+                "response too large: {length} bytes (limit {max_bytes})"
+            ));
         }
-    }
     let mut body = Vec::new();
     response
         .take(max_bytes.saturating_add(1))
@@ -189,11 +226,25 @@ pub fn now_seconds() -> i64 {
         .unwrap_or(0)
 }
 
-/// HH:MM for an epoch second in local time. `utc_offset` is the device's
-/// offset in seconds (read once from Android); the math is pure.
-pub fn time_text(epoch: i64, utc_offset: i64) -> String {
-    let local = (epoch + utc_offset).rem_euclid(86_400);
-    format!("{:02}:{:02}", local / 3600, (local / 60) % 60)
+/// A 24-hour `HH:MM` clock string (e.g. from a feed) in the chosen format:
+/// `18:30` in 24-hour, `6:30 PM` in 12-hour. Anything unparseable passes
+/// through unchanged.
+pub fn hhmm_text(hhmm: &str, h24: bool) -> String {
+    let Some((hours, minutes)) = hhmm.split_once(':') else {
+        return hhmm.to_string();
+    };
+    let (Ok(hour), Ok(minute)) = (hours.parse::<u32>(), minutes.parse::<u32>()) else {
+        return hhmm.to_string();
+    };
+    if hour > 23 || minute > 59 {
+        return hhmm.to_string();
+    }
+    if h24 {
+        format!("{hour:02}:{minute:02}")
+    } else {
+        let half = if hour < 12 { "AM" } else { "PM" };
+        format!("{}:{minute:02} {half}", (hour + 11) % 12 + 1)
+    }
 }
 
 /// The top-bar clock: 24-hour `HH:MM` or 12-hour `H:MM AM`, optionally with
@@ -201,7 +252,11 @@ pub fn time_text(epoch: i64, utc_offset: i64) -> String {
 pub fn wall_clock(epoch: i64, utc_offset: i64, h24: bool, seconds: bool) -> String {
     let local = (epoch + utc_offset).rem_euclid(86_400);
     let (hour, minute) = (local / 3600, (local / 60) % 60);
-    let tail = if seconds { format!(":{:02}", local % 60) } else { String::new() };
+    let tail = if seconds {
+        format!(":{:02}", local % 60)
+    } else {
+        String::new()
+    };
     if h24 {
         format!("{hour:02}:{minute:02}{tail}")
     } else {
@@ -242,8 +297,18 @@ pub fn date_text(epoch: i64, utc_offset: i64) -> String {
 /// Full English month name, `month` counting from 1.
 pub(crate) fn month_name(month: i64) -> &'static str {
     const MONTHS: [&str; 12] = [
-        "January", "February", "March", "April", "May", "June", "July", "August", "September",
-        "October", "November", "December",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
     ];
     MONTHS[(month - 1) as usize]
 }
@@ -260,10 +325,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clock_formats_local_hh_mm() {
-        // 1970-01-01T00:00:00Z, UTC+0 and UTC+10:30.
-        assert_eq!(time_text(0, 0), "00:00");
-        assert_eq!(time_text(0, 37_800), "10:30");
+    fn feed_clock_strings_follow_the_chosen_format() {
+        assert_eq!(hhmm_text("00:00", true), "00:00");
+        assert_eq!(hhmm_text("10:30", true), "10:30");
+        assert_eq!(hhmm_text("15:00", true), "15:00");
+        assert_eq!(hhmm_text("15:00", false), "3:00 PM");
+        assert_eq!(hhmm_text("00:05", false), "12:05 AM");
+        assert_eq!(hhmm_text("12:30", false), "12:30 PM");
+        assert_eq!(hhmm_text("soon", false), "soon");
+        assert_eq!(hhmm_text("25:00", false), "25:00");
     }
 
     #[test]
@@ -323,9 +393,30 @@ mod tests {
     }
 
     #[test]
+    fn redirects_stop_https_downgrades_and_keep_the_hop_cap() {
+        let https = reqwest::Url::parse("https://provider.example/api").unwrap();
+        let http = reqwest::Url::parse("http://provider.example/api").unwrap();
+        let next_https = reqwest::Url::parse("https://cdn.example/api").unwrap();
+        let loopback = reqwest::Url::parse("http://127.0.0.1:8080/api").unwrap();
+
+        assert!(redirect_allowed(&[], &https).is_ok());
+        assert!(redirect_allowed(std::slice::from_ref(&loopback), &https).is_ok());
+        assert!(redirect_allowed(std::slice::from_ref(&https), &next_https).is_ok());
+        let error = redirect_allowed(std::slice::from_ref(&https), &http).unwrap_err();
+        assert!(error.contains("HTTPS"), "{error}");
+
+        // 11 entries in `previous` means 10 hops were already followed.
+        let mut chain = vec![https.clone()];
+        chain.extend(std::iter::repeat_n(next_https.clone(), 10));
+        assert_eq!(chain.len(), 11);
+        assert!(redirect_allowed(&chain[..10], &next_https).is_ok());
+        assert!(redirect_allowed(&chain, &next_https).is_err());
+    }
+
+    #[test]
     fn gzip_inflation_is_bounded() {
-        use flate2::write::GzEncoder;
         use flate2::Compression;
+        use flate2::write::GzEncoder;
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
         std::io::Write::write_all(&mut encoder, &vec![b'x'; 4096]).unwrap();
         let gz = encoder.finish().unwrap();

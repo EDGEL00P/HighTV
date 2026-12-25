@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
+use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde_json::Value;
 
 use crate::m3u::Channel;
@@ -178,6 +178,18 @@ pub fn stream_url(
     url
 }
 
+/// The panel's XMLTV guide URL (`/xmltv.php`), same credential escaping as
+/// `player_api.php`.
+pub fn guide_url(creds: &Credentials) -> String {
+    let encode = |v: &str| utf8_percent_encode(v, QUERY).to_string();
+    format!(
+        "{}/xmltv.php?username={}&password={}",
+        creds.base,
+        encode(&creds.username),
+        encode(&creds.password)
+    )
+}
+
 /// The `#EXTM3U`-equivalent for a panel: channels plus an empty guide list, so
 /// both sources hand the launcher the same type.
 pub fn to_playlist(channels: Vec<Channel>) -> crate::m3u::Playlist {
@@ -248,6 +260,11 @@ pub fn parse_live_streams(
         if stream_id.is_empty() && name.is_empty() {
             continue;
         }
+        // Panels insert decorative category dividers (`##### 4K #####`) into
+        // the stream list; they are headings, not playable channels.
+        if name.starts_with('#') {
+            continue;
+        }
         let direct = text(item.get("direct_source"));
         let url = if direct.is_empty() {
             stream_url(creds, StreamKind::Live, &stream_id, "m3u8")
@@ -316,10 +333,7 @@ pub fn parse_vod_streams(
 
 /// Series entries. A series has no playable URL until an episode is chosen, so
 /// `url` is left empty on purpose and filled by the episode selection later.
-pub fn parse_series(
-    json: &str,
-    categories: &HashMap<String, String>,
-) -> Option<Vec<Channel>> {
+pub fn parse_series(json: &str, categories: &HashMap<String, String>) -> Option<Vec<Channel>> {
     let items = objects(json)?;
     let mut channels = Vec::with_capacity(items.len());
     for item in &items {
@@ -396,16 +410,36 @@ mod tests {
     }
 
     #[test]
+    fn guide_url_encodes_credentials() {
+        let url = guide_url(&creds());
+        assert_eq!(
+            url,
+            "http://panel.example:8080/xmltv.php\
+             ?username=user1&password=p%40ss%20w%26rd%2Fx"
+        );
+    }
+
+    #[test]
     fn info_action_omits_the_action_parameter() {
         let url = player_api_url(&creds(), Action::Info, &[]);
-        assert!(!url.contains("action="), "info must not send an action: {url}");
+        assert!(
+            !url.contains("action="),
+            "info must not send an action: {url}"
+        );
         assert!(url.ends_with("&password=p%40ss%20w%26rd%2Fx"), "{url}");
     }
 
     #[test]
     fn extra_params_are_encoded_in_order() {
-        let url = player_api_url(&creds(), Action::ShortEpg, &[("stream_id", "42"), ("limit", "5")]);
-        assert!(url.ends_with("&action=get_short_epg&stream_id=42&limit=5"), "{url}");
+        let url = player_api_url(
+            &creds(),
+            Action::ShortEpg,
+            &[("stream_id", "42"), ("limit", "5")],
+        );
+        assert!(
+            url.ends_with("&action=get_short_epg&stream_id=42&limit=5"),
+            "{url}"
+        );
     }
 
     #[test]
@@ -466,6 +500,14 @@ mod tests {
     }
 
     #[test]
+    fn live_streams_skip_category_marker_rows() {
+        let json = "[{\"name\":\"##### 4K #####\",\"stream_id\":1,\"category_id\":\"9\"},{\"name\":\"Real Channel\",\"stream_id\":2,\"category_id\":\"9\"}]";
+        let channels = parse_live_streams(json, &creds(), &HashMap::new()).expect("valid array");
+        assert_eq!(channels.len(), 1);
+        assert_eq!(channels[0].name, "Real Channel");
+    }
+
+    #[test]
     fn direct_source_wins_over_a_constructed_url() {
         let json = r#"[{"name":"Raw","stream_id":"5","direct_source":"rtmp://origin/live/raw"}]"#;
         let channels = parse_live_streams(json, &creds(), &HashMap::new()).expect("valid array");
@@ -486,7 +528,8 @@ mod tests {
 
     #[test]
     fn series_have_no_playable_url_until_an_episode_is_chosen() {
-        let json = r#"[{"series_id":"31","name":"Show","cover":"https://img/s.jpg","category_id":"9"}]"#;
+        let json =
+            r#"[{"series_id":"31","name":"Show","cover":"https://img/s.jpg","category_id":"9"}]"#;
         let channels = parse_series(json, &HashMap::new()).expect("valid array");
         assert_eq!(channels[0].kind, "series");
         assert_eq!(channels[0].logo, "https://img/s.jpg");
@@ -498,7 +541,8 @@ mod tests {
         assert!(parse_live_streams("not json", &creds(), &HashMap::new()).is_none());
         assert!(parse_live_streams(r#"{"user_info":{}}"#, &creds(), &HashMap::new()).is_none());
         // Valid JSON, no channels: an empty state, not an error.
-        let empty = parse_live_streams("[]", &creds(), &HashMap::new()).expect("empty array is valid");
+        let empty =
+            parse_live_streams("[]", &creds(), &HashMap::new()).expect("empty array is valid");
         assert!(empty.is_empty());
     }
 
@@ -511,7 +555,10 @@ mod tests {
         assert_eq!(account.status, "Active");
         assert_eq!(account.expires, "1767225600");
         assert_eq!(account.max_connections, "2");
-        assert!(parse_account("[]").is_none(), "an array is a failed sign-in");
+        assert!(
+            parse_account("[]").is_none(),
+            "an array is a failed sign-in"
+        );
     }
 
     #[test]

@@ -26,21 +26,39 @@ export global Strings {
         if (key == "Subtitles") { return @tr("Subtitles"); }
         if (key == "Search") { return @tr("Search"); }
         if (key == "Apps") { return @tr("Apps"); }
+        if (key == "Library") { return @tr("Library"); }
         if (key == "Launcher") { return @tr("Launcher"); }
         if (key == "Settings") { return @tr("Settings"); }
         // Themes, accents and custom colours
         if (key == "Cinematic") { return @tr("Cinematic"); }
         if (key == "OLED Black") { return @tr("OLED Black"); }
         if (key == "High Contrast") { return @tr("High Contrast"); }
+        if (key == "Auto Smart") { return @tr("Auto Smart"); }
         if (key == "Soft glow, smoked glass and orange accents") { return @tr("Soft glow, smoked glass and orange accents"); }
         if (key == "True black backdrops for OLED panels") { return @tr("True black backdrops for OLED panels"); }
         if (key == "Opaque surfaces, brighter text, bolder focus") { return @tr("Opaque surfaces, brighter text, bolder focus"); }
+        if (key == "Wallpaper-adaptive premium palette with frosted glass") { return @tr("Wallpaper-adaptive premium palette with frosted glass"); }
         if (key == "Orange") { return @tr("Orange"); }
         if (key == "Blue") { return @tr("Blue"); }
         if (key == "Green") { return @tr("Green"); }
         if (key == "Purple") { return @tr("Purple"); }
         if (key == "Red") { return @tr("Red"); }
         if (key == "Teal") { return @tr("Teal"); }
+        if (key == "Yellow") { return @tr("Yellow"); }
+        if (key == "Pink") { return @tr("Pink"); }
+        if (key == "Indigo") { return @tr("Indigo"); }
+        if (key == "Cyan") { return @tr("Cyan"); }
+        if (key == "Lime") { return @tr("Lime"); }
+        if (key == "Amber") { return @tr("Amber"); }
+        if (key == "Rose") { return @tr("Rose"); }
+        if (key == "Emerald") { return @tr("Emerald"); }
+        if (key == "Sky") { return @tr("Sky"); }
+        if (key == "Violet") { return @tr("Violet"); }
+        if (key == "Fuchsia") { return @tr("Fuchsia"); }
+        if (key == "Slate") { return @tr("Slate"); }
+        if (key == "Zinc") { return @tr("Zinc"); }
+        if (key == "Stone") { return @tr("Stone"); }
+        if (key == "Neutral") { return @tr("Neutral"); }
         if (key == "Background") { return @tr("Background"); }
         if (key == "Text") { return @tr("Text"); }
         if (key == "Secondary text") { return @tr("Secondary text"); }
@@ -53,8 +71,8 @@ export global Strings {
     pure function table-1(key: string, a: string, b: string) -> string {
         if (key == "Focus ring") { return @tr("Focus ring"); }
         if (key == "Preset") { return @tr("Preset"); }
-        if (key == "Connected") { return @tr("Connected"); }
         if (key == "Adjusted for contrast: {}") { return @tr("Adjusted for contrast: {}", a); }
+        if (key == "Connected") { return @tr("Connected"); }
         // Settings option values
         if (key == "On") { return @tr("On"); }
         if (key == "Off") { return @tr("Off"); }
@@ -86,6 +104,10 @@ export global Strings {
         if (key == "Image URL") { return @tr("Image URL"); }
         if (key == "Subreddit") { return @tr("Subreddit"); }
         if (key == "Shuffle delay") { return @tr("Shuffle delay"); }
+        // Phone credential pairing (status lines built in Rust)
+        if (key == "Pairing session active") { return @tr("Pairing session active"); }
+        if (key == "Pairing session expired") { return @tr("Pairing session expired"); }
+        if (key == "Couldn’t start pairing") { return @tr("Couldn’t start pairing"); }
         return root.table-2(key, a, b);
     }
 
@@ -100,7 +122,9 @@ export global Strings {
         if (key == "Icon shape") { return @tr("Icon shape"); }
         if (key == "Accent-tinted icons") { return @tr("Accent-tinted icons"); }
         if (key == "Clock style") { return @tr("Clock style"); }
-        if (key == "24-hour clock") { return @tr("24-hour clock"); }
+        if (key == "Clock format") { return @tr("Clock format"); }
+        if (key == "12-hour") { return @tr("12-hour"); }
+        if (key == "24-hour") { return @tr("24-hour"); }
         if (key == "Show date") { return @tr("Show date"); }
         if (key == "Focus border") { return @tr("Focus border"); }
         if (key == "Focus glow") { return @tr("Focus glow"); }
@@ -111,7 +135,7 @@ export global Strings {
         if (key == "Start on boot") { return @tr("Start on boot"); }
         if (key == "Enhanced home detection") { return @tr("Enhanced home detection"); }
         if (key == "Open Accessibility settings") { return @tr("Open Accessibility settings"); }
-        if (key == "Language") { return @tr("Language"); }
+        
         if (key == "ACCESSIBILITY") { return @tr("ACCESSIBILITY"); }
         if (key == "STYLE") { return @tr("STYLE"); }
         if (key == "CLOCK") { return @tr("CLOCK"); }
@@ -119,10 +143,28 @@ export global Strings {
         if (key == "DEFAULTS") { return @tr("DEFAULTS"); }
         if (key == "AMBIENT") { return @tr("AMBIENT"); }
         if (key == "TAKEOVER") { return @tr("TAKEOVER"); }
-        if (key == "LANGUAGE") { return @tr("LANGUAGE"); }
+        
         // Input errors
         if (key == "2–21 letters, digits or _") { return @tr("2–21 letters, digits or _"); }
         if (key == "Enter an HTTPS image URL") { return @tr("Enter an HTTPS image URL"); }
+        // Holiday and calendar-aware home greetings (holiday.rs).
+        if (key == "Happy New Year") { return @tr("Happy New Year"); }
+        if (key == "Happy New Year’s Eve") { return @tr("Happy New Year’s Eve"); }
+        if (key == "Merry Christmas Eve") { return @tr("Merry Christmas Eve"); }
+        if (key == "Merry Christmas") { return @tr("Merry Christmas"); }
+        if (key == "Happy Valentine’s Day") { return @tr("Happy Valentine’s Day"); }
+        if (key == "Happy St. Patrick’s Day") { return @tr("Happy St. Patrick’s Day"); }
+        if (key == "Happy Easter") { return @tr("Happy Easter"); }
+        if (key == "Happy Independence Day") { return @tr("Happy Independence Day"); }
+        if (key == "Happy Canada Day") { return @tr("Happy Canada Day"); }
+        if (key == "Happy Australia Day") { return @tr("Happy Australia Day"); }
+        if (key == "Happy Waitangi Day") { return @tr("Happy Waitangi Day"); }
+        if (key == "Happy Boxing Day") { return @tr("Happy Boxing Day"); }
+        if (key == "Happy Day of Goodwill") { return @tr("Happy Day of Goodwill"); }
+        if (key == "Happy Freedom Day") { return @tr("Happy Freedom Day"); }
+        if (key == "Happy Heritage Day") { return @tr("Happy Heritage Day"); }
+        if (key == "Happy Halloween") { return @tr("Happy Halloween"); }
+        if (key == "Happy Thanksgiving") { return @tr("Happy Thanksgiving"); }
         return root.table-3(key, a, b);
     }
 
@@ -160,7 +202,11 @@ export global Strings {
         if (key == "of {} MB") { return @tr("of {} MB", a); }
         if (key == "{} MB of {} MB") { return @tr("{} MB of {} MB", a, b); }
         if (key == "Unavailable") { return @tr("Unavailable"); }
+        // Device status readings (Settings STATUS group)
         if (key == "Charging") { return @tr("Charging"); }
+        if (key == "Wi-Fi") { return @tr("Wi-Fi"); }
+        if (key == "Do Not Disturb") { return @tr("Do Not Disturb"); }
+        if (key == "Battery") { return @tr("Battery"); }
         // Dates
         if (key == "Today") { return @tr("Today"); }
         if (key == "Tomorrow") { return @tr("Tomorrow"); }
@@ -264,6 +310,7 @@ export global Strings {
         if (key == "Feels like {}°") { return @tr("Feels like {}°", a); }
         if (key == "Humidity {}%") { return @tr("Humidity {}%", a); }
         if (key == "Wind {} km/h") { return @tr("Wind {} km/h", a); }
+        if (key == "Wind {} mph") { return @tr("Wind {} mph", a); }
         if (key == "Couldn’t find your location") { return @tr("Couldn’t find your location"); }
         // Guide
         if (key == "{} channels · {} programmes") { return @tr("{} channels · {} programmes", a, b); }
@@ -302,6 +349,12 @@ export global Strings {
         if (key == "Size unknown") { return @tr("Size unknown"); }
         if (key == "{} · Cached") { return @tr("{} · Cached", a); }
         if (key == "No debrid account — sign in under Settings") { return @tr("No debrid account — sign in under Settings"); }
+        if (key == "ACCOUNTS · optional") { return @tr("ACCOUNTS · optional"); }
+        if (key == "DEBRID · optional") { return @tr("DEBRID · optional"); }
+        if (key == "ARTWORK · optional") { return @tr("ARTWORK · optional"); }
+        if (key == "LIVE TV · optional") { return @tr("LIVE TV · optional"); }
+        if (key == "Free — no sign-in, no account, no subscription") { return @tr("Free — no sign-in, no account, no subscription"); }
+        if (key == "Optional credentials for Streams, artwork and Xtream — everything else works without them") { return @tr("Optional credentials for Streams, artwork and Xtream — everything else works without them"); }
         if (key == "Seek back 10s") { return @tr("Seek back 10s"); }
         if (key == "Seek forward 10s") { return @tr("Seek forward 10s"); }
         if (key == "Volume {}%") { return @tr("Volume {}%", a); }
@@ -324,6 +377,19 @@ export global Strings {
         if (key == "No backup folder") { return @tr("No backup folder"); }
         if (key == "No {} to import") { return @tr("No {} to import", a); }
         if (key == "Settings file is too large") { return @tr("Settings file is too large"); }
+        // Sports event status (TheSportsDB strStatus codes)
+        if (key == "Final") { return @tr("Final"); }
+        if (key == "Live") { return @tr("Live"); }
+        if (key == "Postponed") { return @tr("Postponed"); }
+        if (key == "Cancelled") { return @tr("Cancelled"); }
+        if (key == "Abandoned") { return @tr("Abandoned"); }
+        if (key == "Suspended") { return @tr("Suspended"); }
+        // Xtream Codes sign-in
+        if (key == "Couldn’t load the channels") { return @tr("Couldn’t load the channels"); }
+        if (key == "Couldn’t load the guide") { return @tr("Couldn’t load the guide"); }
+        if (key == "Invalid server URL") { return @tr("Invalid server URL"); }
+        if (key == "Enter a username") { return @tr("Enter a username"); }
+        if (key == "Enter a password") { return @tr("Enter a password"); }
         return key;
     }
 }

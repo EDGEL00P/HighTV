@@ -95,18 +95,24 @@ impl LivePrefs {
         serde_json::from_str::<Self>(raw).ok()
     }
 
-    /// Drop blank keys, duplicate entries and recents beyond the cap.
+    /// Trim keys, drop blanks, duplicates and recents beyond the cap. Keys
+    /// are stored trimmed so a whitespace-padded persisted entry still matches
+    /// the key `Channel::key()` computes.
     fn sanitized(mut self) -> Self {
-        let mut seen = HashSet::new();
-        self.favorites.retain(|key| {
-            let key = key.trim();
-            !key.is_empty() && seen.insert(key.to_string())
-        });
-        let mut recent_seen = HashSet::new();
-        self.recents.retain(|key| {
-            let key = key.trim();
-            !key.is_empty() && recent_seen.insert(key.to_string())
-        });
+        fn clean(keys: Vec<String>) -> Vec<String> {
+            let mut seen = HashSet::new();
+            keys.into_iter()
+                .filter_map(|key| {
+                    let key = key.trim();
+                    if key.is_empty() || !seen.insert(key.to_string()) {
+                        return None;
+                    }
+                    Some(key.to_string())
+                })
+                .collect()
+        }
+        self.favorites = clean(self.favorites);
+        self.recents = clean(self.recents);
         self.recents.truncate(MAX_RECENTS);
         self
     }
@@ -152,7 +158,11 @@ impl LivePrefs {
                 .then_with(|| a.0.cmp(b.0))
         });
         let mut filters = vec![Filter::All, Filter::Favorites, Filter::Recent];
-        filters.extend(groups.into_iter().map(|(group, _)| Filter::Group(group.to_string())));
+        filters.extend(
+            groups
+                .into_iter()
+                .map(|(group, _)| Filter::Group(group.to_string())),
+        );
         filters
     }
 
@@ -169,11 +179,10 @@ impl LivePrefs {
             Filter::Recent => {
                 let mut visible = Vec::new();
                 for key in &self.recents {
-                    if let Some(index) = channels.iter().position(|channel| channel.key() == *key) {
-                        if !visible.contains(&index) {
+                    if let Some(index) = channels.iter().position(|channel| channel.key() == *key)
+                        && !visible.contains(&index) {
                             visible.push(index);
                         }
-                    }
                 }
                 visible
             }
@@ -223,7 +232,10 @@ mod tests {
         assert!(!prefs.toggle_favorite("id:news.one"));
         assert!(!prefs.is_favorite("id:news.one"));
         assert_eq!(prefs.filters(&sample()).len(), 6);
-        assert_eq!(prefs.visible(&sample(), &Filter::Favorites), Vec::<usize>::new());
+        assert_eq!(
+            prefs.visible(&sample(), &Filter::Favorites),
+            Vec::<usize>::new()
+        );
     }
 
     #[test]
@@ -248,8 +260,31 @@ mod tests {
         assert_eq!(prefs.recents.len(), MAX_RECENTS);
         assert_eq!(prefs.recents.iter().filter(|k| *k == "id:1").count(), 1);
         assert!(LivePrefs::parse("not json").is_none());
-        assert_eq!(LivePrefs::parse("{}").unwrap().sanitized(), LivePrefs::default());
-        assert_eq!(LivePrefs::parse(r#"{"favorites":["x"],"unknown":1}"#).unwrap().favorites, vec!["x"]);
+        assert_eq!(
+            LivePrefs::parse("{}").unwrap().sanitized(),
+            LivePrefs::default()
+        );
+        assert_eq!(
+            LivePrefs::parse(r#"{"favorites":["x"],"unknown":1}"#)
+                .unwrap()
+                .favorites,
+            vec!["x"]
+        );
+    }
+
+    #[test]
+    fn sanitized_trims_padded_keys_so_they_match_channel_keys() {
+        let mut prefs = LivePrefs {
+            favorites: vec!["  id:news.one  ".into(), "id:news.one".into()],
+            recents: vec![" id:sport.one".into(), "  ".into()],
+        };
+        prefs.recents.insert(0, "\tid:sport.one\n".into());
+        let prefs = prefs.sanitized();
+        assert_eq!(prefs.favorites, vec!["id:news.one"]);
+        assert_eq!(prefs.recents, vec!["id:sport.one"]);
+        let channels = sample();
+        assert_eq!(prefs.visible(&channels, &Filter::Favorites), vec![0]);
+        assert_eq!(prefs.visible(&channels, &Filter::Recent), vec![3]);
     }
 
     #[test]
@@ -266,7 +301,17 @@ mod tests {
         let prefs = LivePrefs::default();
         let filters = prefs.filters(&sample());
         let labels: Vec<&str> = filters.iter().map(|f| f.label()).collect();
-        assert_eq!(labels, vec!["All", "Favorites", "Recent", "News", "Documentary", "Sports"]);
+        assert_eq!(
+            labels,
+            vec![
+                "All",
+                "Favorites",
+                "Recent",
+                "News",
+                "Documentary",
+                "Sports"
+            ]
+        );
     }
 
     #[test]
@@ -282,8 +327,18 @@ mod tests {
         assert_eq!(prefs.visible(&channels, &Filter::Favorites), vec![0, 1]);
         // Recents are ordered most-recent first; unknown keys are ignored.
         assert_eq!(prefs.visible(&channels, &Filter::Recent), vec![0, 3]);
-        assert_eq!(prefs.visible(&channels, &Filter::Group("News".into())), vec![0, 2]);
-        assert_eq!(prefs.visible(&channels, &Filter::Group("Documentary".into())), vec![1]);
-        assert!(prefs.visible(&channels, &Filter::Group("Missing".into())).is_empty());
+        assert_eq!(
+            prefs.visible(&channels, &Filter::Group("News".into())),
+            vec![0, 2]
+        );
+        assert_eq!(
+            prefs.visible(&channels, &Filter::Group("Documentary".into())),
+            vec![1]
+        );
+        assert!(
+            prefs
+                .visible(&channels, &Filter::Group("Missing".into()))
+                .is_empty()
+        );
     }
 }

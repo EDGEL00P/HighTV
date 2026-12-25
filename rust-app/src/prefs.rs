@@ -179,30 +179,76 @@ pub fn save_token(key: &str, token: &str) -> Result<(), String> {
     save_string(key, token)
 }
 
-/// TorBox API key typed into Settings; same storage rules as the tokens.
-const KEY_DEBRID_KEY: &str = "debrid_key";
+/// TorBox API key typed into Settings or paired from a phone.
+pub const KEY_DEBRID_KEY: &str = "debrid_key";
+/// Premiumize API key.
+pub const KEY_PREMIUMIZE_KEY: &str = "premiumize_key";
+/// Real-Debrid API token.
+pub const KEY_RD_KEY: &str = "rd_key";
+/// TMDb v3 API key (backdrop artwork).
+pub const KEY_TMDB_KEY: &str = "tmdb_key";
+/// TheTVDB v4 API key (artwork fallback / favorites).
+pub const KEY_TVDB_KEY: &str = "tvdb_key";
+/// TheTVDB subscriber PIN (user favorites).
+pub const KEY_TVDB_PIN: &str = "tvdb_pin";
+/// Trakt OAuth app credentials.
+pub const KEY_TRAKT_CLIENT_ID: &str = "trakt_client_id";
+pub const KEY_TRAKT_CLIENT_SECRET: &str = "trakt_client_secret";
+/// Simkl OAuth app client id.
+pub const KEY_SIMKL_CLIENT_ID: &str = "simkl_client_id";
+/// Fanart.tv v3 API key (movie/TV artwork).
+pub const KEY_FANARTTV_KEY: &str = "fanarttv_key";
+/// RPDB API key (movie/TV posters and backdrops).
+pub const KEY_RPDB_KEY: &str = "rpdb_key";
+/// Xtream Codes server root (e.g. `http://host:port`).
+pub const KEY_XTREAM_SERVER: &str = "xtream_server";
+/// Xtream Codes username.
+pub const KEY_XTREAM_USERNAME: &str = "xtream_username";
+/// Xtream Codes password.
+pub const KEY_XTREAM_PASSWORD: &str = "xtream_password";
 
-/// Saved TorBox key; `None` when signed out.
-pub fn load_debrid_key() -> Option<String> {
-    load_token(KEY_DEBRID_KEY)
+/// Every credential accepted from the phone pairing page, in one place.
+/// Launch extras / env vars still win at runtime; these fill the blanks.
+pub const CREDENTIAL_KEYS: &[&str] = &[
+    KEY_DEBRID_KEY,
+    KEY_PREMIUMIZE_KEY,
+    KEY_RD_KEY,
+    KEY_TMDB_KEY,
+    KEY_TMDB_TOKEN,
+    KEY_TVDB_KEY,
+    KEY_TVDB_PIN,
+    KEY_TRAKT_CLIENT_ID,
+    KEY_TRAKT_CLIENT_SECRET,
+    KEY_SIMKL_CLIENT_ID,
+    KEY_FANARTTV_KEY,
+    KEY_RPDB_KEY,
+    KEY_XTREAM_SERVER,
+    KEY_XTREAM_USERNAME,
+    KEY_XTREAM_PASSWORD,
+];
+
+/// Load one known credential; an empty value means signed out.
+pub fn load_credential(id: &str) -> Option<String> {
+    if !CREDENTIAL_KEYS.contains(&id) {
+        return None;
+    }
+    load_token(id)
 }
 
-/// Persist the TorBox key; save `""` to sign out.
-pub fn save_debrid_key(key: &str) -> Result<(), String> {
-    save_token(KEY_DEBRID_KEY, key)
+/// Save or clear (`""`) one known credential.
+pub fn save_credential(id: &str, value: &str) -> Result<(), String> {
+    save_credentials(&[(id, value)])
 }
 
-/// Premiumize API key typed into Settings.
-const KEY_PREMIUMIZE_KEY: &str = "premiumize_key";
-
-/// Saved Premiumize key; `None` when signed out.
-pub fn load_premiumize_key() -> Option<String> {
-    load_token(KEY_PREMIUMIZE_KEY)
-}
-
-/// Persist the Premiumize key; save `""` to sign out.
-pub fn save_premiumize_key(key: &str) -> Result<(), String> {
-    save_token(KEY_PREMIUMIZE_KEY, key)
+/// Save or clear several credentials atomically (one transaction).
+pub fn save_credentials(entries: &[(&str, &str)]) -> Result<(), String> {
+    if let Some((id, _)) = entries.iter().find(|(id, _)| !CREDENTIAL_KEYS.contains(id)) {
+        return Err(format!("unknown credential: {id}"));
+    }
+    let Some(path) = prefs_path() else {
+        return Ok(());
+    };
+    save_strings_to(&path, entries)
 }
 
 /// Saved appearance; a missing or corrupt value is the default look.
@@ -228,7 +274,11 @@ mod tests {
     #[test]
     fn appearance_round_trips_through_redb() {
         let path = temp_store("appearance");
-        assert_eq!(load_string_from(&path, KEY_APPEARANCE).unwrap(), None, "absent store is unset");
+        assert_eq!(
+            load_string_from(&path, KEY_APPEARANCE).unwrap(),
+            None,
+            "absent store is unset"
+        );
         let mut appearance = Appearance {
             base_preset: "oled".into(),
             accent_hue: Some(300),
@@ -271,7 +321,11 @@ mod tests {
         assert_eq!(load(KEY_PREMIUMIZE_KEY).as_deref(), Some("xyz9"));
         save_string_to(&path, KEY_DEBRID_KEY, "").unwrap();
         assert_eq!(load(KEY_DEBRID_KEY), None);
-        assert_eq!(load(KEY_PREMIUMIZE_KEY).as_deref(), Some("xyz9"), "keys are independent");
+        assert_eq!(
+            load(KEY_PREMIUMIZE_KEY).as_deref(),
+            Some("xyz9"),
+            "keys are independent"
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -288,7 +342,10 @@ mod tests {
 
     #[test]
     fn corrupt_search_history_json_is_default() {
-        assert_eq!(SearchPrefs::parse(Some("{not json".into())), SearchPrefs::default());
+        assert_eq!(
+            SearchPrefs::parse(Some("{not json".into())),
+            SearchPrefs::default()
+        );
         assert_eq!(SearchPrefs::parse(None), SearchPrefs::default());
     }
 
@@ -300,7 +357,14 @@ mod tests {
         // 12 - 1 blank - 1 dup = 10 kept, so the cap itself does not bite here.
         assert_eq!(search.recent.first().map(String::as_str), Some("dupe"));
         assert!(!search.recent.contains(&"  ".to_string()));
-        assert_eq!(search.recent.iter().filter(|q| q.as_str() == "dupe").count(), 1);
+        assert_eq!(
+            search
+                .recent
+                .iter()
+                .filter(|q| q.as_str() == "dupe")
+                .count(),
+            1
+        );
         assert_eq!(search.recent.len(), MAX_SEARCHES);
         assert_eq!(search.recent.last().map(String::as_str), Some("eight"));
     }
@@ -312,7 +376,10 @@ mod tests {
         let loaded = Appearance::parse(load_string_from(&path, KEY_APPEARANCE).unwrap());
         assert_eq!(loaded, Appearance::default());
         std::fs::write(&path, b"not a redb database").unwrap();
-        assert!(load_string_from(&path, KEY_APPEARANCE).is_err(), "corrupt file must surface as error");
+        assert!(
+            load_string_from(&path, KEY_APPEARANCE).is_err(),
+            "corrupt file must surface as error"
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

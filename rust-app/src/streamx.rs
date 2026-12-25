@@ -232,7 +232,11 @@ fn pick_art_url(query: &str, metas: &[MetaResult]) -> Option<String> {
         } else {
             continue;
         };
-        let url = if meta.backdrop.is_empty() { &meta.poster } else { &meta.backdrop };
+        let url = if meta.backdrop.is_empty() {
+            &meta.poster
+        } else {
+            &meta.backdrop
+        };
         if url.is_empty() {
             continue;
         }
@@ -279,26 +283,18 @@ impl StreamX {
             crate::home::encode_query(catalog),
             skip
         );
-        if let Some(g) = genre {
-            if !g.is_empty() {
-                url.push_str(&format!(
-                    "&genre={}",
-                    crate::home::encode_query(g)
-                ));
+        if let Some(g) = genre
+            && !g.is_empty() {
+                url.push_str(&format!("&genre={}", crate::home::encode_query(g)));
             }
-        }
-        if let Some(s) = search {
-            if !s.is_empty() {
-                url.push_str(&format!(
-                    "&search={}",
-                    crate::home::encode_query(s)
-                ));
+        if let Some(s) = search
+            && !s.is_empty() {
+                url.push_str(&format!("&search={}", crate::home::encode_query(s)));
             }
-        }
         let response: CatalogueResponse = client
             .get(&url)
             .send()
-            .map_err(|error| format!("streamx catalog request failed: {error}"))?
+            .map_err(|error| format!("streamx catalog request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("streamx catalog parse failed: {error}"))?;
         Ok(response
@@ -308,7 +304,11 @@ impl StreamX {
                 id: m.id,
                 title: m.name,
                 r#type: m.r#type,
-                year: m.year.as_deref().or(m.release_info.as_deref()).and_then(parse_year),
+                year: m
+                    .year
+                    .as_deref()
+                    .or(m.release_info.as_deref())
+                    .and_then(parse_year),
                 poster: m.poster,
                 backdrop: m.backdrop,
                 rating: m.rating,
@@ -319,7 +319,12 @@ impl StreamX {
     }
 
     /// Search titles across movies and series.
-    pub fn search(&self, query: &str, r#type: &str, skip: usize) -> Result<Vec<MetaResult>, String> {
+    pub fn search(
+        &self,
+        query: &str,
+        r#type: &str,
+        skip: usize,
+    ) -> Result<Vec<MetaResult>, String> {
         let client = home::client()?;
         let url = format!(
             "{}/search?q={}&type={}&skip={}",
@@ -331,7 +336,7 @@ impl StreamX {
         let response: CatalogueResponse = client
             .get(&url)
             .send()
-            .map_err(|error| format!("streamx search request failed: {error}"))?
+            .map_err(|error| format!("streamx search request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("streamx search parse failed: {error}"))?;
         Ok(response
@@ -341,7 +346,11 @@ impl StreamX {
                 id: m.id,
                 title: m.name,
                 r#type: m.r#type,
-                year: m.year.as_deref().or(m.release_info.as_deref()).and_then(parse_year),
+                year: m
+                    .year
+                    .as_deref()
+                    .or(m.release_info.as_deref())
+                    .and_then(parse_year),
                 poster: m.poster,
                 backdrop: m.backdrop,
                 rating: m.rating,
@@ -355,7 +364,11 @@ impl StreamX {
     /// The live API serves `/meta/{movie|series}/{id}` (no `.json` suffix).
     pub fn detail(&self, r#type: &str, id: &str) -> Result<Option<MetaDetail>, String> {
         let client = home::client()?;
-        let kind = if r#type == "series" { "series" } else { "movie" };
+        let kind = if r#type == "series" {
+            "series"
+        } else {
+            "movie"
+        };
         let raw_id = id.strip_suffix(".json").unwrap_or(id);
         let url = format!(
             "{}/meta/{}/{}",
@@ -366,7 +379,7 @@ impl StreamX {
         let response: DetailResponse = client
             .get(&url)
             .send()
-            .map_err(|error| format!("streamx detail request failed: {error}"))?
+            .map_err(|error| format!("streamx detail request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("streamx detail parse failed: {error}"))?;
         Ok(response.meta.map(|m| {
@@ -376,7 +389,11 @@ impl StreamX {
                     genres.push(genre);
                 }
             }
-            let synopsis = if m.synopsis.is_empty() { m.description } else { m.synopsis };
+            let synopsis = if m.synopsis.is_empty() {
+                m.description
+            } else {
+                m.synopsis
+            };
             let director = m.director.join(", ");
             let mut where_to_watch = m.where_to_watch;
             for link in &m.links {
@@ -391,7 +408,11 @@ impl StreamX {
             MetaDetail {
                 title: m.name,
                 r#type: m.r#type,
-                year: m.year.as_deref().or(m.release_info.as_deref()).and_then(parse_year),
+                year: m
+                    .year
+                    .as_deref()
+                    .or(m.release_info.as_deref())
+                    .and_then(parse_year),
                 rating: m.rating,
                 imdb_rating: m.imdb_rating,
                 synopsis,
@@ -483,7 +504,13 @@ mod tests {
         let resp: CatalogueResponse = serde_json::from_str(json).unwrap();
         let meta = &resp.metas[0];
         assert_eq!(meta.name, "The Matrix");
-        assert_eq!(meta.year.as_deref().or(meta.release_info.as_deref()).and_then(parse_year), Some(1999));
+        assert_eq!(
+            meta.year
+                .as_deref()
+                .or(meta.release_info.as_deref())
+                .and_then(parse_year),
+            Some(1999)
+        );
         assert!(meta.backdrop.contains("/background/medium/tt0133093/"));
     }
 
@@ -551,12 +578,18 @@ mod tests {
     fn art_accepts_prefix_matches_both_ways() {
         let metas = vec![meta("Bloomberg Television", "p", "b")];
         assert_eq!(pick_art_url("Bloomberg", &metas).as_deref(), Some("b"));
-        assert_eq!(pick_art_url("Bloomberg Television News", &metas).as_deref(), Some("b"));
+        assert_eq!(
+            pick_art_url("Bloomberg Television News", &metas).as_deref(),
+            Some("b")
+        );
     }
 
     #[test]
     fn art_rejects_loose_matches_and_empty_queries() {
-        let metas = vec![meta("The Matrix", "p", "b"), meta("Not The Matrix", "p2", "b2")];
+        let metas = vec![
+            meta("The Matrix", "p", "b"),
+            meta("Not The Matrix", "p2", "b2"),
+        ];
         assert_eq!(pick_art_url("Matrix Revolutions Tale", &metas), None);
         assert_eq!(pick_art_url("   ", &metas), None);
     }

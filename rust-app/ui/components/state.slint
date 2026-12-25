@@ -37,8 +37,8 @@ export component EmptyRow inherits Rectangle {
 
     // Copy is overridable so rows other than channels (favorites, watch
     // next) can describe their own empty state.
-    in property <string> message: @tr("No channels yet");
-    in property <string> hint: @tr("Supported: M3U and Xtream playlists");
+    in property <string> message: @tr("Nothing here");
+    in property <string> hint: @tr("");
 
     accessible-role: groupbox;
     accessible-label: @tr("No channels");

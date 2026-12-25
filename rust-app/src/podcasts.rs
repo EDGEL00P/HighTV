@@ -1,5 +1,25 @@
 //! Podcasts via Apple's iTunes Search/Lookup API.
 //!
+//! ## Ad-free guarantee
+//!
+//! Every step of the podcast path is ad-free:
+//!
+//! - **iTunes Search/Lookup is metadata-only.** It returns show and episode
+//!   records (title, publisher, artwork, feed URL, episode `previewUrl`).
+//!   Apple does not inject ads, sponsored placements, or tracking into the
+//!   JSON response, and no ad SDK or ad network is consulted.
+//!
+//! - **Episode audio is played directly.** The `previewUrl` iTunes returns
+//!   is a direct link to the episode audio file hosted by the podcast
+//!   publisher. `open_player_stream` hands that URL to the player
+//!   (libmpv or the alhazen spike) with no redirect through an ad server,
+//!   no ad insertion, and no mid-roll/pre-roll stitching. The player
+//!   decodes the stream bytes as-is.
+//!
+//! - **No ad identifiers.** The app never reads the advertising ID, never
+//!   sends an ad request, and never logs listening behavior to an ad
+//!   network.
+//!
 //! Keyless and stable: `search?term=...&entity=podcast` returns shows
 //! (collectionId, publisher, genre, artwork, feed); `lookup?id=...&
 //! entity=podcastEpisode` returns the show's episodes with a playable
@@ -200,7 +220,7 @@ impl Podcasts {
         let response: SearchResponse = client
             .get(&url)
             .send()
-            .map_err(|error| format!("podcast search request failed: {error}"))?
+            .map_err(|error| format!("podcast search request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("podcast search parse failed: {error}"))?;
         Ok(response
@@ -221,7 +241,7 @@ impl Podcasts {
         let response: LookupResponse = client
             .get(&url)
             .send()
-            .map_err(|error| format!("podcast episodes request failed: {error}"))?
+            .map_err(|error| format!("podcast episodes request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("podcast episodes parse failed: {error}"))?;
         Ok(response

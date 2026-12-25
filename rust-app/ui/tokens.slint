@@ -90,6 +90,8 @@ export global Tokens {
     out property <length> app-tile-width-wide: 112px;
     out property <length> app-tile-height-wide: 70px;
     out property <length> app-tile-gap-wide: 10px;
+    // Maximum text width of the single floating dock label (elided past this).
+    out property <length> dock-label-max-width: 180px;
     // Movies / TV Shows segmented pill beside the query line.
     out property <length> segment-width: 112px;
     out property <length> segment-pad: 3px;
@@ -152,6 +154,10 @@ export global Tokens {
     out property <length> player-error-card-width: 420px;
     out property <length> player-error-card-height: 190px;
     out property <length> player-error-message-height: 20px;
+    // ---- Player loading spinner (tvOS-style rotating ring) ----
+    out property <length> player-loading-size: 56px;
+    out property <length> player-loading-radius: 20px;
+    out property <length> player-loading-dot: 7px;
     out property <length> hint-bar-bottom-pad: 18px;
     out property <length> ruler-y-pad: 26px;
     out property <length> ruler-label-width: 80px;
@@ -235,8 +241,6 @@ export global Tokens {
     out property <length> badge-letter-spacing: 1px;
 
     // ---- Guide programme block ----
-    out property <length> block-glow-inset: 4px;
-    out property <length> block-glow-radius: 18px * Tokens.corner-scale;
     out property <length> block-progress-inset: 2px;
     out property <length> block-progress-bottom: 7px;
     out property <length> block-progress-height: 3px;
@@ -248,6 +252,15 @@ export global Tokens {
 
     // ---- Player overlay ----
     out property <length> player-title-width-pad: 100px;
+    // Width of the left/right time readouts beneath the progress bar.
+    out property <length> player-time-width: 64px;
+    // Transient OSD pill (seek / volume) shown in the centre while feedback
+    // is live; Rust clears `osd` after PLAYER_OSD_MS.
+    out property <length> player-osd-width: 320px;
+    out property <length> player-osd-height: 56px;
+    // Centred pause pill.
+    out property <length> player-pause-width: 280px;
+    out property <length> player-pause-height: 100px;
 
     // ---- Movie detail ----
     out property <length> movie-detail-card-height: 360px;
@@ -265,14 +278,17 @@ export global Tokens {
     out property <length> layout-screen-title-height: 44px;
     out property <length> layout-body-y: 112px;
     out property <length> layout-body-bottom-pad: 72px;
-    out property <length> layout-chip-row-y: 48px;
-    out property <length> chip-width: 156px;
-    out property <length> chip-height: 52px;
+    // Sports: tvOS title header (30-106), day-chip capsules, then the event
+    // list. 110 + 50 chip, 172 list top, 48 rows on a 56 pitch (8px gap).
+    out property <length> layout-chip-row-y: 110px;
+    out property <length> chip-width: 150px;
+    out property <length> chip-height: 50px;
     out property <length> chip-gap: 12px;
+    out property <length> sports-list-top: 172px;
     out property <length> event-row-height: 48px;
-    out property <length> event-row-pitch: 58px;
-    out property <length> event-detail-width: 300px;
-    out property <length> event-time-width: 170px;
+    out property <length> event-row-pitch: 56px;
+    out property <length> event-detail-width: 340px;
+    out property <length> event-time-width: 110px;
     out property <length> weather-temp-y: 84px;
     out property <length> weather-temp-height: 88px;
     out property <length> weather-temp-size: 72px * Tokens.font-scale;

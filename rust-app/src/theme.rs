@@ -15,6 +15,7 @@
 use std::fmt;
 
 use crate::appearance::Appearance;
+use crate::adaptive_theme;
 
 /// A color as 8-bit sRGB + alpha, packed like Slint's `#RRGGBBAA` literals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +45,12 @@ impl Rgba {
         let a = self.a as u32;
         let inv = 255 - a;
         let mix = |fg: u8, back: u8| ((fg as u32 * a + back as u32 * inv + 127) / 255) as u8;
-        Rgba { r: mix(self.r, bg.r), g: mix(self.g, bg.g), b: mix(self.b, bg.b), a: 255 }
+        Rgba {
+            r: mix(self.r, bg.r),
+            g: mix(self.g, bg.g),
+            b: mix(self.b, bg.b),
+            a: 255,
+        }
     }
 
     /// WCAG 2.x relative luminance (sRGB linearized, IEC 61966-2-1).
@@ -63,7 +69,11 @@ impl Rgba {
 
 impl fmt::Display for Rgba {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "#{:02X}{:02X}{:02X}{:02X}", self.r, self.g, self.b, self.a)
+        write!(
+            f,
+            "#{:02X}{:02X}{:02X}{:02X}",
+            self.r, self.g, self.b, self.a
+        )
     }
 }
 
@@ -85,10 +95,19 @@ pub enum ThemeId {
     Cinematic,
     Oled,
     HighContrast,
+    /// Auto Smart: wallpaper-adaptive premium palette (CAM16/HCT) with
+    /// tvOS-inspired frosted glass, neutral backdrops and adaptive behavior
+    /// that follows the wallpaper, time of day and system settings.
+    AutoSmart,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 3] = [ThemeId::Cinematic, ThemeId::Oled, ThemeId::HighContrast];
+    pub const ALL: [ThemeId; 4] = [
+        ThemeId::Cinematic,
+        ThemeId::Oled,
+        ThemeId::HighContrast,
+        ThemeId::AutoSmart,
+    ];
 
     /// Stable identifier used in launch extras, env vars and redb.
     pub const fn as_str(self) -> &'static str {
@@ -96,15 +115,17 @@ impl ThemeId {
             ThemeId::Cinematic => "cinematic",
             ThemeId::Oled => "oled",
             ThemeId::HighContrast => "high-contrast",
+            ThemeId::AutoSmart => "auto-smart",
         }
     }
 
-    /// Human label for a future Settings screen row.
+    /// Human label for a Settings screen row.
     pub const fn label(self) -> &'static str {
         match self {
             ThemeId::Cinematic => "Cinematic",
             ThemeId::Oled => "OLED Black",
             ThemeId::HighContrast => "High Contrast",
+            ThemeId::AutoSmart => "Auto Smart",
         }
     }
 
@@ -116,15 +137,20 @@ impl ThemeId {
             "high-contrast" | "high_contrast" | "highcontrast" | "contrast" | "hc" => {
                 Some(ThemeId::HighContrast)
             }
+            "auto-smart" | "autosmart" | "auto_smart" | "smart" | "auto" => Some(ThemeId::AutoSmart),
             _ => None,
         }
     }
 
-    pub const fn palette(self) -> Palette {
+    /// The static preset palette. `AutoSmart` has no fixed palette — it is
+    /// generated from the wallpaper key color at runtime. Returns Cinematic
+    /// as a safe fallback.
+    pub fn palette(self) -> Palette {
         match self {
             ThemeId::Cinematic => Palette::CINEMATIC,
             ThemeId::Oled => Palette::OLED,
             ThemeId::HighContrast => Palette::HIGH_CONTRAST,
+            ThemeId::AutoSmart => Palette::CINEMATIC,
         }
     }
 }
@@ -286,7 +312,12 @@ pub fn hsl_to_rgb(hue: f32, saturation: f32, lightness: f32) -> Rgba {
     };
     let m = lightness - c / 2.0;
     let byte = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    Rgba { r: byte(r), g: byte(g), b: byte(b), a: 255 }
+    Rgba {
+        r: byte(r),
+        g: byte(g),
+        b: byte(b),
+        a: 255,
+    }
 }
 
 /// `(hue degrees, saturation, lightness)` of a color, alpha ignored.
@@ -319,7 +350,11 @@ fn lift_to_contrast(color: &mut Rgba, bg: Rgba, min: f32) -> bool {
     }
     let (hue, saturation, mut lightness) = rgb_to_hsl(*color);
     // Darken on light backgrounds (the white focus pill), lighten on dark.
-    let step = if bg.relative_luminance() > 0.18 { -0.01 } else { 0.01 };
+    let step = if bg.relative_luminance() > 0.18 {
+        -0.01
+    } else {
+        0.01
+    };
     let alpha = color.a;
     loop {
         lightness = (lightness + step).clamp(0.0, 1.0);
@@ -337,7 +372,9 @@ pub fn accent_from_hue(hue: u16) -> (Rgba, Rgba, Rgba) {
     if let Some(swatch) = AccentId::from_hue(hue) {
         return swatch.colors();
     }
-    let surface = Palette::CINEMATIC.surface.composite_over(Palette::CINEMATIC.base);
+    let surface = Palette::CINEMATIC
+        .surface
+        .composite_over(Palette::CINEMATIC.base);
     let mut accent = hsl_to_rgb(hue as f32, 0.90, 0.63);
     let mut deep = hsl_to_rgb(hue as f32, 0.66, 0.50);
     let mut ring = deep;
@@ -443,13 +480,25 @@ pub fn clamp_appearance(p: &mut Palette) -> Vec<String> {
     note(base_changed, "base");
     let base = p.base;
     note(lift_to_contrast(&mut p.on_surface, base, 7.0), "on-surface");
-    note(lift_to_contrast(&mut p.on_surface_dim, base, 7.0), "on-surface-dim");
-    note(lift_to_contrast(&mut p.on_surface_faint, base, 4.5), "on-surface-faint");
+    note(
+        lift_to_contrast(&mut p.on_surface_dim, base, 7.0),
+        "on-surface-dim",
+    );
+    note(
+        lift_to_contrast(&mut p.on_surface_faint, base, 4.5),
+        "on-surface-faint",
+    );
     let surface = p.surface.composite_over(base);
     note(lift_to_contrast(&mut p.accent, surface, 3.0), "accent");
-    note(lift_to_contrast(&mut p.accent_deep, surface, 3.0), "accent-deep");
+    note(
+        lift_to_contrast(&mut p.accent_deep, surface, 3.0),
+        "accent-deep",
+    );
     let pill = p.inverse_surface.composite_over(base);
-    note(lift_to_contrast(&mut p.focus_ring_accent, pill, 3.0), "focus-ring-accent");
+    note(
+        lift_to_contrast(&mut p.focus_ring_accent, pill, 3.0),
+        "focus-ring-accent",
+    );
     adjusted
 }
 
@@ -457,7 +506,13 @@ pub fn clamp_appearance(p: &mut Palette) -> Vec<String> {
 /// overrides, glass, glow, then the contrast clamp.
 pub fn resolve_appearance(a: &Appearance) -> (Palette, Vec<String>) {
     let id = ThemeId::parse(&a.base_preset).unwrap_or(ThemeId::Cinematic);
-    let mut p = id.palette();
+    let mut p = match id {
+        ThemeId::AutoSmart => {
+            // Auto Smart: wallpaper-adaptive palette via CAM16/HCT.
+            adaptive_theme::auto_smart_palette(a.smart_key.unwrap_or(0xFF6750A4))
+        }
+        _ => id.palette(),
+    };
     let hue = a.accent_hue.unwrap_or(AccentId::Orange.hue());
     (p.accent, p.accent_deep, p.focus_ring_accent) = accent_from_hue(hue);
     if a.wallpaper.provider == "gradients" {
@@ -521,8 +576,10 @@ fn corner_scale(style: &str) -> f32 {
 }
 
 /// Write the resolved appearance onto the live Slint `Palette` global (every
-/// role, so none goes stale) and the look knobs onto `Tokens`. Returns the roles the contrast clamp adjusted.
-pub fn apply_appearance(ui: &crate::AppWindow, a: &Appearance) -> Vec<String> {
+/// role, so none goes stale) and the look knobs onto `Tokens`. `device_reduce`
+/// is the system's reduced-motion request, honoured by `motion_mode: auto`.
+/// Returns the roles the contrast clamp adjusted.
+pub fn apply_appearance(ui: &crate::AppWindow, a: &Appearance, device_reduce: bool) -> Vec<String> {
     use slint::ComponentHandle;
     let (palette, adjusted) = resolve_appearance(a);
     palette.apply(&ui.global::<crate::Palette>());
@@ -531,7 +588,7 @@ pub fn apply_appearance(ui: &crate::AppWindow, a: &Appearance) -> Vec<String> {
     tokens.set_corner_scale(corner_scale(&a.corner_style));
     tokens.set_icon_shape(a.icon_shape.as_str().into());
     tokens.set_icon_tint(a.icon_tint);
-    tokens.set_motion_reduce(a.motion_reduce);
+    tokens.set_motion_reduce(a.motion_reduced(device_reduce));
     tokens.set_clock_style(a.clock_style.as_str().into());
     tokens.set_clock_show_date(a.clock_show_date);
     tokens.set_focus_border_scale(f32::from(a.focus_border));
@@ -863,7 +920,11 @@ mod tests {
                 continue;
             };
             let (name, value) = rest.split_once(':').expect("role has a default");
-            let hex = value.trim().trim_end_matches(';').trim().trim_start_matches('#');
+            let hex = value
+                .trim()
+                .trim_end_matches(';')
+                .trim()
+                .trim_start_matches('#');
             let raw = u32::from_str_radix(hex, 16).expect("hex color literal");
             let color = match hex.len() {
                 6 => rgba((raw << 8) | 0xFF),
@@ -998,9 +1059,7 @@ mod tests {
         let mut check = |label: &str, fg: Rgba, bg: Rgba, min: f32| {
             let ratio = contrast_ratio(fg, bg);
             if ratio < min {
-                fails.push(format!(
-                    "{label}: {fg} on {bg} = {ratio:.2}:1 < {min:.1}:1"
-                ));
+                fails.push(format!("{label}: {fg} on {bg} = {ratio:.2}:1 < {min:.1}:1"));
             }
         };
         let base = p.base;
@@ -1013,8 +1072,18 @@ mod tests {
         ] {
             let bg = surface.composite_over(base);
             check(&format!("on-surface / {name}"), p.on_surface, bg, 7.0);
-            check(&format!("on-surface-dim / {name}"), p.on_surface_dim, bg, 7.0);
-            check(&format!("on-surface-faint / {name}"), p.on_surface_faint, bg, 4.5);
+            check(
+                &format!("on-surface-dim / {name}"),
+                p.on_surface_dim,
+                bg,
+                7.0,
+            );
+            check(
+                &format!("on-surface-faint / {name}"),
+                p.on_surface_faint,
+                bg,
+                4.5,
+            );
             check(&format!("accent / {name}"), p.accent, bg, 3.0);
             check(&format!("accent-deep / {name}"), p.accent_deep, bg, 3.0);
             check(&format!("success / {name}"), p.success, bg, 3.0);
@@ -1022,14 +1091,24 @@ mod tests {
             check(&format!("danger / {name}"), p.danger, bg, 3.0);
             check(&format!("focus-ring / {name}"), p.focus_ring, bg, 3.0);
         }
-        check("on-inverse-surface / inverse-surface", p.on_inverse_surface, p.inverse_surface, 7.0);
+        check(
+            "on-inverse-surface / inverse-surface",
+            p.on_inverse_surface,
+            p.inverse_surface,
+            7.0,
+        );
         check(
             "on-inverse-surface-dim / inverse-surface",
             p.on_inverse_surface_dim,
             p.inverse_surface,
             4.5,
         );
-        check("focus-ring-accent / inverse-surface", p.focus_ring_accent, p.inverse_surface, 3.0);
+        check(
+            "focus-ring-accent / inverse-surface",
+            p.focus_ring_accent,
+            p.inverse_surface,
+            3.0,
+        );
         check("overlay-perf / base", p.overlay_perf, base, 4.5);
         check("overlay-build / base", p.overlay_build, base, 4.5);
         check("focus-ring / base", p.focus_ring, base, 3.0);
@@ -1043,8 +1122,18 @@ mod tests {
                     .expect("backdrop role exists");
                 let bg = color.composite_over(base);
                 check(&format!("on-surface / {role}"), p.on_surface, bg, 7.0);
-                check(&format!("on-surface-dim / {role}"), p.on_surface_dim, bg, 4.5);
-                check(&format!("on-surface-faint / {role}"), p.on_surface_faint, bg, 4.5);
+                check(
+                    &format!("on-surface-dim / {role}"),
+                    p.on_surface_dim,
+                    bg,
+                    4.5,
+                );
+                check(
+                    &format!("on-surface-faint / {role}"),
+                    p.on_surface_faint,
+                    bg,
+                    4.5,
+                );
             }
         }
         fails
@@ -1110,7 +1199,12 @@ mod tests {
         let p = Palette::CINEMATIC;
         let photo_gray = crate::wallpaper::ADAPTIVE_TARGET_LUMA as u8;
         let dim = u32::from(Appearance::default().wallpaper.dim);
-        let photo = Rgba { r: photo_gray, g: photo_gray, b: photo_gray, a: ((100 - dim) * 255 / 100) as u8 };
+        let photo = Rgba {
+            r: photo_gray,
+            g: photo_gray,
+            b: photo_gray,
+            a: ((100 - dim) * 255 / 100) as u8,
+        };
         let scrim = with_alpha(p.scrim, (AUTO_SCRIM * 255.0).round() as u8);
         let backdrop = scrim.composite_over(photo.composite_over(p.backdrop_home_top));
         for panel in [p.glass_from, p.glass_to] {
@@ -1138,7 +1232,12 @@ mod tests {
         let p = Palette::CINEMATIC;
         let photo_gray = crate::wallpaper::ADAPTIVE_TARGET_LUMA as u8;
         // dim 0: the photo fully covers the backdrop.
-        let photo = Rgba { r: photo_gray, g: photo_gray, b: photo_gray, a: 255 };
+        let photo = Rgba {
+            r: photo_gray,
+            g: photo_gray,
+            b: photo_gray,
+            a: 255,
+        };
         let scrim = with_alpha(p.scrim, (AUTO_SCRIM * 255.0).round() as u8);
         let backdrop = scrim.composite_over(photo.composite_over(p.backdrop_home_top));
         for panel in [p.glass_from, p.glass_to] {
@@ -1150,7 +1249,12 @@ mod tests {
         }
         // Glass 100%: scale_alpha rescales the 65% baseline linearly.
         let alpha = scale_alpha(0x14, 100);
-        let full = Rgba { r: 255, g: 255, b: 255, a: alpha };
+        let full = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: alpha,
+        };
         let bg = full.composite_over(backdrop);
         assert!(
             contrast_ratio(p.on_surface_faint, bg) >= 4.5,
@@ -1205,12 +1309,23 @@ mod tests {
 
     #[test]
     fn every_accent_swatch_meets_contrast() {
-        let bg = Palette::CINEMATIC.surface.composite_over(Palette::CINEMATIC.base);
+        let bg = Palette::CINEMATIC
+            .surface
+            .composite_over(Palette::CINEMATIC.base);
         for id in AccentId::ALL {
             let (accent, deep, ring) = id.colors();
-            assert!(contrast_ratio(accent, bg) >= 3.0, "accent {id:?} on surfaces");
-            assert!(contrast_ratio(deep, bg) >= 3.0, "accent-deep {id:?} on surfaces");
-            assert!(contrast_ratio(ring, rgba(0xFFFFFFFF)) >= 3.0, "ring {id:?} on white pill");
+            assert!(
+                contrast_ratio(accent, bg) >= 3.0,
+                "accent {id:?} on surfaces"
+            );
+            assert!(
+                contrast_ratio(deep, bg) >= 3.0,
+                "accent-deep {id:?} on surfaces"
+            );
+            assert!(
+                contrast_ratio(ring, rgba(0xFFFFFFFF)) >= 3.0,
+                "ring {id:?} on white pill"
+            );
         }
     }
 
@@ -1236,7 +1351,9 @@ mod tests {
 
     #[test]
     fn every_hue_meets_the_accent_floors() {
-        let bg = Palette::CINEMATIC.surface.composite_over(Palette::CINEMATIC.base);
+        let bg = Palette::CINEMATIC
+            .surface
+            .composite_over(Palette::CINEMATIC.base);
         for hue in 0..360 {
             let (accent, deep, ring) = accent_from_hue(hue);
             assert!(contrast_ratio(accent, bg) >= 3.0, "accent {hue}");
@@ -1290,7 +1407,10 @@ mod tests {
                     let mut a = Appearance::default();
                     a.overrides.insert(role.to_string(), [hue, light, 2]);
                     let (p, _) = resolve_appearance(&a);
-                    assert!(contrast_ratio(p.on_surface, p.base) >= 7.0, "{role} {hue} {light}");
+                    assert!(
+                        contrast_ratio(p.on_surface, p.base) >= 7.0,
+                        "{role} {hue} {light}"
+                    );
                     assert!(contrast_ratio(p.on_surface_dim, p.base) >= 7.0);
                     assert!(contrast_ratio(p.on_surface_faint, p.base) >= 4.5);
                     assert!(contrast_ratio(p.focus_ring_accent, p.inverse_surface) >= 3.0);
@@ -1316,17 +1436,32 @@ mod tests {
         for (index, (top, bottom)) in GRADIENTS.iter().enumerate() {
             a.wallpaper.gradient = index as u8;
             let p = resolve_appearance(&a).0;
-            assert_eq!((p.backdrop_home_top, p.backdrop_home_bottom), (*top, *bottom));
+            assert_eq!(
+                (p.backdrop_home_top, p.backdrop_home_bottom),
+                (*top, *bottom)
+            );
             assert!(contrast_ratio(p.on_surface_dim, *top) >= 4.5);
-            assert!(contrast_ratio(p.on_surface_faint, *top) >= 4.5, "gradient {index}");
+            assert!(
+                contrast_ratio(p.on_surface_faint, *top) >= 4.5,
+                "gradient {index}"
+            );
         }
     }
 
     #[test]
     fn focus_glow_scales_every_halo_from_the_preset() {
         let halos = |glow: u8| {
-            let p = resolve_appearance(&Appearance { focus_glow: glow, ..Appearance::default() }).0;
-            [p.focus_halo_fill.a, p.focus_halo_rim.a, p.accent_halo_fill.a, p.accent_halo_rim.a]
+            let p = resolve_appearance(&Appearance {
+                focus_glow: glow,
+                ..Appearance::default()
+            })
+            .0;
+            [
+                p.focus_halo_fill.a,
+                p.focus_halo_rim.a,
+                p.accent_halo_fill.a,
+                p.accent_halo_rim.a,
+            ]
         };
         assert_eq!(halos(GLOW_DEFAULT), [0x1A, 0x66, 0x1F, 0x73]);
         assert_eq!(halos(0), [0; 4]);
@@ -1335,7 +1470,11 @@ mod tests {
 
     #[test]
     fn glass_opacity_scales_alphas_and_clamps() {
-        assert_eq!(scale_alpha(0xA6, GLASS_DEFAULT), 0xA6, "default is identity");
+        assert_eq!(
+            scale_alpha(0xA6, GLASS_DEFAULT),
+            0xA6,
+            "default is identity"
+        );
         assert_eq!(scale_alpha(0xA6, 50), 127, "most transparent step");
         assert_eq!(scale_alpha(0xA6, 100), 255, "opaque cap");
         assert_eq!(scale_alpha(0xB3, 100), 255);
