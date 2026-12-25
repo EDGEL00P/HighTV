@@ -30,25 +30,35 @@ if (Test-Path $ndkRoot) {
         } -Descending |
         ForEach-Object { $_.FullName }
 }
-$ndk = $ndkCandidates |
-    Where-Object { $_ -and (Test-Path (Join-Path $_ 'source.properties')) } |
-    Select-Object -First 1
-if (-not $ndk) {
-    throw "No Android NDK found under $ndkRoot; install NDK r30+ or set ANDROID_NDK_ROOT."
-}
-$revisionLine = Select-String -Path (Join-Path $ndk 'source.properties') -Pattern '^\s*(?:Pkg\.)?Revision\s*=\s*(.+)$' |
-    Select-Object -First 1
+# Pick the first candidate that is actually r30+ so a runner's default
+# ANDROID_NDK_ROOT (e.g. r27 on windows-latest) cannot shadow an installed r30.
+$ndk = $null
 $revision = $null
-if ($revisionLine) {
-    $revisionText = $revisionLine.Matches[0].Groups[1].Value.Trim()
-    $revMatch = [regex]::Match($revisionText, '^\d+(\.\d+)*')
-    if ($revMatch.Success) {
-        try { $revision = [version]$revMatch.Value } catch { }
+$seen = @()
+foreach ($candidate in $ndkCandidates) {
+    if (-not $candidate -or -not (Test-Path (Join-Path $candidate 'source.properties'))) { continue }
+    $seen += $candidate
+    $revisionLine = Select-String -Path (Join-Path $candidate 'source.properties') -Pattern '^\s*(?:Pkg\.)?Revision\s*=\s*(.+)$' |
+        Select-Object -First 1
+    $candidateRevision = $null
+    if ($revisionLine) {
+        $revisionText = $revisionLine.Matches[0].Groups[1].Value.Trim()
+        $revMatch = [regex]::Match($revisionText, '^\d+(\.\d+)*')
+        if ($revMatch.Success) {
+            try { $candidateRevision = [version]$revMatch.Value } catch { }
+        }
+    }
+    if ($candidateRevision -and $candidateRevision.Major -ge 30) {
+        $ndk = $candidate
+        $revision = $candidateRevision
+        break
     }
 }
-if (-not $revision -or $revision.Major -lt 30) {
-    $found = if ($revision) { "NDK $revision" } else { 'unknown NDK revision' }
-    throw "NDK r30+ is required (found $found at $ndk); set ANDROID_NDK_ROOT to an r30+ NDK."
+if (-not $ndk) {
+    if ($seen.Count -eq 0) {
+        throw "No Android NDK found under $ndkRoot; install NDK r30+ or set ANDROID_NDK_ROOT."
+    }
+    throw "NDK r30+ is required (no r30+ under $ndkRoot or ANDROID_NDK_ROOT); install NDK r30+ or set ANDROID_NDK_ROOT."
 }
 $env:ANDROID_NDK_ROOT = (Resolve-Path $ndk).Path
 Write-Host "NDK: $revision at $ndk"

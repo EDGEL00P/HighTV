@@ -1421,3 +1421,45 @@ showroom test). One app, adaptive renderer tier per device, self-updating.
   helper; tests `transport_ids_match_android_network_capabilities`,
   `transport_kind_maps_ethernet_and_wifi_bits` (android-only module; run under the Android target).
   NOT verified: live TMDb call with a real v4 user token, on-device Ethernet glyph.
+  Gates on the final tree: engine `cargo test` 54 passed / 0 failed; app `cargo test` 278 passed /
+  0 failed / 1 ignored; clippy `-D warnings` zero both crates; aarch64 Android lib `cargo check`
+  green (NDK 30 + JDK 17 env). The two android.rs tests compile only for the Android target
+  (`mod android` is android-only), so they did not run on host.
+
+- ENGINE `.RS` AUDIT FIXES (2026-12-25, this session; follow-up to the `.rs` defect audit):
+  (1) `rust/src/text.rs` `jaro_similarity` did `len/2 - 1` -> usize underflow for 1-char strings;
+  now `saturating_sub(1)`, test `jaro_handles_single_character_strings`. `has_phrase` advanced `from`
+  by 1 byte -> slice panic on a partial multibyte phrase; now advances by the phrase's first char
+  length, test `has_phrase_steps_over_multibyte_partial_matches`.
+  (2) `rust/src/xmltv.rs` `parse_time` ignored a compact offset (`20261222180000-0500`) because the
+  digits prefix swallowed the sign; now parses the stamp tail when no separate zone token exists,
+  test `compact_timezone_offsets_apply`. `attribute` matched `channel=` inside `data-channel=`;
+  now requires whitespace before the key, tests `attributes_only_match_on_a_word_boundary` and
+  `data_prefixed_attributes_do_not_override_channel_or_start`.
+  (3) `rust/src/xtream.rs` `parse_live_streams` built `.../.m3u8` for a row with no `stream_id`
+  and no `direct_source`; now skips when both are empty, test
+  `live_streams_without_an_id_or_direct_source_are_skipped`.
+  (4) `rust/src/m3u.rs` a later `#EXTM3U` line overwrote earlier guide URLs; now extends with
+  dedupe, test `a_later_extm3u_header_keeps_earlier_guide_urls`.
+
+- ZERO-INPUT CI/RELEASE SETUP (2026-12-26, this session): public repo `EDGEL00P/HighTV`
+  created + pushed (`f67c998`, initial full app tree). GitHub-native automation only (no
+  Cloudflare, no card): `.github/workflows/ci.yml` (push/PR/dispatch: `windows-latest`, sccache
+  via Actions cache, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D
+  warnings`), `release.yml` (tag `v*` must match `rust-app/Cargo.toml` version: `windows-latest`,
+  JDK 21, NDK r30, pinned `cargo-apk2 1.7.0` cached, keystore decoded from repo secrets
+  `RELEASE_KEYSTORE_B64`/`RELEASE_KEYSTORE_PASSWORD` to `rust-app/hightv-release.keystore`,
+  `build-android.ps1`, `scripts/verify-apk.ps1` gates (package/version, INTERNET, arm64-v8a,
+  apksigner, ELF LOAD 0x4000 + GNU_RELRO on every `.so`), build-provenance attestation on public
+  repos, `dist/` = APK + GPLv3 `hightv-source-<tag>.tar.gz` + `SHA256SUMS` + `update.json`,
+  `gh release create` with `GITHUB_TOKEN`), `pages.yml` (deploys `site/` landing page to GitHub
+  Pages, enabled via API `build_type=workflow`, https://edgel00p.github.io/HighTV/),
+  `audit.yml` (04:17 UTC daily + dispatch: `scripts/audit_providers.py` keyless-probes 18 public
+  endpoints, writes `site/status.json` + `audit.md`, opens/comments an issue and fails on any
+  unhealthy endpoint). All third-party actions pinned to commit SHAs. `build-android.ps1` NDK
+  candidate pick now requires revision >= 30 per candidate (runner default `ANDROID_NDK_ROOT`
+  can be r27; previously it shadowed the installed r30). Local checks: 4 workflows YAML-parsed,
+  PS parser clean on both scripts, `audit_providers.py` ran live 18/18 OK. Secrets set via
+  `gh secret set` from the local gitignored keystore + password (no value printed). NOT verified
+  yet: actual Actions runs (pending first push/tag); Cloudflare explicitly not needed (R2 needs
+  card checkout, Workers static assets have no Range support + 25 MiB asset cap).
