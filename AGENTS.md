@@ -1543,3 +1543,16 @@ showroom test). One app, adaptive renderer tier per device, self-updating.
   `%TEMP%\opencode\shots` were only machine-checked (luminance/variance: dark mean 23.0 vs light
   227.0) — not visually inspected. Live Pages deploy checked in the following entry; no real
   device screenshots (Shield busy with nox_iptv, no emulator attached).
+
+- SITE REBUILD DEPLOYED (2026-12-26, this session): pushed `c336286` (site + pages.yml +
+  audit.yml + audit_providers.py + ledger). Observed workflow runs: Pages `51842452502` success
+  (Node 26 → npm ci → Astro build → artifact → deploy); Provider audit `51842452487` success —
+  its commit-back produced `27437de` "audit: refresh provider status" updating
+  `site/public/status.json` (GITHUB_TOKEN push does not re-trigger workflows); CI `51842452474`
+  success (`cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` on
+  the mixed tree). Live HTTPS checks after deploy: `https://edgel00p.github.io/HighTV/` 200
+  (83,898 B Astro bundle), `/download/` 200 (contains v0.1.0 SHA-256 default), `/providers/`
+  200, `/docs/` 200 (new page), `/status.json` 200 (fresh audit snapshot), `/sitemap-index.xml`
+  200, `/robots.txt` 200, `/favicon.svg` 200. Still unverified: human/model visual inspection of
+  rendered screenshots (this model has no image input; screenshots at `%TEMP%\opencode\shots`)
+  and real-device screenshots (Shield busy with nox_iptv, no emulator attached).
