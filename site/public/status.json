@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-12-25T20:08:32Z",
+  "checkedAt": "2026-12-25T20:19:04Z",
   "total": 18,
   "failed": 0,
   "checks": [
@@ -9,7 +9,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 578
+      "ms": 173
     },
     {
       "name": "guide (IPTV Nexus guide.xml.gz)",
@@ -17,7 +17,7 @@
       "status": 206,
       "ok": true,
       "detail": "",
-      "ms": 2656
+      "ms": 612
     },
     {
       "name": "StreamX search",
@@ -25,7 +25,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 813
+      "ms": 280
     },
     {
       "name": "StreamX detail",
@@ -33,7 +33,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 766
+      "ms": 1467
     },
     {
       "name": "Zilean DMM",
@@ -41,7 +41,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 1375
+      "ms": 345
     },
     {
       "name": "iTunes podcast search",
@@ -49,7 +49,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 78
+      "ms": 325
     },
     {
       "name": "Open-Meteo forecast",
@@ -57,7 +57,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 1125
+      "ms": 40
     },
     {
       "name": "TheSportsDB eventsday (demo key 123)",
@@ -65,7 +65,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 438
+      "ms": 224
     },
     {
       "name": "Online Radios stations",
@@ -73,7 +73,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 328
+      "ms": 244
     },
     {
       "name": "ipwho.is lookup",
@@ -81,7 +81,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 78
+      "ms": 29
     },
     {
       "name": "MySubs search",
@@ -89,7 +89,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 1155
+      "ms": 788
     },
     {
       "name": "TorBox API route alive (no key -> 401)",
@@ -97,7 +97,7 @@
       "status": 401,
       "ok": true,
       "detail": "",
-      "ms": 375
+      "ms": 630
     },
     {
       "name": "Real-Debrid API route alive (no key -> 401)",
@@ -105,7 +105,7 @@
       "status": 401,
       "ok": true,
       "detail": "",
-      "ms": 860
+      "ms": 530
     },
     {
       "name": "Premiumize API route alive (no key -> 200 envelope / 401)",
@@ -113,7 +113,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 500
+      "ms": 258
     },
     {
       "name": "TMDb API route alive (no key -> 401)",
@@ -121,7 +121,7 @@
       "status": 401,
       "ok": true,
       "detail": "",
-      "ms": 625
+      "ms": 110
     },
     {
       "name": "Fanart.tv API route alive (bad key -> 401)",
@@ -129,7 +129,7 @@
       "status": 401,
       "ok": true,
       "detail": "",
-      "ms": 718
+      "ms": 235
     },
     {
       "name": "RPDB host alive",
@@ -137,7 +137,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 938
+      "ms": 523
     },
     {
       "name": "Curated wallpaper (picsum)",
@@ -145,7 +145,7 @@
       "status": 200,
       "ok": true,
       "detail": "",
-      "ms": 500
+      "ms": 250
     }
   ]
 }
