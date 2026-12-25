@@ -1,0 +1,59 @@
+name: Provider audit
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/audit_providers.py"
+      - ".github/workflows/audit.yml"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: provider-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Keyless provider health audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Probe public endpoints (no keys, no secrets)
+        id: audit
+        continue-on-error: true
+        run: python3 scripts/audit_providers.py
+
+      - name: Upload status snapshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provider-audit-status
+          path: site/status.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Open or refresh the failure issue
+        if: always() && steps.audit.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f audit.md ]; then
+            echo "Provider audit failed before writing audit.md (see job log)." > audit.md
+          fi
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search 'Provider audit failures in:title' --json number --jq '.[0].number // empty')
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file audit.md
+          else
+            gh issue create --title "Provider audit failures — $(date -u +%F)" --body-file audit.md
+          fi
+
+      - name: Fail the run when any provider is unhealthy
+        if: always() && steps.audit.outcome == 'failure'
+        run: exit 1
