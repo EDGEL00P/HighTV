@@ -10,4 +10,4 @@ target/
 *.keystore
 *.jks
 *.keystore.password
-.env
+.env__pycache__/
