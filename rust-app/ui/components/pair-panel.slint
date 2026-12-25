@@ -1,0 +1,254 @@
+// Phone credential pairing overlay, reached from Settings → ACCOUNTS →
+// "Pair with phone". Rust owns the LAN server, one-time token and QR pixels;
+// this component owns the D-pad focus between "New code" and "Done".
+// Four states: loading / content / error / expired.
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+
+component PairAction inherits Rectangle {
+    in property <string> label;
+    in property <bool> focused;
+    height: 40px;
+    border-radius: Tokens.radius-pill;
+    background: root.focused ? Palette.inverse-surface : Palette.glass-from;
+    border-width: root.focused ? Tokens.focus-ring-width : 1px;
+    border-color: root.focused ? Palette.focus-ring : Palette.glass-edge;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: root.focused ? Palette.on-inverse-surface : Palette.on-surface;
+        font-size: Tokens.type-body;
+        font-weight: root.focused ? Tokens.weight-black : Tokens.weight-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component PairPanel inherits FocusScope {
+    in property <string> url: "";
+    in property <string> status: "";
+    in property <string> state: "loading";
+    in property <int> seconds: 0;
+    in property <image> qr;
+    in property <bool> has-qr: false;
+    in-out property <int> focus-index: 0;
+
+    callback refresh();
+    callback close();
+
+    private property <bool> compact: root.height < 520px;
+    private property <length> card-width: min(720px, root.width - 2 * Tokens.space-7);
+    private property <length> card-height: min(root.compact ? 360px : 432px, root.height - 2 * Tokens.space-5);
+    private property <length> qr-size: root.compact ? 196px : 248px;
+    private property <string> countdown: @tr("{} min {} s left", root.seconds / 60, Math.mod(root.seconds, 60));
+
+    init => { root.focus(); }
+
+    key-pressed(event) => {
+        if (event.text == Key.Back) {
+            root.close();
+            accept
+        } else if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+            root.focus-index = 1 - root.focus-index;
+            accept
+        } else if (event.text == Key.Return) {
+            if (root.focus-index == 0) {
+                root.refresh();
+            } else {
+                root.close();
+            }
+            accept
+        } else {
+            accept
+        }
+    }
+
+    accessible-role: none;
+    accessible-label: @tr("Pair credentials from your phone");
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Palette.scrim.with-alpha(0.72);
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.card-width;
+        height: root.card-height;
+        border-radius: Tokens.radius-xl;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: 1px;
+        border-color: Palette.glass-edge;
+
+        Text {
+            x: Tokens.space-5;
+            y: Tokens.space-4;
+            width: parent.width - 2 * Tokens.space-5;
+            height: 22px;
+            text: @tr("PAIR FROM PHONE");
+            color: Palette.on-surface-faint;
+            font-size: Tokens.type-micro;
+            font-weight: Tokens.weight-bold;
+            letter-spacing: Tokens.eyebrow-letter-spacing;
+        }
+
+        Text {
+            x: Tokens.space-5;
+            y: Tokens.space-4 + 24px;
+            width: parent.width - 2 * Tokens.space-5;
+            height: 34px;
+            text: @tr("Scan with your phone");
+            color: Palette.on-surface;
+            font-family: "SF Pro Display";
+            font-size: Tokens.type-heading;
+            font-weight: Tokens.weight-bold;
+        }
+
+        if root.state == "loading": Rectangle {
+            x: Tokens.space-5;
+            y: Tokens.space-5 + 60px;
+            width: parent.width - 2 * Tokens.space-5;
+            height: root.qr-size;
+            border-radius: Tokens.radius-lg;
+            background: Palette.surface;
+            accessible-role: progress-indicator;
+            accessible-label: @tr("Starting a secure pairing session…");
+
+            Text {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: 24px;
+                text: @tr("Starting a secure pairing session…");
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-body;
+                horizontal-alignment: center;
+            }
+        }
+
+        if root.state == "content": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+
+            Rectangle {
+                x: Tokens.space-5;
+                y: Tokens.space-5 + 60px;
+                width: root.qr-size;
+                height: root.qr-size;
+                border-radius: Tokens.radius-md;
+                background: Palette.on-surface;
+                accessible-role: image;
+                accessible-label: @tr("Scan this QR code with your phone to enter all keys");
+
+                if root.has-qr: Image {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.qr;
+                    image-fit: contain;
+                }
+            }
+
+            Text {
+                x: Tokens.space-5 + root.qr-size + Tokens.space-5;
+                y: Tokens.space-5 + 60px;
+                width: parent.width - root.qr-size - 2 * Tokens.space-5 - Tokens.space-5;
+                height: 20px;
+                text: @tr("OPEN ON YOUR PHONE");
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-micro;
+                font-weight: Tokens.weight-bold;
+                letter-spacing: Tokens.eyebrow-letter-spacing;
+            }
+
+            Text {
+                x: Tokens.space-5 + root.qr-size + Tokens.space-5;
+                y: Tokens.space-5 + 84px;
+                width: parent.width - root.qr-size - 2 * Tokens.space-5 - Tokens.space-5;
+                height: 56px;
+                text: root.url;
+                color: Palette.on-surface;
+                font-size: Tokens.type-label;
+                wrap: char-wrap;
+            }
+
+            Text {
+                x: Tokens.space-5 + root.qr-size + Tokens.space-5;
+                y: Tokens.space-5 + 150px;
+                width: parent.width - root.qr-size - 2 * Tokens.space-5 - Tokens.space-5;
+                height: 24px;
+                text: root.status;
+                color: Palette.accent;
+                font-size: Tokens.type-body;
+                overflow: elide;
+            }
+
+            Text {
+                x: Tokens.space-5 + root.qr-size + Tokens.space-5;
+                y: Tokens.space-5 + 180px;
+                width: parent.width - root.qr-size - 2 * Tokens.space-5 - Tokens.space-5;
+                height: 22px;
+                text: root.countdown;
+                color: Palette.on-surface-faint;
+                font-size: Tokens.type-caption;
+            }
+        }
+
+        if root.state == "error" || root.state == "expired": Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            accessible-role: none;
+            accessible-label: root.status;
+
+            Text {
+                x: Tokens.space-5;
+                y: Tokens.space-5 + 60px;
+                width: parent.width - 2 * Tokens.space-5;
+                height: 28px;
+                text: root.state == "expired" ? @tr("Pairing session expired") : @tr("Pairing unavailable");
+                color: Palette.danger;
+                font-size: Tokens.type-title;
+                font-weight: Tokens.weight-bold;
+            }
+
+            Text {
+                x: Tokens.space-5;
+                y: Tokens.space-5 + 96px;
+                width: parent.width - 2 * Tokens.space-5;
+                height: 48px;
+                text: root.status;
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-body;
+                wrap: word-wrap;
+            }
+        }
+
+        PairAction {
+            x: Tokens.space-5;
+            y: parent.height - 40px - Tokens.space-5;
+            width: (parent.width - 2 * Tokens.space-5 - Tokens.space-3) / 2;
+            label: root.state == "expired" ? @tr("New code") : @tr("Refresh code");
+            focused: root.focus-index == 0;
+        }
+
+        PairAction {
+            x: Tokens.space-5 + (parent.width - 2 * Tokens.space-5 - Tokens.space-3) / 2 + Tokens.space-3;
+            y: parent.height - 40px - Tokens.space-5;
+            width: (parent.width - 2 * Tokens.space-5 - Tokens.space-3) / 2;
+            label: @tr("Done");
+            focused: root.focus-index == 1;
+        }
+    }
+}

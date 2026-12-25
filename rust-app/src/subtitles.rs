@@ -166,7 +166,7 @@ impl MySubs {
         let response: SearchResponse = client
             .get(&url)
             .send()
-            .map_err(|error| format!("mysubs request failed: {error}"))?
+            .map_err(|error| format!("mysubs request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("mysubs parse failed: {error}"))?;
         Ok(response
@@ -196,7 +196,7 @@ impl MySubs {
         let response: TitleSubtitlesResponse = client
             .get(&url)
             .send()
-            .map_err(|error| format!("mysubs subtitles request failed: {error}"))?
+            .map_err(|error| format!("mysubs subtitles request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("mysubs subtitles parse failed: {error}"))?;
         Ok(response
@@ -277,10 +277,16 @@ mod tests {
 
     #[test]
     fn subtitle_file_names_are_sanitized() {
-        assert_eq!(subtitle_file_name("the-matrix-1999", "en"), "the-matrix-1999.en.srt");
+        assert_eq!(
+            subtitle_file_name("the-matrix-1999", "en"),
+            "the-matrix-1999.en.srt"
+        );
         // Path traversal, slashes and dots all collapse; empty parts fall
         // back to "sub".
-        assert_eq!(subtitle_file_name("../../etc/passwd", ""), "etc-passwd.sub.srt");
+        assert_eq!(
+            subtitle_file_name("../../etc/passwd", ""),
+            "etc-passwd.sub.srt"
+        );
         assert_eq!(subtitle_file_name("…", ".."), "sub.sub.srt");
     }
 

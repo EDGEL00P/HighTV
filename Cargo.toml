@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["rust", "rust-app"]
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+[patch.crates-io]
+i-slint-renderer-skia = { path = "rust-app/third_party/i-slint-renderer-skia-1.19.1" }

@@ -104,16 +104,58 @@ pub fn describe(code: i32) -> &'static str {
 pub fn glyph(code: i32, is_day: bool) -> &'static str {
     let night = !is_day;
     match code {
-        0 | 1 => if night { "w-clear-night" } else { "w-clear-day" },
-        2 => if night { "w-part-night" } else { "w-part-day" },
+        0 | 1 => {
+            if night {
+                "w-clear-night"
+            } else {
+                "w-clear-day"
+            }
+        }
+        2 => {
+            if night {
+                "w-part-night"
+            } else {
+                "w-part-day"
+            }
+        }
         3 => "w-cloudy",
         45 | 48 => "w-fog",
         51..=57 => "w-drizzle",
         61..=67 | 80..=82 => "w-rain",
         71..=77 | 85 | 86 => "w-snow",
         95..=99 => "w-storm",
-        _ => if night { "w-part-night" } else { "w-part-day" },
+        _ => {
+            if night {
+                "w-part-night"
+            } else {
+                "w-part-day"
+            }
+        }
     }
+}
+
+/// Regions whose everyday weather units are Fahrenheit and mph. Open-Meteo
+/// always answers in metric; the display converts for these regions.
+const IMPERIAL_REGIONS: [&str; 3] = ["US", "LR", "MM"];
+
+/// Whether the region code (ISO-3166, `""` when unknown) expects US-style
+/// weather units.
+pub fn uses_imperial(region: &str) -> bool {
+    IMPERIAL_REGIONS.contains(&region.trim().to_ascii_uppercase().as_str())
+}
+
+/// Celsius -> the region's temperature number.
+pub fn temp_value(celsius: f64, imperial: bool) -> f64 {
+    if imperial {
+        celsius * 9.0 / 5.0 + 32.0
+    } else {
+        celsius
+    }
+}
+
+/// km/h -> the region's wind-speed number.
+pub fn wind_value(kmh: f64, imperial: bool) -> f64 {
+    if imperial { kmh * 0.621_371 } else { kmh }
 }
 
 /// The Open-Meteo source.
@@ -147,7 +189,7 @@ impl Weather {
         let response: Forecast = client
             .get(&url)
             .send()
-            .map_err(|error| format!("open-meteo request failed: {error}"))?
+            .map_err(|error| format!("open-meteo request failed: {}", error.without_url()))?
             .json_limited(home::MAX_JSON_BYTES)
             .map_err(|error| format!("open-meteo parse failed: {error}"))?;
         Ok(response)
@@ -212,5 +254,21 @@ mod tests {
     fn default_base_is_open_meteo() {
         let w = Weather::new("");
         assert_eq!(w.base, crate::config::OPEN_METEO_BASE_URL);
+    }
+
+    #[test]
+    fn region_picks_metric_or_us_units() {
+        assert!(uses_imperial("US"));
+        assert!(uses_imperial(" us "));
+        assert!(uses_imperial("LR"));
+        assert!(uses_imperial("MM"));
+        assert!(!uses_imperial("AU"));
+        assert!(!uses_imperial("GB"));
+        assert!(!uses_imperial(""));
+        // 20 °C is 68 °F; 10 km/h is 6 mph.
+        assert!((temp_value(20.0, true) - 68.0).abs() < 0.001);
+        assert_eq!(temp_value(20.0, false), 20.0);
+        assert!((wind_value(10.0, true) - 6.21371).abs() < 0.001);
+        assert_eq!(wind_value(10.0, false), 10.0);
     }
 }

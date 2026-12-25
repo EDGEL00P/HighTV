@@ -5,7 +5,7 @@
 //! only needs the next day or so for the channels in the playlist, so the
 //! parser filters while it scans and never builds the whole document as a tree.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::text;
 
@@ -31,6 +31,19 @@ pub struct GuideChannel {
 pub fn parse(text: &str, wanted: &[String], now: i64, horizon: i64) -> Vec<Program> {
     let mut programs = Vec::new();
     let mut from = 0;
+    // O(1) wanted-channel lookups instead of a linear scan per programme:
+    // a 270k-programme guide against 400 wanted channels was ~108M
+    // comparisons; this is one set build plus one hash per programme.
+    let wanted_set: Option<HashSet<String>> = if wanted.is_empty() {
+        None
+    } else {
+        Some(
+            wanted
+                .iter()
+                .map(|id| id.to_ascii_lowercase())
+                .collect(),
+        )
+    };
     while let Some(position) = find_ci(text, "<programme", from) {
         let tag_start = position + "<programme".len();
         let tag_end = match tag_end(text, tag_start) {
@@ -46,7 +59,9 @@ pub fn parse(text: &str, wanted: &[String], now: i64, horizon: i64) -> Vec<Progr
         if channel.is_empty() {
             continue;
         }
-        if !wanted.is_empty() && !wanted.iter().any(|id| id.eq_ignore_ascii_case(&channel)) {
+        if let Some(ref wanted) = wanted_set
+            && !wanted.contains(&channel.to_ascii_lowercase())
+        {
             continue;
         }
         let start = match attribute(tag, "start").and_then(|value| parse_time(&value)) {
@@ -66,7 +81,14 @@ pub fn parse(text: &str, wanted: &[String], now: i64, horizon: i64) -> Vec<Progr
         }
         let desc = element_text(body, "desc").unwrap_or_default();
         let category = element_text(body, "category").unwrap_or_default();
-        programs.push(Program { channel, start, stop, title, desc, category });
+        programs.push(Program {
+            channel,
+            start,
+            stop,
+            title,
+            desc,
+            category,
+        });
     }
     programs.sort_by(|a, b| (a.channel.as_str(), a.start).cmp(&(b.channel.as_str(), b.start)));
     programs
@@ -78,7 +100,10 @@ pub fn parse_channels(text: &str) -> Vec<GuideChannel> {
     let mut from = 0;
     while let Some(position) = find_ci(text, "<channel", from) {
         let tag_start = position + "<channel".len();
-        if !matches!(text.as_bytes().get(tag_start), Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n') | Some(b'>')) {
+        if !matches!(
+            text.as_bytes().get(tag_start),
+            Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n') | Some(b'>')
+        ) {
             from = tag_start;
             continue;
         }
@@ -112,6 +137,11 @@ pub fn parse_channels(text: &str) -> Vec<GuideChannel> {
     out
 }
 
+/// Confidence floor (0..=100) below which a fuzzy name match is rejected.
+/// Providers write the same channel in many ways; 80 tolerates dropped
+/// quality suffixes and reordered words without linking unrelated channels.
+const FUZZY_MATCH_FLOOR: usize = 80;
+
 /// Links playlist channels to guide channels. Each entry is
 /// `(key, channel name, tvg-id)`; the result is `(key, xmltv id)`.
 ///
@@ -119,7 +149,12 @@ pub fn parse_channels(text: &str) -> Vec<GuideChannel> {
 /// the guide's display names (with provider tags and quality suffixes
 /// dropped), then the same letters and digits only, then shortened words
 /// ("SkySp Golf" for "Sky Sports Golf") when exactly one guide channel fits.
-pub fn resolve(entries: &[(String, String, String)], guide: &[GuideChannel]) -> Vec<(String, String)> {
+/// As a last resort, a confidence-scored fuzzy match links near-identical
+/// names ("BBC One HD" -> "BBC One", "sprots News" -> "Sports News").
+pub fn resolve(
+    entries: &[(String, String, String)],
+    guide: &[GuideChannel],
+) -> Vec<(String, String)> {
     // The shortened-name index: first word and word count, then each candidate.
     type ShortIndex<'a> = HashMap<(String, usize), Vec<(Vec<String>, &'a str)>>;
 
@@ -127,15 +162,21 @@ pub fn resolve(entries: &[(String, String, String)], guide: &[GuideChannel]) -> 
     let mut exact: HashMap<String, &str> = HashMap::new();
     let mut compact: HashMap<String, &str> = HashMap::new();
     let mut short: ShortIndex<'_> = HashMap::new();
+    // Flat list of every guide (name, id) for the fuzzy fallback.
+    let mut guide_names: Vec<(String, &str)> = Vec::new();
     for channel in guide {
-        by_id.entry(channel.id.to_ascii_lowercase()).or_insert(channel.id.as_str());
+        by_id
+            .entry(channel.id.to_ascii_lowercase())
+            .or_insert(channel.id.as_str());
         for name in &channel.names {
             let key = text::channel_key(name);
             if key.is_empty() {
                 continue;
             }
             exact.entry(key.clone()).or_insert(channel.id.as_str());
-            compact.entry(text::compact(name)).or_insert(channel.id.as_str());
+            compact
+                .entry(text::compact(name))
+                .or_insert(channel.id.as_str());
             let words: Vec<String> = key.split_whitespace().map(str::to_string).collect();
             if words.len() >= 2 {
                 short
@@ -143,35 +184,60 @@ pub fn resolve(entries: &[(String, String, String)], guide: &[GuideChannel]) -> 
                     .or_default()
                     .push((words, channel.id.as_str()));
             }
+            guide_names.push((name.clone(), channel.id.as_str()));
         }
     }
 
     let mut out = Vec::new();
     for (key, name, tvg_id) in entries {
-        let by_tvg_id = by_id.get(&tvg_id.trim().to_ascii_lowercase()).copied().filter(|_| !tvg_id.trim().is_empty());
+        let by_tvg_id = by_id
+            .get(&tvg_id.trim().to_ascii_lowercase())
+            .copied()
+            .filter(|_| !tvg_id.trim().is_empty());
         let matched = by_tvg_id.or_else(|| {
             let name_key = text::channel_key(name);
             if name_key.is_empty() {
                 return None;
             }
-            exact.get(&name_key).copied().or_else(|| compact.get(&text::compact(name)).copied()).or_else(|| {
-                let words: Vec<&str> = name_key.split_whitespace().collect();
-                if words.len() < 2 {
-                    return None;
-                }
-                let bucket = short.get(&(words[0].to_string(), words.len()))?;
-                let fits: Vec<&str> = bucket
-                    .iter()
-                    .filter(|(guide_words, _)| words_fit(guide_words, &words))
-                    .map(|(_, id)| *id)
-                    .collect();
-                let distinct: std::collections::HashSet<&str> = fits.iter().copied().collect();
-                if distinct.len() == 1 {
-                    fits.first().copied()
-                } else {
-                    None
-                }
-            })
+            exact
+                .get(&name_key)
+                .copied()
+                .or_else(|| compact.get(&text::compact(name)).copied())
+                .or_else(|| {
+                    let words: Vec<&str> = name_key.split_whitespace().collect();
+                    if words.len() < 2 {
+                        return None;
+                    }
+                    let bucket = short.get(&(words[0].to_string(), words.len()))?;
+                    let fits: Vec<&str> = bucket
+                        .iter()
+                        .filter(|(guide_words, _)| words_fit(guide_words, &words))
+                        .map(|(_, id)| *id)
+                        .collect();
+                    let distinct: std::collections::HashSet<&str> = fits.iter().copied().collect();
+                    if distinct.len() == 1 {
+                        fits.first().copied()
+                    } else {
+                        None
+                    }
+                })
+                // Fuzzy fallback: score every guide name against the playlist
+                // name and link the best-scoring one above the floor.
+                .or_else(|| {
+                    let mut best: Option<(usize, &str)> = None;
+                    for (guide_name, guide_id) in &guide_names {
+                        let score = text::fuzzy_channel_match(name, guide_name);
+                        if score >= FUZZY_MATCH_FLOOR {
+                            let better = best
+                                .map(|(s, _)| score > s)
+                                .unwrap_or(true);
+                            if better {
+                                best = Some((score, *guide_id));
+                            }
+                        }
+                    }
+                    best.map(|(_, id)| id)
+                })
         });
         if let Some(id) = matched {
             out.push((key.clone(), id.to_string()));
@@ -227,11 +293,14 @@ pub fn parse_time(value: &str) -> Option<i64> {
 
 fn zone_offset(zone: &str) -> i64 {
     let bytes = zone.as_bytes();
-    if bytes.len() < 5 || !(bytes[0] == b'+' || bytes[0] == b'-') {
+    if bytes.len() < 5
+        || !(bytes[0] == b'+' || bytes[0] == b'-')
+        || !bytes[1..5].iter().all(u8::is_ascii_digit)
+    {
         return 0;
     }
-    let hours: i64 = zone[1..3].parse().unwrap_or(0);
-    let minutes: i64 = zone[3..5].parse().unwrap_or(0);
+    let hours = i64::from(bytes[1] - b'0') * 10 + i64::from(bytes[2] - b'0');
+    let minutes = i64::from(bytes[3] - b'0') * 10 + i64::from(bytes[4] - b'0');
     let sign = if bytes[0] == b'-' { -1 } else { 1 };
     sign * (hours * 3600 + minutes * 60)
 }
@@ -352,9 +421,13 @@ pub fn decode_entities(value: &str) -> String {
                     "quot" => Some('"'),
                     "apos" => Some('\''),
                     _ if entity.starts_with("#x") || entity.starts_with("#X") => {
-                        u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
+                        u32::from_str_radix(&entity[2..], 16)
+                            .ok()
+                            .and_then(char::from_u32)
                     }
-                    _ if entity.starts_with('#') => entity[1..].parse().ok().and_then(char::from_u32),
+                    _ if entity.starts_with('#') => {
+                        entity[1..].parse().ok().and_then(char::from_u32)
+                    }
                     _ => None,
                 };
                 match decoded {
@@ -409,9 +482,35 @@ mod tests {
         assert_eq!(at("19700101000000 +0000"), 0);
         assert_eq!(at("19700101010000 +0100"), 0);
         assert_eq!(at("19700101000000 -0500"), 5 * 3600);
-        assert_eq!(at("20261222180000 +0000") - at("20261222170000 +0000"), 3600);
+        assert_eq!(
+            at("20261222180000 +0000") - at("20261222170000 +0000"),
+            3600
+        );
         // A date prefix alone is midnight of that day.
         assert_eq!(at("19700102"), 86_400);
+    }
+
+    #[test]
+    fn time_zone_parses_ascii_offsets_and_ignores_bad_ones() {
+        assert_eq!(zone_offset("+0000"), 0);
+        assert_eq!(zone_offset("+0530"), 5 * 3600 + 30 * 60);
+        assert_eq!(zone_offset("-0500"), -5 * 3600);
+        assert_eq!(zone_offset("+€ab"), 0);
+        assert_eq!(zone_offset("+é12"), 0);
+        assert_eq!(zone_offset("+12x4"), 0);
+        assert_eq!(zone_offset("+12"), 0);
+    }
+
+    #[test]
+    fn non_ascii_zone_does_not_panic_and_defaults_to_utc() {
+        assert_eq!(
+            parse_time("20261222180000 +€a"),
+            parse_time("20261222180000 +0000")
+        );
+        assert_eq!(
+            parse_time("20261222180000 +é12"),
+            Some(at("20261222180000 +0000"))
+        );
     }
 
     #[test]
@@ -435,7 +534,9 @@ mod tests {
     fn large_guide_parses_in_linear_time() {
         // 8000 programmes (~1.6 MB): the old quadratic find_ci copied the
         // whole tail per tag and would need minutes here.
-        let mut guide = String::from("<tv>\n<channel id=\"one.tv\"><display-name>One</display-name></channel>\n");
+        let mut guide = String::from(
+            "<tv>\n<channel id=\"one.tv\"><display-name>One</display-name></channel>\n",
+        );
         for index in 0..8000 {
             guide.push_str(&format!(
                 "<programme start=\"20261222180000 +0000\" stop=\"20261222190000 +0000\" channel=\"one.tv\"><title>Show {index}</title></programme>\n"
@@ -466,7 +567,10 @@ mod tests {
 
     #[test]
     fn entities_decode() {
-        assert_eq!(decode_entities("A &amp; B &#65; &#x42; &lt;tag&gt;"), "A & B A B <tag>");
+        assert_eq!(
+            decode_entities("A &amp; B &#65; &#x42; &lt;tag&gt;"),
+            "A & B A B <tag>"
+        );
     }
 
     const CHANNELS: &str = r#"<tv>
@@ -489,8 +593,16 @@ mod tests {
         let entries = vec![
             ("u1".to_string(), "UK: One FHD".to_string(), String::new()),
             ("u2".to_string(), "SkySp F1".to_string(), String::new()),
-            ("u3".to_string(), "Anything".to_string(), "ONE.TV".to_string()),
-            ("u4".to_string(), "Unrelated Channel".to_string(), String::new()),
+            (
+                "u3".to_string(),
+                "Anything".to_string(),
+                "ONE.TV".to_string(),
+            ),
+            (
+                "u4".to_string(),
+                "Unrelated Channel".to_string(),
+                String::new(),
+            ),
         ];
         let links = resolve(&entries, &guide);
         assert_eq!(
@@ -510,7 +622,62 @@ mod tests {
             id: "sky.golf".to_string(),
             names: vec!["Sky Sports Golf".to_string()],
         }];
-        let links = resolve(&[("u".to_string(), "SkySp Golf HD".to_string(), String::new())], &guide);
+        let links = resolve(
+            &[("u".to_string(), "SkySp Golf HD".to_string(), String::new())],
+            &guide,
+        );
         assert_eq!(links, vec![("u".to_string(), "sky.golf".to_string())]);
+    }
+
+    #[test]
+    fn fuzzy_fallback_links_near_identical_names() {
+        let guide = vec![
+            GuideChannel {
+                id: "bbc.one".to_string(),
+                names: vec!["BBC One".to_string()],
+            },
+            GuideChannel {
+                id: "bbc.two".to_string(),
+                names: vec!["BBC Two".to_string()],
+            },
+            GuideChannel {
+                id: "sky.sports.news".to_string(),
+                names: vec!["Sports News".to_string()],
+            },
+        ];
+        let links = resolve(
+            &[
+                // Quality suffix dropped -> fuzzy match BBC One.
+                ("u1".to_string(), "BBC One HD".to_string(), String::new()),
+                // Transposition tolerated -> fuzzy match Sports News.
+                ("u2".to_string(), "Sprots News".to_string(), String::new()),
+                // Unrelated -> stays unlinked.
+                ("u3".to_string(), "Totally Different Channel".to_string(), String::new()),
+            ],
+            &guide,
+        );
+        let links: std::collections::HashMap<String, String> =
+            links.into_iter().collect();
+        assert_eq!(links.get("u1"), Some(&"bbc.one".to_string()));
+        assert_eq!(
+            links.get("u2"),
+            Some(&"sky.sports.news".to_string())
+        );
+        assert_eq!(links.get("u3"), None);
+    }
+
+    #[test]
+    fn fuzzy_fallback_picks_the_best_scoring_guide_channel() {
+        let guide = vec![GuideChannel {
+            id: "bbc.one".to_string(),
+            names: vec!["BBC One".to_string()],
+        }];
+        // "BBC 1" has a digit where "One" has letters; words_fit rejects it,
+        // but the fuzzy floor links it anyway.
+        let links = resolve(
+            &[("u1".to_string(), "BBC 1".to_string(), String::new())],
+            &guide,
+        );
+        assert_eq!(links, vec![("u1".to_string(), "bbc.one".to_string())]);
     }
 }

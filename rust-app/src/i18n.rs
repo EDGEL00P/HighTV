@@ -40,7 +40,9 @@ fn lookup(key: &str, a: &str, b: &str) -> String {
         .map_or_else(
             || fill(key, a, b),
             |ui| {
-                let text = ui.global::<Strings>().invoke_tr(key.into(), a.into(), b.into());
+                let text = ui
+                    .global::<Strings>()
+                    .invoke_tr(key.into(), a.into(), b.into());
                 // An unknown key returns itself, placeholders and all.
                 if text == key {
                     fill(key, a, b)
@@ -98,7 +100,10 @@ mod tests {
             for call in ["i18n::t(\"", "i18n::t1(\"", "i18n::t2(\""] {
                 for rest in source.split(call).skip(1) {
                     let key = &rest[..rest.find('"').unwrap()];
-                    assert!(table.contains(&format!("key == \"{key}\")")), "{path:?}: {key:?}");
+                    assert!(
+                        table.contains(&format!("key == \"{key}\")")),
+                        "{path:?}: {key:?}"
+                    );
                     checked += 1;
                 }
             }
@@ -106,8 +111,9 @@ mod tests {
         assert!(checked > 50, "the scan found only {checked}");
         let dynamic = crate::dock_entries()
             .into_iter()
+            .chain(crate::library_entries())
             .map(|(label, _)| label)
-            .chain(["Good morning", "Good afternoon", "Good evening", "Good night"])
+            .chain(crate::holiday::all_greetings())
             .chain((0..100).map(crate::weather::describe))
             .chain((1..=12).map(crate::home::month_name));
         for key in dynamic {

@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::launcher::{LauncherSettings, ICON_URL_MAX, NAME_MAX};
-use crate::{edit_key_draft, publish_apps, AppWindow, ManagerRow};
+use crate::launcher::{ICON_URL_MAX, LauncherSettings, NAME_MAX};
+use crate::{AppWindow, ManagerRow, edit_key_draft, publish_apps};
 
 /// The installed apps as (package, system label), in display order.
 type Apps = Arc<Mutex<Vec<(String, String)>>>;
@@ -71,8 +71,16 @@ fn rows(mode: Mode, apps: &[(String, String)], settings: &LauncherSettings) -> V
         Mode::Hide => apps
             .iter()
             .map(|(package, label)| {
-                let state = if settings.is_hidden(package) { "Hidden" } else { "Shown" };
-                row(package, settings.display_label(package, label), i18n::t(state))
+                let state = if settings.is_hidden(package) {
+                    "Hidden"
+                } else {
+                    "Shown"
+                };
+                row(
+                    package,
+                    settings.display_label(package, label),
+                    i18n::t(state),
+                )
             })
             .collect(),
         Mode::Rename => apps
@@ -87,7 +95,11 @@ fn rows(mode: Mode, apps: &[(String, String)], settings: &LauncherSettings) -> V
                     (false, true) => "Icon",
                     (false, false) => "",
                 };
-                row(package, settings.display_label(package, label), i18n::t(value))
+                row(
+                    package,
+                    settings.display_label(package, label),
+                    i18n::t(value),
+                )
             })
             .collect(),
         Mode::Folders => std::iter::once(row("new", i18n::t("Create folder"), ""))
@@ -108,15 +120,30 @@ fn rows(mode: Mode, apps: &[(String, String)], settings: &LauncherSettings) -> V
             let Some(folder) = settings.folders.get(index) else {
                 return Vec::new();
             };
-            let mut delete = row("delete", i18n::t("Delete folder"), i18n::t("Apps return to the grid"));
+            let mut delete = row(
+                "delete",
+                i18n::t("Delete folder"),
+                i18n::t("Apps return to the grid"),
+            );
             delete.confirm = true;
-            [row("rename", i18n::t("Rename folder"), &folder.name), delete]
-                .into_iter()
-                .chain(apps.iter().map(|(package, label)| {
-                    let value = if folder.packages.contains(package) { "On" } else { "Off" };
-                    row(package, settings.display_label(package, label), i18n::t(value))
-                }))
-                .collect()
+            [
+                row("rename", i18n::t("Rename folder"), &folder.name),
+                delete,
+            ]
+            .into_iter()
+            .chain(apps.iter().map(|(package, label)| {
+                let value = if folder.packages.contains(package) {
+                    "On"
+                } else {
+                    "Off"
+                };
+                row(
+                    package,
+                    settings.display_label(package, label),
+                    i18n::t(value),
+                )
+            }))
+            .collect()
         }
     }
 }
@@ -180,9 +207,7 @@ fn submit(
     match Target::parse(target).ok_or("Nothing to edit")? {
         Target::Rename(package) => settings.set_rename(&package, draft),
         Target::Icon(package) => settings.set_icon_url(&package, draft)?,
-        Target::NewFolder => {
-            return settings.create_folder(draft).map(|i| Some(Mode::Folder(i)))
-        }
+        Target::NewFolder => return settings.create_folder(draft).map(|i| Some(Mode::Folder(i))),
         Target::RenameFolder(index) => settings.rename_folder(index, draft)?,
     }
     Ok(None)
@@ -212,10 +237,19 @@ impl Manager {
     /// Push the current mode's rows and state. Also called when the app list
     /// lands, so an already open screen leaves its loading state.
     pub fn publish(&self, ui: &AppWindow) {
-        let mode = *self.mode.lock().unwrap();
+        let mode = *self
+            .mode
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         // Cache before settings, the order every holder of both uses.
-        let apps = self.apps.lock().unwrap();
-        let settings = self.settings.lock().unwrap();
+        let apps = self
+            .apps
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let settings = self
+            .settings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let apps_state = ui.get_apps_state();
         // Not the grid's "empty": with every app hidden they must stay listed.
         let state = if apps_state == "loading" || apps_state == "error" {
@@ -251,7 +285,10 @@ impl Manager {
     }
 
     fn show_mode(&self, ui: &AppWindow, mode: Mode, focus: usize) {
-        *self.mode.lock().unwrap() = mode;
+        *self
+            .mode
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = mode;
         self.publish(ui);
         ui.set_app_manager_focus(focus as i32);
     }
@@ -259,8 +296,14 @@ impl Manager {
     /// Save, then refresh the grid and this screen.
     fn commit(&self, ui: &AppWindow) {
         let saved = {
-            let apps = self.apps.lock().unwrap();
-            let settings = self.settings.lock().unwrap();
+            let apps = self
+                .apps
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let settings = self
+                .settings
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let saved = settings.save();
             publish_apps(ui, &apps, &settings);
             saved
@@ -284,7 +327,10 @@ impl Manager {
             Some(Target::Rename(_)) => ("Type a name (empty restores the original)", false),
             _ => ("Type the folder name", false),
         };
-        *self.target.lock().unwrap() = target;
+        *self
+            .target
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = target;
         Self::show_draft(ui, start);
         ui.set_app_entry_prompt(i18n::t(prompt).into());
         ui.set_app_entry_is_icon(is_icon);
@@ -316,18 +362,35 @@ impl Manager {
                 let Some(ui) = weak.upgrade() else {
                     return;
                 };
-                let mode = *this.mode.lock().unwrap();
-                let outcome = activate(&mode, &id, action, &mut this.settings.lock().unwrap());
+                let mode = *this
+                    .mode
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let outcome = activate(
+                    &mode,
+                    &id,
+                    action,
+                    &mut this
+                        .settings
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                );
                 match outcome {
                     Outcome::Changed => {
                         if id == "delete" && matches!(mode, Mode::Folder(_)) {
-                            *this.mode.lock().unwrap() = Mode::Folders;
+                            *this
+                                .mode
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Mode::Folders;
                             ui.set_app_manager_focus(0);
                         }
                         this.commit(&ui);
                     }
                     Outcome::Entry(target, start) => {
-                        *this.draft.lock().unwrap() = start.clone();
+                        *this
+                            .draft
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = start.clone();
                         this.open_entry(&ui, target, &start);
                     }
                     Outcome::Open(mode) => this.show_mode(&ui, mode, 0),
@@ -342,7 +405,10 @@ impl Manager {
                 let Some(ui) = weak.upgrade() else {
                     return;
                 };
-                let mode = *this.mode.lock().unwrap();
+                let mode = *this
+                    .mode
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 if let Mode::Folder(index) = mode {
                     // Row 0 of the list is "Create folder".
                     this.show_mode(&ui, Mode::Folders, index + 1);
@@ -372,12 +438,20 @@ impl Manager {
                 let Some(ui) = weak.upgrade() else {
                     return;
                 };
-                let max = if this.target.lock().unwrap().starts_with("icon:") {
+                let max = if this
+                    .target
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .starts_with("icon:")
+                {
                     ICON_URL_MAX
                 } else {
                     NAME_MAX
                 };
-                let mut draft = this.draft.lock().unwrap();
+                let mut draft = this
+                    .draft
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 edit_key_draft(&mut draft, &key, max);
                 Self::show_draft(&ui, &draft);
             });
@@ -389,15 +463,33 @@ impl Manager {
                 let Some(ui) = weak.upgrade() else {
                     return;
                 };
-                let target = this.target.lock().unwrap().clone();
-                let typed = this.draft.lock().unwrap().clone();
-                let result = submit(&target, &typed, &mut this.settings.lock().unwrap());
+                let target = this
+                    .target
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone();
+                let typed = this
+                    .draft
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone();
+                let result = submit(
+                    &target,
+                    &typed,
+                    &mut this
+                        .settings
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                );
                 match result {
                     Err(error) => ui.set_app_entry_error(i18n::t(&error).into()),
                     Ok(next) => {
                         ui.set_app_entry(false);
                         if let Some(mode) = next {
-                            *this.mode.lock().unwrap() = mode;
+                            *this
+                                .mode
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner()) = mode;
                             ui.set_app_manager_focus(0);
                         }
                         this.commit(&ui);
@@ -423,13 +515,18 @@ mod tests {
     }
 
     fn pairs(rows: &[Row]) -> Vec<(&str, &str)> {
-        rows.iter().map(|r| (r.label.as_str(), r.value.as_str())).collect()
+        rows.iter()
+            .map(|r| (r.label.as_str(), r.value.as_str()))
+            .collect()
     }
 
     #[test]
     fn hide_rows_list_every_app_and_toggle() {
         let mut settings = LauncherSettings::default();
-        assert_eq!(activate(&Mode::Hide, "a", 0, &mut settings), Outcome::Changed);
+        assert_eq!(
+            activate(&Mode::Hide, "a", 0, &mut settings),
+            Outcome::Changed
+        );
         assert_eq!(
             pairs(&rows(Mode::Hide, &apps(), &settings)),
             [("Alpha", "Hidden"), ("Beta", "Shown")]
@@ -463,7 +560,10 @@ mod tests {
     fn folder_flow_creates_fills_and_deletes() {
         let mut settings = LauncherSettings::default();
         assert!(submit("folder-new", " ", &mut settings).is_err());
-        assert_eq!(submit("folder-new", "Fun", &mut settings), Ok(Some(Mode::Folder(0))));
+        assert_eq!(
+            submit("folder-new", "Fun", &mut settings),
+            Ok(Some(Mode::Folder(0)))
+        );
         let mode = Mode::Folder(0);
         assert_eq!(activate(&mode, "b", 0, &mut settings), Outcome::Changed);
         let detail = rows(mode, &apps(), &settings);
@@ -481,10 +581,16 @@ mod tests {
             pairs(&rows(Mode::Folders, &apps(), &settings)),
             [("Create folder", ""), ("Fun", "1 app")]
         );
-        assert_eq!(activate(&Mode::Folders, "0", 0, &mut settings), Outcome::Open(mode));
+        assert_eq!(
+            activate(&Mode::Folders, "0", 0, &mut settings),
+            Outcome::Open(mode)
+        );
         assert_eq!(submit("folder-rename:0", "Joy", &mut settings), Ok(None));
         assert_eq!(settings.folders[0].name, "Joy");
-        assert_eq!(activate(&mode, "delete", 0, &mut settings), Outcome::Changed);
+        assert_eq!(
+            activate(&mode, "delete", 0, &mut settings),
+            Outcome::Changed
+        );
         assert!(settings.folders.is_empty());
         assert!(rows(mode, &apps(), &settings).is_empty());
     }

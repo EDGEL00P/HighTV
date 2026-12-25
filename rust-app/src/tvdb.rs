@@ -82,6 +82,14 @@ fn login_body(key: &str, pin: Option<&str>) -> String {
     body.to_string()
 }
 
+/// Validate a TVDB v4 API key (and optional subscriber PIN) by logging in.
+pub fn validate_key(key: &str, pin: Option<&str>, cfg: &RuntimeConfig) -> Result<(), String> {
+    let mut cfg = cfg.clone();
+    cfg.tvdb_key = Some(key.to_string());
+    cfg.tvdb_pin = pin.filter(|pin| !pin.is_empty()).map(str::to_string);
+    login(&cfg).map(|_| ())
+}
+
 /// Exchange the configured API key for a bearer token.
 pub fn login(cfg: &RuntimeConfig) -> Result<String, String> {
     let key = cfg
@@ -94,7 +102,7 @@ pub fn login(cfg: &RuntimeConfig) -> Result<String, String> {
         .header("Content-Type", "application/json")
         .body(login_body(key, cfg.tvdb_pin.as_deref()))
         .send()
-        .map_err(|error| format!("tvdb login request failed: {error}"))?
+        .map_err(|error| format!("tvdb login request failed: {}", error.without_url()))?
         .json_limited(home::MAX_JSON_BYTES)
         .map_err(|error| format!("tvdb login parse failed: {error}"))?;
     token(response)
@@ -112,7 +120,7 @@ pub fn artwork_for_imdb(cfg: &RuntimeConfig, imdb_id: &str) -> Result<String, St
         .bearer_auth(token)
         .send()
         .and_then(|response| response.error_for_status())
-        .map_err(|error| format!("tvdb search request failed: {error}"))?
+        .map_err(|error| format!("tvdb search request failed: {}", error.without_url()))?
         .json_limited(home::MAX_JSON_BYTES)
         .map_err(|error| format!("tvdb search parse failed: {error}"))?;
     Ok(first_image(response))
@@ -191,9 +199,16 @@ mod tests {
         let rows: Vec<_> = list.iter().map(|i| (i.title.as_str(), i.kind)).collect();
         assert_eq!(
             rows,
-            [("TVDB #5", "movie"), ("TVDB #5", "series"), ("TVDB #7", "series")]
+            [
+                ("TVDB #5", "movie"),
+                ("TVDB #5", "series"),
+                ("TVDB #7", "series")
+            ]
         );
-        assert!(list.iter().all(|i| i.imdb_id.is_none() && i.provider == "tvdb"));
+        assert!(
+            list.iter()
+                .all(|i| i.imdb_id.is_none() && i.provider == "tvdb")
+        );
         assert_eq!(parse_favorites(&response, 2).len(), 2);
     }
 
@@ -204,7 +219,10 @@ mod tests {
         )
         .unwrap();
         let list = parse_favorites(&response, 10);
-        assert_eq!((list[0].title.as_str(), list[0].year), ("The Matrix", Some(1999)));
+        assert_eq!(
+            (list[0].title.as_str(), list[0].year),
+            ("The Matrix", Some(1999))
+        );
 
         let wrapped = serde_json::from_str(r#"{"data":{"favorites":{"series":[3]}}}"#).unwrap();
         assert_eq!(parse_favorites(&wrapped, 10)[0].title, "TVDB #3");

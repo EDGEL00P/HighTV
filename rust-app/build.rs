@@ -5,6 +5,12 @@
 // .cargo/config.toml: cargo-apk2 sets its own RUSTFLAGS, and an env RUSTFLAGS
 // makes cargo ignore config-file rustflags (verified: the -L never reached the
 // linker). Build-script link directives are additive and cannot be overridden.
+//
+// The panic! sites below are deliberate build-time guards: there is no libmpv
+// for armeabi-v7a yet, so the build must fail loudly instead of producing a
+// broken APK. They never reach a user's device.
+#![allow(clippy::panic, clippy::expect_used, clippy::unwrap_used)]
+
 fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "android" {

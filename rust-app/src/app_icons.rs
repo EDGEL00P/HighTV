@@ -11,8 +11,8 @@ use std::sync::{Condvar, LazyLock, Mutex, Once};
 
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
-use crate::logos::{LogoCache, Lookup};
 use crate::AppWindow;
+use crate::logos::{LogoCache, Lookup};
 
 /// Decoded icons in memory (64 at 128 px is at most ~4 MB).
 const CACHE_CAPACITY: usize = 64;
@@ -63,17 +63,15 @@ fn apple_outline(w: f32, h: f32, radius: f32) -> Vec<(f32, f32)> {
     // corner (left edge -> top edge) and the BR corner (right edge -> bottom
     // edge) run against the generated edge-A -> edge-B direction.
     let corners = [
-        ((0.0, 0.0), (1.0, 1.0), true),   // top-left
-        ((w, 0.0), (-1.0, 1.0), false),   // top-right
-        ((w, h), (-1.0, -1.0), true),     // bottom-right
-        ((0.0, h), (1.0, -1.0), false),   // bottom-left
+        ((0.0, 0.0), (1.0, 1.0), true), // top-left
+        ((w, 0.0), (-1.0, 1.0), false), // top-right
+        ((w, h), (-1.0, -1.0), true),   // bottom-right
+        ((0.0, h), (1.0, -1.0), false), // bottom-left
     ];
     let mut poly = Vec::with_capacity(CURVE_STEPS * 3 * 4 + 4);
     for (corner, inward, reversed) in corners {
         // Local point in inward units -> pixel space.
-        let local = |(u, v): (f32, f32)| {
-            (corner.0 + inward.0 * u * r, corner.1 + inward.1 * v * r)
-        };
+        let local = |(u, v): (f32, f32)| (corner.0 + inward.0 * u * r, corner.1 + inward.1 * v * r);
         // Four segments: curve P0->P3, LINE P3->P4, curve P4->P7, curve
         // P7->P10 (indices into CORNER: start, cp1, cp2, end per segment).
         let segments: [(usize, usize, usize, usize, bool); 4] = [
@@ -177,27 +175,25 @@ pub fn get(
     package: &str,
     on_done: impl FnOnce(&AppWindow, Option<Image>) + Send + 'static,
 ) {
-    let mut state = STATE.lock().unwrap();
+    let mut state = STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let answer = if package.is_empty() {
         Lookup::Failed
     } else {
         state.cache.lookup(package)
     };
     let image = match answer {
-        Lookup::Hit(pixels) => match round_corners(&pixels) {
-            Ok(rounded) => Some(Image::from_rgba8(rounded)),
-            Err(err) => {
-                log::warn!("app_icons: {err}");
-                Some(Image::from_rgba8(pixels))
-            }
-        },
+        Lookup::Hit(pixels) => Some(Image::from_rgba8(pixels)),
         Lookup::Failed => None,
         Lookup::Miss => {
             if let Some(waiters) = state.pending.get_mut(package) {
                 waiters.push(Box::new(on_done));
                 return;
             }
-            state.pending.insert(package.to_string(), vec![Box::new(on_done)]);
+            state
+                .pending
+                .insert(package.to_string(), vec![Box::new(on_done)]);
             state.queue.push_back(Job {
                 package: package.to_string(),
                 ui,
@@ -244,17 +240,23 @@ fn start_workers() {
 fn work() {
     loop {
         let job = {
-            let mut state = STATE.lock().unwrap();
+            let mut state = STATE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             loop {
                 if let Some(job) = state.queue.pop_back() {
                     break job;
                 }
-                state = QUEUED.wait(state).unwrap();
+                state = QUEUED
+                    .wait(state)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
             }
         };
         let result = load(&job.package);
         let (pixels, waiters) = {
-            let mut state = STATE.lock().unwrap();
+            let mut state = STATE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let waiters = state.pending.remove(&job.package).unwrap_or_default();
             let pixels = match result {
                 Ok(pixels) => {
@@ -286,7 +288,16 @@ fn load(package: &str) -> Result<Pixels, String> {
     let png = fetch_png(package).ok_or("no icon drawable")?;
     // PNG decode through the shared limited reader (the icon bitmap is
     // created at ICON_PX in Java, so no downscale happens).
-    crate::logos::decode(&png, ICON_PX)
+    let pixels = crate::logos::decode(&png, ICON_PX)?;
+    // Mask on the worker (off the UI thread) so fresh and cached deliveries
+    // carry the same shape.
+    match round_corners(&pixels) {
+        Ok(rounded) => Ok(rounded),
+        Err(err) => {
+            log::warn!("app_icons: {err}");
+            Ok(pixels)
+        }
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -310,7 +321,9 @@ mod tests {
         if cfg!(target_os = "android") {
             return;
         }
-        let state = STATE.lock().unwrap();
+        let state = STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         assert!(state.queue.is_empty());
         assert!(state.pending.is_empty());
     }

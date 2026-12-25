@@ -11,11 +11,11 @@
 //! show its UI, so failures are logged and answered with an empty result.
 
 use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::sync::{Arc, RwLock};
 
 use jni::objects::{Global, JClass, JObject, JObjectArray, JString, JValue};
 use jni::sys::jobject;
-use jni::{jni_sig, jni_str, Env, JavaVM};
+use jni::{Env, JavaVM, jni_sig, jni_str};
 
 struct Bridge {
     vm: JavaVM,
@@ -26,7 +26,17 @@ struct Bridge {
 /// texts ~40 KB; this guards against an APK asset running the loop wild).
 const MAX_ASSET_BYTES: usize = 32 * 1024 * 1024;
 
-static BRIDGE: OnceLock<Bridge> = OnceLock::new();
+/// The Activity rebinds on recreation: `android_main` runs again on a fresh
+/// thread per Activity, so `init` replaces the stored bridge; callers hold
+/// their own `Arc` for the duration of a call.
+static BRIDGE: RwLock<Option<Arc<Bridge>>> = RwLock::new(None);
+
+fn bridge() -> Option<Arc<Bridge>> {
+    BRIDGE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
 
 /// Attach the current thread for one JNI operation and clear any pending Java
 /// exception on failure so subsequent bridge calls start from a clean JVM state.
@@ -53,8 +63,9 @@ fn jni_call<T>(
     })
 }
 
-/// Keep the VM and Activity for the process lifetime. Called on the
-/// `android_main` thread, which is the one the Activity object belongs to.
+/// Keep the VM and Activity, replacing any bridge left by a destroyed
+/// Activity. Called on the `android_main` thread, which is the one the
+/// Activity object belongs to.
 pub fn init(vm: *mut c_void, activity: *mut c_void) {
     // jni 0.22 from_raw is infallible (singleton JavaVM).
     let vm = unsafe { JavaVM::from_raw(vm.cast()) };
@@ -64,7 +75,13 @@ pub fn init(vm: *mut c_void, activity: *mut c_void) {
     });
     match result {
         Ok(activity) => {
-            let _ = BRIDGE.set(Bridge { vm, activity });
+            let previous = BRIDGE
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .replace(Arc::new(Bridge { vm, activity }));
+            if previous.is_some() {
+                log::info!("jni: bridge re-bound to the recreated activity");
+            }
         }
         Err(error) => log::warn!("jni: cannot hold the activity: {error}"),
     }
@@ -74,8 +91,8 @@ pub fn init(vm: *mut c_void, activity: *mut c_void) {
 /// (package, label) sorted by label. `Err` when the bridge is unavailable or
 /// the query itself fails, so the UI can tell an error from an empty TV.
 pub fn launcher_apps() -> Result<Vec<(String, String)>, String> {
-    let bridge = BRIDGE.get().ok_or("the JNI bridge is unavailable")?;
-    query_launcher_apps(bridge).map_err(|error| error.to_string())
+    let bridge = bridge().ok_or("the JNI bridge is unavailable")?;
+    query_launcher_apps(&bridge).map_err(|error| error.to_string())
 }
 
 fn query_launcher_apps(bridge: &Bridge) -> jni::errors::Result<Vec<(String, String)>> {
@@ -108,9 +125,7 @@ fn query_apps_in_frame(
             jni_sig!("(Ljava/lang/String;)V"),
             &[JValue::Object(&main)],
         )?;
-        let leanback = JObject::from(
-            env.new_string("android.intent.category.LEANBACK_LAUNCHER")?,
-        );
+        let leanback = JObject::from(env.new_string("android.intent.category.LEANBACK_LAUNCHER")?);
         env.call_method(
             &intent,
             jni_str!("addCategory"),
@@ -183,8 +198,8 @@ fn query_apps_in_frame(
 /// still returns the original — so config extras need a cold start
 /// (`adb shell am force-stop dev.hightv.tv` first).
 pub fn intent_extra(key: &str) -> Option<String> {
-    let bridge = BRIDGE.get()?;
-    match try_intent_extra(bridge, key) {
+    let bridge = bridge()?;
+    match try_intent_extra(&bridge, key) {
         Ok(value) => value,
         Err(error) => {
             log::warn!("jni: intent extra {key} failed: {error}");
@@ -226,8 +241,8 @@ fn try_intent_extra(bridge: &Bridge, key: &str) -> jni::errors::Result<Option<St
 
 /// The app's private files directory (writable, owned by this app).
 pub fn files_dir() -> Option<String> {
-    let bridge = BRIDGE.get()?;
-    match try_files_dir(bridge) {
+    let bridge = bridge()?;
+    match try_files_dir(&bridge) {
         Ok(path) => Some(path),
         Err(error) => {
             log::warn!("jni: files dir failed: {error}");
@@ -263,8 +278,8 @@ fn try_files_dir(bridge: &Bridge) -> jni::errors::Result<String> {
 /// The app's external files directory (`getExternalFilesDir(null)`), which
 /// the user can reach over USB or adb. `None` without shared storage.
 pub fn external_files_dir() -> Option<String> {
-    let bridge = BRIDGE.get()?;
-    match try_external_files_dir(bridge) {
+    let bridge = bridge()?;
+    match try_external_files_dir(&bridge) {
         Ok(path) => path,
         Err(error) => {
             log::warn!("jni: external files dir failed: {error}");
@@ -335,10 +350,10 @@ fn app_class<'local>(
 /// the Now Playing notification. Best-effort: `false` when the bridge or the
 /// service call fails (logged, never fatal to playback).
 pub fn playback_update(title: &str, playing: bool) -> bool {
-    let Some(bridge) = BRIDGE.get() else {
+    let Some(bridge) = bridge() else {
         return false;
     };
-    match try_playback_update(bridge, title, playing) {
+    match try_playback_update(&bridge, title, playing) {
         Ok(()) => true,
         Err(error) => {
             log::warn!("jni: playback update failed: {error}");
@@ -368,10 +383,10 @@ fn try_playback_update(bridge: &Bridge, title: &str, playing: bool) -> jni::erro
 
 /// Remove the Now Playing notification and release the MediaSession.
 pub fn playback_stop() {
-    let Some(bridge) = BRIDGE.get() else {
+    let Some(bridge) = bridge() else {
         return;
     };
-    if let Err(error) = try_playback_stop(bridge) {
+    if let Err(error) = try_playback_stop(&bridge) {
         log::warn!("jni: playback stop failed: {error}");
     }
 }
@@ -390,16 +405,15 @@ fn try_playback_stop(bridge: &Bridge) -> jni::errors::Result<()> {
     })
 }
 
-/// The device's UTC offset in seconds, from java.util.TimeZone.
-pub fn utc_offset_seconds() -> i64 {
-    let Some(bridge) = BRIDGE.get() else {
-        return 0;
-    };
-    match try_utc_offset(bridge) {
-        Ok(offset) => offset,
+/// The device's UTC offset in seconds, from java.util.TimeZone. `None` when
+/// the bridge or query fails, so callers can fall back to the IP timezone.
+pub fn utc_offset_seconds() -> Option<i64> {
+    let bridge = bridge()?;
+    match try_utc_offset(&bridge) {
+        Ok(offset) => Some(offset),
         Err(error) => {
             log::warn!("jni: utc offset failed: {error}");
-            0
+            None
         }
     }
 }
@@ -424,30 +438,154 @@ fn try_utc_offset(bridge: &Bridge) -> jni::errors::Result<i64> {
             .j()?;
         // getOffset returns milliseconds east of UTC for that instant (DST aware).
         let offset = env
-            .call_method(&zone, jni_str!("getOffset"), jni_sig!("(J)I"), &[
-                JValue::Long(millis),
-            ])?
+            .call_method(
+                &zone,
+                jni_str!("getOffset"),
+                jni_sig!("(J)I"),
+                &[JValue::Long(millis)],
+            )?
             .i()?;
         Ok((offset / 1000) as i64)
     })
 }
 
-/// (available, total) RAM in bytes (ActivityManager.MemoryInfo).
-pub fn ram_info() -> Option<(u64, u64)> {
-    let bridge = BRIDGE.get()?;
-    match try_ram_info(bridge) {
+/// The device locale's country code (uppercase ISO-3166, e.g. `AU`), or an
+/// empty string when unknown. Used as the initial holiday-greeting region
+/// before `ipwho.is` resolves; fat and rare, read once at startup.
+pub fn locale_country() -> String {
+    let Some(bridge) = bridge() else {
+        return String::new();
+    };
+    match try_locale_country(&bridge) {
+        Ok(country) => country,
+        Err(error) => {
+            log::warn!("jni: locale country failed: {error}");
+            String::new()
+        }
+    }
+}
+
+fn try_locale_country(bridge: &Bridge) -> jni::errors::Result<String> {
+    jni_call(&bridge.vm, |env| {
+        let locale = env
+            .call_static_method(
+                jni_str!("java/util/Locale"),
+                jni_str!("getDefault"),
+                jni_sig!("()Ljava/util/Locale;"),
+                &[],
+            )?
+            .l()?;
+        let country = env
+            .call_method(
+                &locale,
+                jni_str!("getCountry"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
+        if country.is_null() {
+            return Ok(String::new());
+        }
+        let country = JString::cast_local(env, country)?;
+        Ok(country.try_to_string(env)?.trim().to_ascii_uppercase())
+    })
+}
+
+/// Whether the device's system 12/24-hour clock setting is 24-hour
+/// (`android.text.format.DateFormat.is24HourFormat(Context)`). `None` when
+/// the bridge or call fails; callers keep a sensible default.
+pub fn is_24_hour_format() -> Option<bool> {
+    let bridge = bridge()?;
+    match try_is_24_hour_format(&bridge) {
         Ok(value) => Some(value),
         Err(error) => {
-            log::warn!("jni: ram info failed: {error}");
+            log::warn!("jni: 24-hour format query failed: {error}");
             None
         }
     }
 }
 
-fn try_ram_info(bridge: &Bridge) -> jni::errors::Result<(u64, u64)> {
+fn try_is_24_hour_format(bridge: &Bridge) -> jni::errors::Result<bool> {
     let activity = bridge.activity.as_obj();
     jni_call(&bridge.vm, |env| {
-        env.with_local_frame(8, |env| {
+        env.call_static_method(
+            jni_str!("android/text/format/DateFormat"),
+            jni_str!("is24HourFormat"),
+            jni_sig!("(Landroid/content/Context;)Z"),
+            &[JValue::Object(activity)],
+        )?
+        .z()
+    })
+}
+
+/// The system animator duration scale (`Settings.Global.ANIMATOR_DURATION_SCALE`):
+/// 1.0 = normal, 0.0 = animations removed ("Remove animations" accessibility
+/// setting or the developer-option scale). `None` when the bridge or query
+/// fails; callers keep normal motion.
+pub fn animator_duration_scale() -> Option<f32> {
+    let bridge = bridge()?;
+    match try_animator_duration_scale(&bridge) {
+        Ok(scale) => Some(scale),
+        Err(error) => {
+            log::warn!("jni: animator duration scale query failed: {error}");
+            None
+        }
+    }
+}
+
+fn try_animator_duration_scale(bridge: &Bridge) -> jni::errors::Result<f32> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        let resolver = env
+            .call_method(
+                activity,
+                jni_str!("getContentResolver"),
+                jni_sig!("()Landroid/content/ContentResolver;"),
+                &[],
+            )?
+            .l()?;
+        let key = JObject::from(env.new_string("animator_duration_scale")?);
+        env.call_static_method(
+            jni_str!("android/provider/Settings$Global"),
+            jni_str!("getFloat"),
+            jni_sig!("(Landroid/content/ContentResolver;Ljava/lang/String;F)F"),
+            &[
+                JValue::Object(&resolver),
+                JValue::Object(&key),
+                JValue::Float(1.0),
+            ],
+        )?
+        .f()
+    })
+}
+
+/// The system memory view (`ActivityManager.MemoryInfo`): available/total RAM,
+/// the system's low-memory threshold and its `lowMemory` flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryStatus {
+    pub avail_bytes: u64,
+    pub total_bytes: u64,
+    pub threshold_bytes: u64,
+    pub low: bool,
+}
+
+/// One `ActivityManager.MemoryInfo` read. `None` without the bridge or when
+/// the call fails (logged).
+pub fn memory_status() -> Option<MemoryStatus> {
+    let bridge = bridge()?;
+    match try_memory_status(&bridge) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            log::warn!("jni: memory status failed: {error}");
+            None
+        }
+    }
+}
+
+fn try_memory_status(bridge: &Bridge) -> jni::errors::Result<MemoryStatus> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(12, |env| {
             let service = env.new_string("activity")?;
             let manager = env
                 .call_method(
@@ -468,23 +606,39 @@ fn try_ram_info(bridge: &Bridge) -> jni::errors::Result<(u64, u64)> {
                 jni_sig!("(Landroid/app/ActivityManager$MemoryInfo;)V"),
                 &[JValue::Object(&info)],
             )?;
-            let free = env
+            let avail = env
                 .get_field(&info, jni_str!("availMem"), jni_sig!("J"))?
                 .j()?;
             let total = env
                 .get_field(&info, jni_str!("totalMem"), jni_sig!("J"))?
                 .j()?;
-            Ok((free.max(0) as u64, total.max(0) as u64))
+            let threshold = env
+                .get_field(&info, jni_str!("threshold"), jni_sig!("J"))?
+                .j()?;
+            let low = env
+                .get_field(&info, jni_str!("lowMemory"), jni_sig!("Z"))?
+                .z()?;
+            Ok(MemoryStatus {
+                avail_bytes: avail.max(0) as u64,
+                total_bytes: total.max(0) as u64,
+                threshold_bytes: threshold.max(0) as u64,
+                low,
+            })
         })
     })
+}
+
+/// (available, total) RAM in bytes (ActivityManager.MemoryInfo).
+pub fn ram_info() -> Option<(u64, u64)> {
+    memory_status().map(|status| (status.avail_bytes, status.total_bytes))
 }
 
 /// The device's Java heap budget in MB (ActivityManager.getMemoryClass).
 /// `None` when the bridge or the call fails; callers keep their defaults.
 /// Config uses this to scale the playlist/guide limits to the device.
 pub fn memory_class_mb() -> Option<i32> {
-    let bridge = BRIDGE.get()?;
-    match try_memory_class(bridge) {
+    let bridge = bridge()?;
+    match try_memory_class(&bridge) {
         Ok(value) => Some(value),
         Err(error) => {
             log::warn!("jni: memory class failed: {error}");
@@ -550,13 +704,28 @@ pub fn launch_zen_settings() -> bool {
 /// 2 wifi. Bit 4 (16) adds "connected but no validated internet" — the `!`
 /// badge.
 pub fn network_status() -> Option<i32> {
-    let bridge = BRIDGE.get()?;
-    match try_network_status(bridge) {
+    let bridge = bridge()?;
+    match try_network_status(&bridge) {
         Ok(code) => Some(code),
         Err(error) => {
             log::warn!("jni: network status failed: {error}");
             None
         }
+    }
+}
+
+/// `android.net.NetworkCapabilities` transport ids (2 is Bluetooth).
+const TRANSPORT_WIFI: i32 = 1;
+const TRANSPORT_ETHERNET: i32 = 3;
+
+/// Low bits of the status code: 1 ethernet, 2 wifi; `None` if neither.
+fn transport_kind(wifi: bool, ethernet: bool) -> Option<i32> {
+    if wifi {
+        Some(2)
+    } else if ethernet {
+        Some(1)
+    } else {
+        None
     }
 }
 
@@ -575,7 +744,12 @@ fn try_network_status(bridge: &Bridge) -> jni::errors::Result<i32> {
                 .l()?;
             // ConnectivityManager.getActiveNetwork() -> Network | null.
             let network = env
-                .call_method(&manager, jni_str!("getActiveNetwork"), jni_sig!("()Landroid/net/Network;"), &[])?
+                .call_method(
+                    &manager,
+                    jni_str!("getActiveNetwork"),
+                    jni_sig!("()Landroid/net/Network;"),
+                    &[],
+                )?
                 .l()?;
             if network.is_null() {
                 return Ok(0);
@@ -591,25 +765,36 @@ fn try_network_status(bridge: &Bridge) -> jni::errors::Result<i32> {
             if caps.is_null() {
                 return Ok(0);
             }
-            // hasTransport: TRANSPORT_WIFI = 1, TRANSPORT_ETHERNET = 2.
+            // hasTransport: TRANSPORT_WIFI = 1, TRANSPORT_ETHERNET = 3.
             let wifi = env
-                .call_method(&caps, jni_str!("hasTransport"), jni_sig!("(I)Z"), &[JValue::Int(1)])?
+                .call_method(
+                    &caps,
+                    jni_str!("hasTransport"),
+                    jni_sig!("(I)Z"),
+                    &[JValue::Int(TRANSPORT_WIFI)],
+                )?
                 .z()?;
             let ethernet = !wifi
                 && env
-                    .call_method(&caps, jni_str!("hasTransport"), jni_sig!("(I)Z"), &[JValue::Int(2)])?
+                    .call_method(
+                        &caps,
+                        jni_str!("hasTransport"),
+                        jni_sig!("(I)Z"),
+                        &[JValue::Int(TRANSPORT_ETHERNET)],
+                    )?
                     .z()?;
-            let kind = if wifi {
-                2
-            } else if ethernet {
-                1
-            } else {
+            let Some(kind) = transport_kind(wifi, ethernet) else {
                 return Ok(0);
             };
             // hasCapability: NET_CAPABILITY_VALIDATED = 16. Unset means
             // connected without confirmed internet (captive portal & co).
             let validated = env
-                .call_method(&caps, jni_str!("hasCapability"), jni_sig!("(I)Z"), &[JValue::Int(16)])?
+                .call_method(
+                    &caps,
+                    jni_str!("hasCapability"),
+                    jni_sig!("(I)Z"),
+                    &[JValue::Int(16)],
+                )?
                 .z()?;
             Ok(if validated { kind } else { kind | 16 })
         })
@@ -622,8 +807,8 @@ fn try_network_status(bridge: &Bridge) -> jni::errors::Result<i32> {
 /// a rejection there degrades to the plain on state — still real, just less
 /// specific.
 pub fn bluetooth_status() -> Option<i32> {
-    let bridge = BRIDGE.get()?;
-    let on = match try_bluetooth_on(bridge) {
+    let bridge = bridge()?;
+    let on = match try_bluetooth_on(&bridge) {
         Ok(state) => state?,
         Err(error) => {
             log::warn!("jni: bluetooth state failed: {error}");
@@ -633,10 +818,7 @@ pub fn bluetooth_status() -> Option<i32> {
     if on == 0 {
         return Some(0);
     }
-    let connected = match try_bluetooth_connected(bridge) {
-        Ok(connected) => connected,
-        Err(_) => false, // Android 12+ without BLUETOOTH_CONNECT: show "on".
-    };
+    let connected = try_bluetooth_connected(&bridge).unwrap_or_default();
     Some(if connected { 2 } else { 1 })
 }
 
@@ -659,12 +841,19 @@ fn try_bluetooth_on(bridge: &Bridge) -> jni::errors::Result<Option<i32>> {
                 return Ok(None);
             }
             let adapter = env
-                .call_method(&manager, jni_str!("getAdapter"), jni_sig!("()Landroid/bluetooth/BluetoothAdapter;"), &[])?
+                .call_method(
+                    &manager,
+                    jni_str!("getAdapter"),
+                    jni_sig!("()Landroid/bluetooth/BluetoothAdapter;"),
+                    &[],
+                )?
                 .l()?;
             if adapter.is_null() {
                 return Ok(None);
             }
-            let enabled = env.call_method(&adapter, jni_str!("isEnabled"), jni_sig!("()Z"), &[])?.z()?;
+            let enabled = env
+                .call_method(&adapter, jni_str!("isEnabled"), jni_sig!("()Z"), &[])?
+                .z()?;
             Ok(Some(if enabled { 1 } else { 0 }))
         })
     })
@@ -689,7 +878,12 @@ fn try_bluetooth_connected(bridge: &Bridge) -> jni::errors::Result<bool> {
                 return Ok(false);
             }
             let adapter = env
-                .call_method(&manager, jni_str!("getAdapter"), jni_sig!("()Landroid/bluetooth/BluetoothAdapter;"), &[])?
+                .call_method(
+                    &manager,
+                    jni_str!("getAdapter"),
+                    jni_sig!("()Landroid/bluetooth/BluetoothAdapter;"),
+                    &[],
+                )?
                 .l()?;
             if adapter.is_null() {
                 return Ok(false);
@@ -716,8 +910,8 @@ fn try_bluetooth_connected(bridge: &Bridge) -> jni::errors::Result<bool> {
 /// only RECEIVE casts (Chromecast built-in) expose no such route — the icon
 /// then stays hidden, which is the honest state. `None` = unknown (hidden).
 pub fn cast_active() -> Option<bool> {
-    let bridge = BRIDGE.get()?;
-    match try_cast_active(bridge) {
+    let bridge = bridge()?;
+    match try_cast_active(&bridge) {
         Ok(active) => Some(active),
         Err(error) => {
             log::warn!("jni: cast state failed: {error}");
@@ -735,7 +929,7 @@ fn try_cast_active(bridge: &Bridge) -> jni::errors::Result<bool> {
                     jni_str!("android/media/MediaRouter"),
                     jni_str!("getInstance"),
                     jni_sig!("(Landroid/content/Context;)Landroid/media/MediaRouter;"),
-                    &[JValue::Object(&activity)],
+                    &[JValue::Object(activity)],
                 )?
                 .l()?;
             // Read the constant instead of hardcoding it.
@@ -746,7 +940,13 @@ fn try_cast_active(bridge: &Bridge) -> jni::errors::Result<bool> {
                     jni_sig!("I"),
                 )?
                 .i()?;
-            env.call_method(&router, jni_str!("isRouteAvailable"), jni_sig!("(I)Z"), &[JValue::Int(route_type)])?.z()
+            env.call_method(
+                &router,
+                jni_str!("isRouteAvailable"),
+                jni_sig!("(I)Z"),
+                &[JValue::Int(route_type)],
+            )?
+            .z()
         })
     })
 }
@@ -757,8 +957,8 @@ fn try_cast_active(bridge: &Bridge) -> jni::errors::Result<bool> {
 /// speaker), so plugging in headphones visibly retargets the glyph.
 /// `None` without the bridge; an empty name when AudioDeviceInfo has none.
 pub fn audio_output() -> Option<(i32, String)> {
-    let bridge = BRIDGE.get()?;
-    match try_audio_output(bridge) {
+    let bridge = bridge()?;
+    match try_audio_output(&bridge) {
         Ok(value) => Some(value),
         Err(error) => {
             log::warn!("jni: audio output failed: {error}");
@@ -806,7 +1006,10 @@ fn try_audio_output(bridge: &Bridge) -> jni::errors::Result<(i32, String)> {
             let mut name = String::new();
             for i in 0..count {
                 let item = array.get_element(env, i)?;
-                let kind = classify(env.call_method(&item, jni_str!("getType"), jni_sig!("()I"), &[])?.i()?);
+                let kind = classify(
+                    env.call_method(&item, jni_str!("getType"), jni_sig!("()I"), &[])?
+                        .i()?,
+                );
                 if kind <= best {
                     continue;
                 }
@@ -820,7 +1023,12 @@ fn try_audio_output(bridge: &Bridge) -> jni::errors::Result<(i32, String)> {
                     )?
                     .l()?;
                 let text = env
-                    .call_method(&product, jni_str!("toString"), jni_sig!("()Ljava/lang/String;"), &[])?
+                    .call_method(
+                        &product,
+                        jni_str!("toString"),
+                        jni_sig!("()Ljava/lang/String;"),
+                        &[],
+                    )?
                     .l()?;
                 let name_string = JString::cast_local(env, text)?;
                 name = name_string.mutf8_chars(env)?.into();
@@ -834,8 +1042,8 @@ fn try_audio_output(bridge: &Bridge) -> jni::errors::Result<(i32, String)> {
 /// `delta` adjusts before reading: 0 just reads. `None` without the bridge
 /// (host builds) — the control panel degrades to an unavailable row.
 pub fn media_volume(delta: i32) -> Option<(i32, i32)> {
-    let bridge = BRIDGE.get()?;
-    match try_media_volume(bridge, delta) {
+    let bridge = bridge()?;
+    match try_media_volume(&bridge, delta) {
         Ok(value) => Some(value),
         Err(error) => {
             log::warn!("jni: media volume failed: {error}");
@@ -859,10 +1067,20 @@ fn try_media_volume(bridge: &Bridge, delta: i32) -> jni::errors::Result<(i32, i3
                 .l()?;
             let stream = JValue::Int(3); // AudioManager.STREAM_MUSIC
             let max = env
-                .call_method(&manager, jni_str!("getStreamMaxVolume"), jni_sig!("(I)I"), &[stream])?
+                .call_method(
+                    &manager,
+                    jni_str!("getStreamMaxVolume"),
+                    jni_sig!("(I)I"),
+                    &[stream],
+                )?
                 .i()?;
             let mut current = env
-                .call_method(&manager, jni_str!("getStreamVolume"), jni_sig!("(I)I"), &[stream])?
+                .call_method(
+                    &manager,
+                    jni_str!("getStreamVolume"),
+                    jni_sig!("(I)I"),
+                    &[stream],
+                )?
                 .i()?;
             if delta != 0 && max > 0 {
                 current = (current + delta).clamp(0, max);
@@ -879,10 +1097,10 @@ fn try_media_volume(bridge: &Bridge, delta: i32) -> jni::errors::Result<(i32, i3
 }
 
 fn start_settings(action: &str) -> bool {
-    let Some(bridge) = BRIDGE.get() else {
+    let Some(bridge) = bridge() else {
         return false;
     };
-    match try_start_settings(bridge, action) {
+    match try_start_settings(&bridge, action) {
         Ok(started) => started,
         Err(error) => {
             log::warn!("jni: {action} failed: {error}");
@@ -927,10 +1145,10 @@ fn try_start_settings(bridge: &Bridge, action: &str) -> jni::errors::Result<bool
 /// Store one boolean in the `hightv_flags` SharedPreferences, which the
 /// takeover service and boot receiver read.
 pub fn set_flag(name: &str, value: bool) {
-    let Some(bridge) = BRIDGE.get() else {
+    let Some(bridge) = bridge() else {
         return;
     };
-    if let Err(error) = try_set_flag(bridge, name, value) {
+    if let Err(error) = try_set_flag(&bridge, name, value) {
         log::warn!("jni: flag {name} failed: {error}");
     }
 }
@@ -973,8 +1191,8 @@ fn try_set_flag(bridge: &Bridge, name: &str, value: bool) -> jni::errors::Result
 /// Read a bundled asset (APK `assets/`) as a UTF-8 string. `None` when the
 /// bridge or the read fails — callers fall back to their other sources.
 pub fn read_asset(name: &str) -> Option<String> {
-    let bridge = BRIDGE.get()?;
-    match try_read_asset(bridge, name) {
+    let bridge = bridge()?;
+    match try_read_asset(&bridge, name) {
         Ok(value) => Some(value),
         Err(error) => {
             log::warn!("jni: asset {name} read failed: {error}");
@@ -1051,8 +1269,8 @@ fn try_read_asset(bridge: &Bridge, name: &str) -> jni::errors::Result<String> {
 /// and compressed to PNG in Java. `None` when the bridge, the package, or
 /// the draw/compress path fails (the UI keeps its text tile).
 pub fn app_icon_png(package: &str) -> Option<Vec<u8>> {
-    let bridge = BRIDGE.get()?;
-    match try_app_icon(bridge, package) {
+    let bridge = bridge()?;
+    match try_app_icon(&bridge, package) {
         Ok(value) => value,
         Err(error) => {
             log::warn!("jni: icon {package} failed: {error}");
@@ -1139,9 +1357,7 @@ fn try_app_icon(bridge: &Bridge, package: &str) -> jni::errors::Result<Option<Ve
             env.call_method(
                 &bitmap,
                 jni_str!("compress"),
-                jni_sig!(
-                    "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z"
-                ),
+                jni_sig!("(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z"),
                 &[
                     JValue::Object(&format),
                     JValue::Int(90),
@@ -1160,10 +1376,10 @@ fn try_app_icon(bridge: &Bridge, package: &str) -> jni::errors::Result<Option<Ve
 /// Start an app by package name. `false` when it is not installed or has no
 /// launcher intent; errors are logged, never thrown into the UI.
 pub fn launch(package: &str) -> bool {
-    let Some(bridge) = BRIDGE.get() else {
+    let Some(bridge) = bridge() else {
         return false;
     };
-    match try_launch(bridge, package) {
+    match try_launch(&bridge, package) {
         Ok(started) => started,
         Err(error) => {
             log::warn!("jni: launching {package} failed: {error}");
@@ -1192,9 +1408,7 @@ fn try_launch(bridge: &Bridge, package: &str) -> jni::errors::Result<bool> {
             jni_sig!("(Ljava/lang/String;)V"),
             &[JValue::Object(&main)],
         )?;
-        let leanback = JObject::from(
-            env.new_string("android.intent.category.LEANBACK_LAUNCHER")?,
-        );
+        let leanback = JObject::from(env.new_string("android.intent.category.LEANBACK_LAUNCHER")?);
         env.call_method(
             &intent,
             jni_str!("addCategory"),
@@ -1207,6 +1421,24 @@ fn try_launch(bridge: &Bridge, package: &str) -> jni::errors::Result<bool> {
             jni_str!("setPackage"),
             jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"),
             &[JValue::Object(&name)],
+        )?;
+
+        // Starting an activity from a NativeActivity context needs NEW_TASK,
+        // mirroring try_start_settings. Without it some OEM TV builds reject
+        // the launch with "Calling startActivity() from outside of an Activity
+        // context requires the FLAG_ACTIVITY_NEW_TASK flag."
+        let flag = env
+            .get_static_field(
+                jni_str!("android/content/Intent"),
+                jni_str!("FLAG_ACTIVITY_NEW_TASK"),
+                jni_sig!("I"),
+            )?
+            .i()?;
+        env.call_method(
+            &intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(flag)],
         )?;
 
         let resolved = env.call_method(
@@ -1240,13 +1472,8 @@ fn try_launch(bridge: &Bridge, package: &str) -> jni::errors::Result<bool> {
             ],
         )?;
 
-        let launch = env.new_object(
-            jni_str!("android/content/Intent"),
-            jni_sig!("(Landroid/content/Intent;)V"),
-            &[JValue::Object(&intent)],
-        )?;
         env.call_method(
-            &launch,
+            &intent,
             jni_str!("setComponent"),
             jni_sig!("(Landroid/content/ComponentName;)Landroid/content/Intent;"),
             &[JValue::Object(&component)],
@@ -1255,7 +1482,7 @@ fn try_launch(bridge: &Bridge, package: &str) -> jni::errors::Result<bool> {
             activity,
             jni_str!("startActivity"),
             jni_sig!("(Landroid/content/Intent;)V"),
-            &[JValue::Object(&launch)],
+            &[JValue::Object(&intent)],
         )?;
         Ok(true)
     })
@@ -1274,8 +1501,8 @@ pub struct WifiStatus {
 }
 
 pub fn wifi_status() -> Option<WifiStatus> {
-    let bridge = BRIDGE.get()?;
-    match try_wifi_status(bridge) {
+    let bridge = bridge()?;
+    match try_wifi_status(&bridge) {
         Ok(status) => status,
         Err(error) => {
             log::warn!("jni: wifi status failed: {error}");
@@ -1374,8 +1601,8 @@ fn wifi_enabled(env: &mut Env<'_>, activity: &JObject<'_>) -> jni::errors::Resul
 }
 
 pub fn zen_mode_enabled() -> Option<bool> {
-    let bridge = BRIDGE.get()?;
-    match try_zen_mode_enabled(bridge) {
+    let bridge = bridge()?;
+    match try_zen_mode_enabled(&bridge) {
         Ok(value) => Some(value),
         Err(error) => {
             log::warn!("jni: zen mode failed: {error}");
@@ -1423,8 +1650,8 @@ fn try_zen_mode_enabled(bridge: &Bridge) -> jni::errors::Result<bool> {
 }
 
 pub fn battery_status() -> Option<(i32, bool)> {
-    let bridge = BRIDGE.get()?;
-    match try_battery_status(bridge) {
+    let bridge = bridge()?;
+    match try_battery_status(&bridge) {
         Ok(value) => value,
         Err(error) => {
             log::warn!("jni: battery status failed: {error}");
@@ -1493,4 +1720,25 @@ fn try_battery_status(bridge: &Bridge) -> jni::errors::Result<Option<(i32, bool)
             Ok(Some((level_pct.clamp(0, 100), charging)))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transport_ids_match_android_network_capabilities() {
+        // android.net.NetworkCapabilities: TRANSPORT_WIFI = 1,
+        // TRANSPORT_ETHERNET = 3 (2 is TRANSPORT_BLUETOOTH).
+        assert_eq!(TRANSPORT_WIFI, 1);
+        assert_eq!(TRANSPORT_ETHERNET, 3);
+    }
+
+    #[test]
+    fn transport_kind_maps_ethernet_and_wifi_bits() {
+        assert_eq!(transport_kind(false, true), Some(1));
+        assert_eq!(transport_kind(true, false), Some(2));
+        assert_eq!(transport_kind(false, false), None);
+        assert_eq!(transport_kind(true, true), Some(2));
+    }
 }

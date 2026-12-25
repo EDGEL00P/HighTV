@@ -98,7 +98,9 @@ pub fn parse(text: &str) -> Playlist {
             if !group.is_empty() {
                 last_group = group.to_string();
                 if let Some(entry) = pending.as_mut() {
-                    entry.attrs.insert("group-title".to_string(), group.to_string());
+                    entry
+                        .attrs
+                        .insert("group-title".to_string(), group.to_string());
                 }
             }
         } else if upper.starts_with("#EXTVLCOPT:") {
@@ -169,7 +171,11 @@ pub fn parse(text: &str) -> Playlist {
                 user_agent,
                 referrer,
                 catchup_days: catchup_days(&entry.attrs),
-                catchup_source: entry.attrs.get("catchup-source").filter(|source| !source.is_empty()).cloned(),
+                catchup_source: entry
+                    .attrs
+                    .get("catchup-source")
+                    .filter(|source| !source.is_empty())
+                    .cloned(),
                 name,
             });
             headers = (String::new(), String::new());
@@ -185,10 +191,19 @@ pub fn parse(text: &str) -> Playlist {
 fn catchup_days(attrs: &HashMap<String, String>) -> Option<u32> {
     let advertised = attrs.get("catchup-days").and_then(|value| {
         let value = value.trim();
-        let end = value.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(value.len());
+        let end = value
+            .find(|ch: char| !ch.is_ascii_digit())
+            .unwrap_or(value.len());
         value[..end].parse::<u32>().ok()
     });
-    advertised.or_else(|| attrs.get("catchup")?.trim().parse::<u32>().ok().filter(|&days| days > 1))
+    advertised.or_else(|| {
+        attrs
+            .get("catchup")?
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|&days| days > 1)
+    })
 }
 
 /// `#EXTINF:-1 key="v, w" …,Display Name` - the title starts after the first
@@ -232,7 +247,10 @@ fn attributes(line: &str) -> HashMap<String, String> {
             break;
         };
         let end = offset + 2 + end_offset;
-        out.insert(line[start..offset].to_ascii_lowercase(), line[offset + 2..end].to_string());
+        out.insert(
+            line[start..offset].to_ascii_lowercase(),
+            line[offset + 2..end].to_string(),
+        );
         from = end + 1;
     }
     out
@@ -263,7 +281,9 @@ fn guide_urls(header: &HashMap<String, String>) -> Vec<String> {
         for part in value.split(',') {
             let part = part.trim();
             let lower = part.to_ascii_lowercase();
-            if (lower.starts_with("http://") || lower.starts_with("https://")) && !out.iter().any(|url| url == part) {
+            if (lower.starts_with("http://") || lower.starts_with("https://"))
+                && !out.iter().any(|url| url == part)
+            {
                 out.push(part.to_string());
             }
         }
@@ -295,7 +315,11 @@ fn unquote(value: &str) -> String {
     let value = value
         .strip_prefix('"')
         .and_then(|inner| inner.strip_suffix('"'))
-        .or_else(|| value.strip_prefix('\'').and_then(|inner| inner.strip_suffix('\'')))
+        .or_else(|| {
+            value
+                .strip_prefix('\'')
+                .and_then(|inner| inner.strip_suffix('\''))
+        })
         .unwrap_or(value);
     value.trim().to_string()
 }
@@ -351,9 +375,22 @@ fn is_stream_url(line: &str) -> bool {
 /// The tab a link belongs to: Xtream movie/series folders and video file
 /// extensions are on demand, everything else is live TV.
 fn classify(url: &str, name: &str) -> &'static str {
-    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
-    let query = url.split_once('?').map(|(_, rest)| rest.to_ascii_lowercase()).unwrap_or_default();
-    let extension = path.rsplit('/').next().unwrap_or("").rsplit('.').next().unwrap_or("");
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    let query = url
+        .split_once('?')
+        .map(|(_, rest)| rest.to_ascii_lowercase())
+        .unwrap_or_default();
+    let extension = path
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .rsplit('.')
+        .next()
+        .unwrap_or("");
     let movie_extension = matches!(
         extension,
         "mp4" | "mkv" | "avi" | "mov" | "m4v" | "wmv" | "flv" | "webm" | "mpg" | "mpeg"
@@ -361,7 +398,11 @@ fn classify(url: &str, name: &str) -> &'static str {
     if query.contains("type=series") || path.contains("/series/") {
         return "series";
     }
-    if path.contains("/movie/") || query.contains("type=movie") || query.contains("type=vod") || movie_extension {
+    if path.contains("/movie/")
+        || query.contains("type=movie")
+        || query.contains("type=vod")
+        || movie_extension
+    {
         return "movie";
     }
     if has_episode_marker(name) {
@@ -384,7 +425,11 @@ fn has_episode_marker(name: &str) -> bool {
             while end < bytes.len() && bytes[end] == b' ' {
                 end += 1;
             }
-            if end < bytes.len() && bytes[end] == b'e' && end + 1 < bytes.len() && bytes[end + 1].is_ascii_digit() {
+            if end < bytes.len()
+                && bytes[end] == b'e'
+                && end + 1 < bytes.len()
+                && bytes[end + 1].is_ascii_digit()
+            {
                 return true;
             }
         }
@@ -393,7 +438,11 @@ fn has_episode_marker(name: &str) -> bool {
             while end < bytes.len() && bytes[end].is_ascii_digit() {
                 end += 1;
             }
-            if end < bytes.len() && bytes[end] == b'x' && end + 1 < bytes.len() && bytes[end + 1].is_ascii_digit() {
+            if end < bytes.len()
+                && bytes[end] == b'x'
+                && end + 1 < bytes.len()
+                && bytes[end + 1].is_ascii_digit()
+            {
                 return true;
             }
         }
@@ -440,7 +489,13 @@ http://streams.example/movie/film.mp4
     #[test]
     fn the_header_names_the_guides() {
         let playlist = parse(PLAYLIST);
-        assert_eq!(playlist.guides, vec!["https://guide.example/one.xml", "https://guide.example/two.xml"]);
+        assert_eq!(
+            playlist.guides,
+            vec![
+                "https://guide.example/one.xml",
+                "https://guide.example/two.xml"
+            ]
+        );
     }
 
     #[test]
@@ -459,7 +514,8 @@ http://streams.example/movie/film.mp4
 
     #[test]
     fn bare_url_lists_become_channels() {
-        let channels = parse("#EXTM3U\nhttp://example/one.m3u8\nhttp://example/two.m3u8\n").channels;
+        let channels =
+            parse("#EXTM3U\nhttp://example/one.m3u8\nhttp://example/two.m3u8\n").channels;
         assert_eq!(channels.len(), 2);
         assert_eq!(channels[0].name, "Channel 1");
         assert_eq!(channels[1].group, "Other");
@@ -485,14 +541,18 @@ http://streams.example/movie/film.mp4
 
     #[test]
     fn broken_entries_are_skipped() {
-        let channels = parse("#EXTM3U\n#EXTINF:-1,No URL\n#EXTINF:-1,Good\nhttp://example/ok\nnot-a-url\n").channels;
+        let channels =
+            parse("#EXTM3U\n#EXTINF:-1,No URL\n#EXTINF:-1,Good\nhttp://example/ok\nnot-a-url\n")
+                .channels;
         assert_eq!(channels.len(), 1);
         assert_eq!(channels[0].name, "Good");
     }
 
     #[test]
     fn a_bom_does_not_hide_the_first_line() {
-        let playlist = parse("\u{feff}#EXTM3U url-tvg=\"https://guide.example/x.xml\"\n#EXTINF:-1,One\nhttp://example/1\n");
+        let playlist = parse(
+            "\u{feff}#EXTM3U url-tvg=\"https://guide.example/x.xml\"\n#EXTINF:-1,One\nhttp://example/1\n",
+        );
         assert_eq!(playlist.guides.len(), 1);
         assert_eq!(playlist.channels.len(), 1);
     }
@@ -510,7 +570,10 @@ http://streams.example/movie/film.mp4
         let text = "#EXTM3U\n#EXTINF:-1 catchup=\"1\" catchup-days=\"3\" catchup-source=\"http://example/c${start}+${end}\",Archive\nhttp://example/a\n#EXTINF:-1 catchup=\"7\",Depth In Flag\nhttp://example/b\n";
         let channels = parse(text).channels;
         assert_eq!(channels[0].catchup_days, Some(3));
-        assert_eq!(channels[0].catchup_source.as_deref(), Some("http://example/c${start}+${end}"));
+        assert_eq!(
+            channels[0].catchup_source.as_deref(),
+            Some("http://example/c${start}+${end}")
+        );
         assert_eq!(channels[1].catchup_days, Some(7));
         assert_eq!(channels[1].catchup_source, None);
     }

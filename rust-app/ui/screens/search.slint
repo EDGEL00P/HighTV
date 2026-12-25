@@ -17,6 +17,7 @@ export component SearchScreen inherits FocusScope {
     in property <[string]> history;
 
     callback search-key(string);
+    callback search-request();
     callback retry();
     callback open(string, string);
     callback back();
@@ -50,7 +51,7 @@ export component SearchScreen inherits FocusScope {
         clock-text: root.clock-text;
         query <=> root.query;
         key(key) => { root.search-key(key); }
-        request => { }
+        request => { root.search-request(); }
         retry => { root.retry(); }
         open(index) => {
             if (index < root.results.length) {

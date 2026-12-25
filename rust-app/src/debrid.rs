@@ -1,19 +1,25 @@
 //! Debrid resolution through Premiumize, TorBox or Real-Debrid (thin REST, no
 //! SDK).
 //!
-//! Both turn a magnet link into a direct URL the player can open: add the
-//! magnet, poll until the service has the files, request a download link.
+//! All three turn a magnet link into a direct URL the player can open: add
+//! the magnet, poll until the service has the files, request a download link.
 //! All calls block; run them off the UI thread.
 //!
+//! Contracts verified 2026-12-25 against the live API docs: TorBox
+//! `createtorrent` takes multipart/form-data; Real-Debrid and Premiumize use
+//! `Authorization: Bearer <key>` (Premiumize `apikey`/`pin` query params are
+//! legacy); Premiumize's magnet submit is `/api/transfer/create` with `src`
+//! (the old `/api/torrent/create` route now serves a 404 HTML page).
+//!
 //! Request URLs are stripped from transport errors because TorBox's
-//! `requestdl` and every Premiumize GET carry the API key in the query string.
+//! `requestdl` carries the API key in the query string.
 
 use std::time::Duration;
 
 use reqwest::blocking::{RequestBuilder, Response};
 use serde::Deserialize;
 
-use crate::config::{RuntimeConfig, DEBRID_MAX_POLLS, DEBRID_POLL_DELAY_MS};
+use crate::config::{DEBRID_MAX_POLLS, DEBRID_POLL_DELAY_MS, RuntimeConfig};
 use crate::home;
 use crate::home::JsonLimited as _;
 
@@ -142,7 +148,8 @@ pub fn torbox_resolve(cfg: &RuntimeConfig, magnet: &str) -> Result<String, Strin
     let client = home::client()?;
     let api = format!("{}/v1/api/torrents", cfg.debrid_base_url);
 
-    let created: TorBoxCreated = torbox_data(post_form(
+    // TorBox create endpoints require multipart/form-data, not urlencoded.
+    let created: TorBoxCreated = torbox_data(post_multipart(
         client.post(format!("{api}/createtorrent")).bearer_auth(key),
         "magnet",
         magnet,
@@ -208,7 +215,7 @@ pub fn realdebrid_resolve(cfg: &RuntimeConfig, magnet: &str) -> Result<String, S
             }
             // Only valid once the magnet has been converted; answers 204.
             "waiting_files_selection" => {
-                send(post_form(
+                rd_send(post_form(
                     client
                         .post(format!("{api}/torrents/selectFiles/{id}"))
                         .bearer_auth(key),
@@ -227,6 +234,40 @@ pub fn realdebrid_resolve(cfg: &RuntimeConfig, magnet: &str) -> Result<String, S
     Err(format!(
         "realdebrid: torrent not ready after {DEBRID_MAX_POLLS} polls"
     ))
+}
+
+/// The signed-in Real-Debrid account.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RealDebridAccount {
+    pub username: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RdUser {
+    #[serde(default)]
+    username: Option<String>,
+}
+
+/// Error body Real-Debrid sends with a non-2xx response (`bad_token`, ...).
+#[derive(Debug, Deserialize)]
+struct RdError {
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    error_description: Option<String>,
+}
+
+/// Validate a Real-Debrid API token against `/rest/1.0/user`. The error body
+/// is read so Real-Debrid's own `bad_token` error reaches the user.
+pub fn realdebrid_account(token: &str, cfg: &RuntimeConfig) -> Result<RealDebridAccount, String> {
+    let user: RdUser = rd_json(
+        home::client()?
+            .get(format!("{}/rest/1.0/user", cfg.rd_base_url))
+            .bearer_auth(token),
+    )?;
+    Ok(RealDebridAccount {
+        username: user.username,
+    })
 }
 
 /// The signed-in Premiumize account.
@@ -281,12 +322,8 @@ struct PmItem {
 
 /// Validate a Premiumize API key and read the account behind it.
 pub fn premiumize_account(key: &str, cfg: &RuntimeConfig) -> Result<PremiumizeAccount, String> {
-    let url = format!(
-        "{}/api/account/info?apikey={}",
-        cfg.premiumize_base_url,
-        home::encode_query(key)
-    );
-    let info: PmAccountInfo = premiumize_call(home::client()?.get(url))?;
+    let url = format!("{}/api/account/info", cfg.premiumize_base_url);
+    let info: PmAccountInfo = premiumize_call(home::client()?.get(url).bearer_auth(key))?;
     Ok(PremiumizeAccount {
         premium: premium_active(info.premium_until.as_ref(), home::now_seconds() as f64),
     })
@@ -304,23 +341,23 @@ pub fn premiumize_resolve(cfg: &RuntimeConfig, magnet: &str) -> Result<String, S
 fn premiumize_fetch(cfg: &RuntimeConfig, key: &str, magnet: &str) -> Result<String, String> {
     let client = home::client()?;
     let api = format!("{}/api", cfg.premiumize_base_url);
-    let key = home::encode_query(key);
 
     let created: PmCreated = premiumize_call(
         client
-            .post(format!("{api}/torrent/create"))
+            .post(format!("{api}/transfer/create"))
+            .bearer_auth(key)
             .header("content-type", "application/x-www-form-urlencoded")
-            .body(format!("apikey={key}&url={}", home::encode_query(magnet))),
+            .body(format!("src={}", home::encode_query(magnet))),
     )?;
 
     for _ in 0..DEBRID_MAX_POLLS {
         let list: PmTransfers =
-            premiumize_call(client.get(format!("{api}/transfer/list?apikey={key}")))?;
+            premiumize_call(client.get(format!("{api}/transfer/list")).bearer_auth(key))?;
         if let Some(folder) = finished_folder(&list, &created.id)? {
             let listing: PmFolder = premiumize_call(client.get(format!(
-                "{api}/folder/list?apikey={key}&id={}",
+                "{api}/folder/list?id={}",
                 home::encode_query(&folder)
-            )))?;
+            )).bearer_auth(key))?;
             return largest_link(listing).ok_or_else(|| "no playable file".to_string());
         }
         sleep_between_polls();
@@ -373,12 +410,15 @@ fn finished_folder(list: &PmTransfers, id: &str) -> Result<Option<String>, Strin
         return Ok(None);
     };
     match transfer.status.as_str() {
-        "finished" => transfer
+        // Seeding means the torrent finished downloading and is available.
+        "finished" | "seeding" => transfer
             .folder_id
             .clone()
             .map(Some)
             .ok_or_else(|| "finished transfer has no folder".to_string()),
-        "failed" | "error" => Err(format!("transfer status {}", transfer.status)),
+        "failed" | "error" | "banned" | "deleted" | "timeout" => {
+            Err(format!("transfer status {}", transfer.status))
+        }
         _ => Ok(None),
     }
 }
@@ -387,7 +427,10 @@ fn finished_folder(list: &PmTransfers, id: &str) -> Result<Option<String>, Strin
 fn largest_link(folder: PmFolder) -> Option<String> {
     let mut best: Option<(u64, String)> = None;
     for item in folder.content {
-        let Some(link) = item.link.filter(|link| item.kind == "file" && !link.is_empty()) else {
+        let Some(link) = item
+            .link
+            .filter(|link| item.kind == "file" && !link.is_empty())
+        else {
             continue;
         };
         let size = match item.size {
@@ -449,6 +492,23 @@ fn post_form(request: RequestBuilder, field: &str, value: &str) -> RequestBuilde
         .body(format!("{field}={}", home::encode_query(value)))
 }
 
+/// One-field multipart/form-data body and its content type. TorBox's create
+/// endpoint documents multipart/form-data only, and reqwest's `multipart`
+/// feature is not enabled, so the envelope is built by hand.
+fn multipart_body(field: &str, value: &str) -> (String, String) {
+    const BOUNDARY: &str = "----HighTVBoundary7MA4YWxkTrZu0gW";
+    let content_type = format!("multipart/form-data; boundary={BOUNDARY}");
+    let body = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n--{BOUNDARY}--\r\n"
+    );
+    (content_type, body)
+}
+
+fn post_multipart(request: RequestBuilder, field: &str, value: &str) -> RequestBuilder {
+    let (content_type, body) = multipart_body(field, value);
+    request.header("content-type", content_type).body(body)
+}
+
 /// Send, turning transport failures and non-2xx statuses into errors.
 fn send(request: RequestBuilder) -> Result<Response, String> {
     request
@@ -457,8 +517,27 @@ fn send(request: RequestBuilder) -> Result<Response, String> {
         .map_err(|error| error.without_url().to_string())
 }
 
+/// Send a Real-Debrid request. A non-2xx status reads Real-Debrid's error
+/// body so its message (`bad_token`, `unavailable_file`, ...) reaches the user.
+fn rd_send(request: RequestBuilder) -> Result<Response, String> {
+    let response = request
+        .send()
+        .map_err(|error| error.without_url().to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    match response.json_limited::<RdError>(home::MAX_JSON_BYTES) {
+        Ok(body) => Err(body
+            .error_description
+            .or(body.error)
+            .unwrap_or_else(|| format!("HTTP {status}"))),
+        Err(_) => Err(format!("HTTP {status}")),
+    }
+}
+
 fn rd_json<T: serde::de::DeserializeOwned>(request: RequestBuilder) -> Result<T, String> {
-    send(request)
+    rd_send(request)
         .and_then(|response| response.json_limited(home::MAX_JSON_BYTES))
         .map_err(|error| format!("realdebrid: {error}"))
 }
@@ -541,7 +620,10 @@ mod tests {
     fn torbox_account_reads_the_plan() {
         // Synthetic: the success shape is pending live verification.
         for (body, plan) in [
-            (r#"{"success":true,"data":{"plan":"Pro","email":"a@b.c"}}"#, Some("Pro")),
+            (
+                r#"{"success":true,"data":{"plan":"Pro","email":"a@b.c"}}"#,
+                Some("Pro"),
+            ),
             (r#"{"success":true,"data":{"plan":2}}"#, Some("2")),
             (r#"{"success":true,"data":{}}"#, None),
         ] {
@@ -568,13 +650,20 @@ mod tests {
         // ASSUMED shape, pending live probe.
         for (body, premium) in [
             (r#"{"status":"success","premium_until":2000}"#, true),
-            (r#"{"status":"success","premium_until":"2000","user_id":7}"#, true),
+            (
+                r#"{"status":"success","premium_until":"2000","user_id":7}"#,
+                true,
+            ),
             (r#"{"status":"success","premium_until":500}"#, false),
             (r#"{"status":"success","premium_until":false}"#, false),
             (r#"{"status":"success"}"#, false),
         ] {
             let info: PmAccountInfo = premiumize_body(body).expect("account");
-            assert_eq!(premium_active(info.premium_until.as_ref(), 1000.0), premium, "{body}");
+            assert_eq!(
+                premium_active(info.premium_until.as_ref(), 1000.0),
+                premium,
+                "{body}"
+            );
         }
     }
 
@@ -588,14 +677,32 @@ mod tests {
                 {"id":"T1","status":"finished","folder_id":"F1"},
                 {"id":"T2","status":"running","folder_id":null},
                 {"id":"T3","status":"failed"},
-                {"id":"T4","status":"error"}]}"#,
+                {"id":"T4","status":"error"},
+                {"id":"T5","status":"seeding","folder_id":"F5"},
+                {"id":"T6","status":"banned"}]}"#,
         )
         .expect("list");
-        assert_eq!(finished_folder(&list, &created.id), Ok(Some("F1".to_string())));
+        assert_eq!(
+            finished_folder(&list, &created.id),
+            Ok(Some("F1".to_string()))
+        );
         assert_eq!(finished_folder(&list, "T2"), Ok(None));
         assert_eq!(finished_folder(&list, "missing"), Ok(None));
         assert!(finished_folder(&list, "T3").is_err());
         assert!(finished_folder(&list, "T4").is_err());
+        assert_eq!(finished_folder(&list, "T5"), Ok(Some("F5".to_string())));
+        assert!(finished_folder(&list, "T6").is_err());
+    }
+
+    #[test]
+    fn torbox_create_body_is_multipart_with_the_magnet_field() {
+        let (content_type, body) = multipart_body("magnet", MAGNET);
+        assert!(content_type.starts_with("multipart/form-data; boundary="));
+        let boundary = content_type.split("boundary=").nth(1).expect("boundary");
+        assert!(body.starts_with(&format!("--{boundary}\r\n")));
+        assert!(body.contains("Content-Disposition: form-data; name=\"magnet\"\r\n\r\n"));
+        assert!(body.contains(MAGNET));
+        assert!(body.ends_with(&format!("\r\n--{boundary}--\r\n")));
     }
 
     #[test]
@@ -615,7 +722,10 @@ mod tests {
                 {"type":"file","link":"https://x/first"},{"type":"file","link":"https://x/second"}]}"#,
         )
         .expect("folder");
-        assert_eq!(largest_link(unsized_files).as_deref(), Some("https://x/first"));
+        assert_eq!(
+            largest_link(unsized_files).as_deref(),
+            Some("https://x/first")
+        );
     }
 
     #[test]

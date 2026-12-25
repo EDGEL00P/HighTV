@@ -13,6 +13,7 @@
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
 import { Backdrop } from "../components/backdrop.slint";
+import { FocusHalo } from "../components/focus.slint";
 import { RetryPill, SkeletonRow } from "../components/state.slint";
 import { HintBar, ClockMark } from "../components/chrome.slint";
 
@@ -50,29 +51,31 @@ component ProgramBlock inherits Rectangle {
 
     background: transparent;
 
-    // Orange focus glow: layered rectangles, never drop-shadow (the GPU
-    // offscreen layer costs +34 MB PSS on the 2019 box).
-    if root.focused: Rectangle {
-        x: -Tokens.block-glow-inset;
-        y: -Tokens.block-glow-inset;
-        width: parent.width + 2 * Tokens.block-glow-inset;
-        height: parent.height + 2 * Tokens.block-glow-inset;
-        border-radius: Tokens.block-glow-radius;
-        background: Palette.accent-halo-fill;
-        border-width: 2px;
-        border-color: Palette.accent-halo-rim;
+    // Shared tvOS focus halo (white ring + soft halo, no drop-shadow layer).
+    FocusHalo {
+        content-width: parent.width;
+        content-height: parent.height;
+        scale: 1.0;
+        focused: root.focused;
+        halo-radius: Tokens.radius-md;
     }
 
     card := Rectangle {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
+        // Focus lift: the card grows 2px on every side (the tvOS peek),
+        // staying inside the halo ring.
+        x: root.focused ? -2px : 0px;
+        y: root.focused ? -2px : 0px;
+        width: root.focused ? parent.width + 4px : parent.width;
+        height: root.focused ? parent.height + 4px : parent.height;
+        animate x { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate y { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate width { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
+        animate height { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; easing: ease-out; }
         border-radius: Tokens.radius-md;
         background: root.focused ? Palette.surface-raised
             : (root.program.live ? Palette.surface : Palette.surface-sunken);
         border-width: root.focused ? Tokens.focus-ring-width : 1px;
-        border-color: root.focused ? Palette.accent
+        border-color: root.focused ? Palette.focus-ring
             : (root.program.live ? Palette.accent-deep : Palette.outline);
         animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
 
@@ -98,9 +101,9 @@ component ProgramBlock inherits Rectangle {
             width: max(0px, parent.width - Tokens.space-3 - Tokens.space-2);
             height: Tokens.block-title-height;
             text: root.program.title;
-            color: Palette.on-surface;
+            color: root.focused ? Palette.on-surface : Palette.on-surface-dim;
             font-size: Tokens.type-label;
-            font-weight: root.focused ? Tokens.weight-bold : Tokens.weight-medium;
+            font-weight: root.focused ? Tokens.weight-black : Tokens.weight-medium;
             overflow: elide;
         }
         if root.width > Tokens.block-time-min-width: Text {
@@ -149,8 +152,11 @@ export component GuideScreen inherits FocusScope {
     // OK on a replayable past block: row, position.
     callback guide-catchup(int, int);
 
+    // `clamp-focus` keeps focus-row/col on a real block, so a length check is
+    // all the guard the catchup array needs.
     private property <bool> focused-catchup: root.state == "content"
         && root.focus-row < root.rows.length
+        && root.focus-col < root.rows[root.focus-row].catchup.length
         && root.rows[root.focus-row].catchup[root.focus-col];
     private property <length> grid-left: Tokens.space-7;
     private property <length> channel-column: Tokens.channel-column-width;
@@ -215,7 +221,7 @@ export component GuideScreen inherits FocusScope {
             accept
         } else if (event.text == Key.RightArrow) {
             if (root.state == "content" && root.focus-row < root.rows.length
-                    && root.focus-col < root.rows[root.focus-row].program-count - 1) {
+                    && root.focus-col + 1 < root.rows[root.focus-row].program-count) {
                 root.move-to(root.focus-row, root.focus-col + 1);
             }
             accept
@@ -254,6 +260,7 @@ export component GuideScreen inherits FocusScope {
         Text {
             text: @tr("TV Guide");
             color: Palette.on-surface;
+            font-family: "SF Pro Display";
             font-size: Tokens.type-display;
             font-weight: Tokens.weight-black;
         }
@@ -268,6 +275,18 @@ export component GuideScreen inherits FocusScope {
         x: root.width - self.width - Tokens.space-7;
         y: 0;
         clock-text: root.clock-text;
+    }
+
+    // Glass panel behind the channel column and timeline.
+    if root.state == "content": Rectangle {
+        x: root.grid-left;
+        y: root.grid-top;
+        width: root.channel-column + root.column-viewport;
+        height: root.viewport;
+        border-radius: Tokens.radius-xl;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: 1px;
+        border-color: Palette.outline;
     }
 
     // Time ruler: shifts with the blocks so labels stay over their slots.
@@ -307,10 +326,13 @@ export component GuideScreen inherits FocusScope {
                 y: i * root.row-height - root.row-scroll;
                 width: parent.width;
                 height: root.row-height - Tokens.row-band-height-pad;
-                border-radius: Tokens.radius-md;
-                background: i == root.focus-row ? Palette.surface-raised : Palette.surface-sunken;
-                border-width: 1px;
-                border-color: i == root.focus-row ? Palette.outline-strong : Palette.outline;
+                border-radius: Tokens.radius-pill;
+                // The focused channel is the tvOS selected list row: a solid
+                // white pill with dark text.
+                background: i == root.focus-row ? Palette.inverse-surface : Palette.surface-sunken;
+                border-width: i == root.focus-row ? 0px : 1px;
+                border-color: Palette.outline;
+                animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
                 visible: i * root.row-height - root.row-scroll > -root.row-height
                     && i * root.row-height - root.row-scroll < root.viewport;
 
@@ -323,9 +345,9 @@ export component GuideScreen inherits FocusScope {
                     y: (parent.height - 20px) / 2;
                     width: 20px;
                     height: 20px;
-                    border-radius: 10px;
+                    border-radius: Tokens.icon-radius(20px);
                     clip: true;
-                    background: Palette.surface-sunken;
+                    background: i == root.focus-row ? Palette.base : Palette.surface-sunken;
                     Image {
                         x: 2px;
                         y: 2px;
@@ -341,7 +363,7 @@ export component GuideScreen inherits FocusScope {
                     width: parent.width - (row.has-logo ? Tokens.space-3 + 26px : Tokens.space-3) - Tokens.space-2;
                     height: parent.height;
                     text: row.name;
-                    color: i == root.focus-row ? Palette.on-surface : Palette.on-surface-dim;
+                    color: i == root.focus-row ? Palette.on-inverse-surface : Palette.on-surface-dim;
                     font-size: Tokens.type-label;
                     font-weight: i == root.focus-row ? Tokens.weight-black : Tokens.weight-bold;
                     vertical-alignment: center;
@@ -370,8 +392,10 @@ export component GuideScreen inherits FocusScope {
                 y: root.focus-row * root.row-height - root.row-scroll;
                 width: parent.width;
                 height: root.row-height - Tokens.row-band-height-pad;
-                background: Palette.surface-sunken;
+                background: Palette.surface;
                 border-radius: Tokens.radius-md;
+                border-width: 1px;
+                border-color: Palette.outline;
                 visible: self.y > -root.row-height && self.y < root.viewport;
             }
 
@@ -428,6 +452,13 @@ export component GuideScreen inherits FocusScope {
         background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
         border-width: 1px;
         border-color: Palette.outline;
+        Rectangle {
+            x: Tokens.radius-xl;
+            y: 0;
+            width: parent.width - 2 * Tokens.radius-xl;
+            height: 1px;
+            background: Palette.glass-edge;
+        }
         VerticalLayout {
             width: parent.width;
             height: parent.height;
@@ -436,6 +467,7 @@ export component GuideScreen inherits FocusScope {
             Text {
                 text: @tr("No guide data");
                 color: Palette.on-surface;
+                font-family: "SF Pro Display";
                 font-size: Tokens.type-heading;
                 font-weight: Tokens.weight-bold;
                 horizontal-alignment: center;
@@ -463,6 +495,13 @@ export component GuideScreen inherits FocusScope {
         background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
         border-width: 1px;
         border-color: Palette.outline;
+        Rectangle {
+            x: Tokens.radius-xl;
+            y: 0;
+            width: parent.width - 2 * Tokens.radius-xl;
+            height: 1px;
+            background: Palette.glass-edge;
+        }
         VerticalLayout {
             width: parent.width;
             height: parent.height;
@@ -471,6 +510,7 @@ export component GuideScreen inherits FocusScope {
             Text {
                 text: @tr("Couldn’t load the guide");
                 color: Palette.on-surface;
+                font-family: "SF Pro Display";
                 font-size: Tokens.type-heading;
                 font-weight: Tokens.weight-bold;
                 horizontal-alignment: center;

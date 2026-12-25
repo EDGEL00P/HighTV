@@ -14,15 +14,15 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use jni::Env;
 use jni::native_method;
 use jni::objects::{JClass, JString};
-use jni::Env;
 use mpv_engine::{Engine, PlaybackEvent};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
+use crate::AppWindow;
 use crate::android;
 use crate::player_alhazen;
-use crate::AppWindow;
 
 /// mpv engine properties.
 const PROP_TLS_CA_FILE: &str = "tls-ca-file";
@@ -55,7 +55,8 @@ static OPENED_AT: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
 static FRAME_LOGGED: AtomicBool = AtomicBool::new(false);
 
 fn frame_size() -> &'static Mutex<(i32, i32)> {
-    FRAME_SIZE.get_or_init(|| Mutex::new((crate::FALLBACK_FRAME_WIDTH, crate::FALLBACK_FRAME_HEIGHT)))
+    FRAME_SIZE
+        .get_or_init(|| Mutex::new((crate::FALLBACK_FRAME_WIDTH, crate::FALLBACK_FRAME_HEIGHT)))
 }
 
 fn slot() -> &'static Mutex<Option<Player>> {
@@ -78,9 +79,11 @@ pub fn position() -> Option<f64> {
     if player_alhazen::enabled() {
         return player_alhazen::position();
     }
-    slot().lock().unwrap().as_ref().and_then(|player| {
-        player.engine.get_property::<f64>("time-pos").ok()
-    })
+    slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .and_then(|player| player.engine.get_property::<f64>("time-pos").ok())
 }
 
 /// Total duration in seconds, or None when unknown (live streams report None).
@@ -88,9 +91,11 @@ pub fn duration() -> Option<f64> {
     if player_alhazen::enabled() {
         return player_alhazen::duration();
     }
-    slot().lock().unwrap().as_ref().and_then(|player| {
-        player.engine.get_property::<f64>("duration").ok()
-    })
+    slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .and_then(|player| player.engine.get_property::<f64>("duration").ok())
 }
 
 /// Whether playback is currently paused.
@@ -98,7 +103,11 @@ pub fn is_paused() -> Option<bool> {
     if player_alhazen::enabled() {
         return player_alhazen::is_paused();
     }
-    slot().lock().unwrap().as_ref().map(|player| player.engine.is_paused())
+    slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .map(|player| player.engine.is_paused())
 }
 
 /// Format seconds as `MM:SS` (or `HH:MM:SS` over an hour).
@@ -131,7 +140,9 @@ pub(crate) fn format_seconds(seconds: f64) -> String {
 
 /// Record the play/pause state and refresh the notification when active.
 fn publish_playing(playing: bool) {
-    let mut state = media().lock().unwrap();
+    let mut state = media()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     state.1 = playing;
     if !state.2 {
         return;
@@ -143,7 +154,9 @@ fn publish_playing(playing: bool) {
 
 /// Tear down the Now Playing notification (idempotent).
 pub(crate) fn end_session() {
-    let mut state = media().lock().unwrap();
+    let mut state = media()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if !state.2 {
         return;
     }
@@ -176,23 +189,34 @@ pub fn open(ui: &AppWindow, title: &str, url: &str) {
     let physical = ui.window().size();
     let (frame_width, frame_height) =
         crate::player_frame_size(physical.width, physical.height, ui.window().scale_factor());
-    *frame_size().lock().unwrap() = (frame_width, frame_height);
+    *frame_size()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = (frame_width, frame_height);
     log::info!("player: frame {frame_width}x{frame_height}");
     // A new open replaces any session left from a previous stream.
     end_session();
     {
-        let mut state = media().lock().unwrap();
+        let mut state = media()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.0 = title.to_string();
         state.1 = false;
     }
-    *opened_at().lock().unwrap() = Some(std::time::Instant::now());
+    *opened_at()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(std::time::Instant::now());
     let started = std::time::Instant::now();
     FRAME_LOGGED.store(false, Ordering::SeqCst);
     log::info!("player: opening {title}");
 
-    let mut guard = slot().lock().unwrap();
+    let mut guard = slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(player) = guard.as_ref() {
-        log::info!("player: warm engine reused after {} ms", started.elapsed().as_millis());
+        log::info!(
+            "player: warm engine reused after {} ms",
+            started.elapsed().as_millis()
+        );
         let _ = player.engine.stop();
         if let Err(error) = player.engine.load(url) {
             fail(ui, &error.to_string());
@@ -211,7 +235,10 @@ pub fn open(ui: &AppWindow, title: &str, url: &str) {
             return;
         }
     };
-    log::info!("player: engine built in {} ms", build_started.elapsed().as_millis());
+    log::info!(
+        "player: engine built in {} ms",
+        build_started.elapsed().as_millis()
+    );
 
     let attach_started = std::time::Instant::now();
     let weak_ui = ui.as_weak();
@@ -230,18 +257,25 @@ pub fn open(ui: &AppWindow, title: &str, url: &str) {
         fail(ui, &error.to_string());
         return;
     }
-    log::info!("player: render attached in {} ms", attach_started.elapsed().as_millis());
+    log::info!(
+        "player: render attached in {} ms",
+        attach_started.elapsed().as_millis()
+    );
 
     // mpv-android's libcurl has no CA store when embedded in another app, so
     // HTTPS fails certificate verification (verified in mpv's log). Android
     // keeps its roots as individual PEM files: bundle them once for libcurl.
     let ca_started = std::time::Instant::now();
+    #[allow(clippy::collapsible_if)]
     if let Some(bundle) = ca_bundle() {
         if let Err(error) = engine.set_property(PROP_TLS_CA_FILE, bundle.as_str()) {
             log::warn!("player: tls-ca-file rejected: {error}");
         }
     }
-    log::info!("player: ca bundle applied in {} ms", ca_started.elapsed().as_millis());
+    log::info!(
+        "player: ca bundle applied in {} ms",
+        ca_started.elapsed().as_millis()
+    );
     // Playback events (Loaded / Failed / Ended) drive the player state:
     // audio-only streams never deliver a video frame, and mid-stream errors
     // only arrive through this queue. mpv fires the wakeup on its own
@@ -283,7 +317,9 @@ fn draw(engine: &Engine, ui: &AppWindow) {
         return;
     }
     FRAME.with(|frame| {
-        let (width, height) = *frame_size().lock().unwrap();
+        let (width, height) = *frame_size()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut buffer = frame.borrow_mut();
         if let Err(error) = engine.render_sw(width, height, &mut buffer) {
             log::warn!("player: render_sw failed: {error}");
@@ -293,14 +329,15 @@ fn draw(engine: &Engine, ui: &AppWindow) {
         if buffer.len() != expected {
             return;
         }
-        let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(
-            width as u32,
-            height as u32,
-        );
+        let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(width as u32, height as u32);
         pixels.make_mut_bytes().copy_from_slice(buffer.as_slice());
         ui.set_player_frame(Image::from_rgba8(pixels));
+        #[allow(clippy::collapsible_if)]
         if !FRAME_LOGGED.swap(true, Ordering::SeqCst) {
-            if let Some(started) = *opened_at().lock().unwrap() {
+            if let Some(started) = *opened_at()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+            {
                 log::info!(
                     "player: first frame {} ms after open",
                     started.elapsed().as_millis()
@@ -337,7 +374,9 @@ fn mark_playing(ui: &AppWindow, engine: &Engine) {
             .get_property::<String>("audio-out-params")
             .unwrap_or_else(|_| "?".into()),
     );
-    let mut state = media().lock().unwrap();
+    let mut state = media()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if !state.2 {
         state.1 = playing;
         state.2 = true;
@@ -345,7 +384,10 @@ fn mark_playing(ui: &AppWindow, engine: &Engine) {
         drop(state);
         if !android::playback_update(&title, playing) {
             // The service is missing: leave it inactive, retry nothing.
-            media().lock().unwrap().2 = false;
+            media()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .2 = false;
         }
     }
 }
@@ -370,7 +412,11 @@ pub fn toggle_pause() {
     if player_alhazen::enabled() {
         return player_alhazen::toggle_pause();
     }
-    if let Some(player) = slot().lock().unwrap().as_ref() {
+    if let Some(player) = slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
         let paused = player.engine.is_paused();
         if player.engine.set_paused(!paused).is_ok() {
             publish_playing(paused);
@@ -380,7 +426,12 @@ pub fn toggle_pause() {
 
 /// Media-session play/pause: set the engine to `paused` and refresh the card.
 fn set_paused(paused: bool) {
-    if let Some(player) = slot().lock().unwrap().as_ref() {
+    #[allow(clippy::collapsible_if)]
+    if let Some(player) = slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
         if player.engine.set_paused(paused).is_ok() {
             publish_playing(!paused);
         }
@@ -392,7 +443,11 @@ fn seek(seconds: f64) {
     if !seconds.is_finite() || seconds < 0.0 {
         return;
     }
-    if let Some(player) = slot().lock().unwrap().as_ref() {
+    if let Some(player) = slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
         let _ = player
             .engine
             .set_property("time-pos", format!("{seconds}").as_str());
@@ -417,7 +472,11 @@ pub fn step_volume(delta: i32) -> Option<i32> {
     if player_alhazen::enabled() {
         return player_alhazen::step_volume(delta);
     }
-    if let Some(player) = slot().lock().unwrap().as_ref() {
+    if let Some(player) = slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
         let current = player.engine.get_property::<f64>("volume").ok()?;
         let next = (current.round() as i32 + delta).clamp(0, 100);
         player
@@ -442,7 +501,11 @@ pub fn close() {
         return player_alhazen::close();
     }
     end_session();
-    if let Some(player) = slot().lock().unwrap().take() {
+    if let Some(player) = slot()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+    {
         std::thread::spawn(move || {
             drop(player);
         });
@@ -516,6 +579,7 @@ fn ca_bundle() -> Option<String> {
     let mut bundle = String::new();
     if let Ok(entries) = std::fs::read_dir(CA_ROOTS_DIR) {
         for entry in entries.flatten() {
+            #[allow(clippy::collapsible_if)]
             if let Ok(pem) = std::fs::read_to_string(entry.path()) {
                 if pem.contains("BEGIN CERTIFICATE") {
                     bundle.push_str(&pem);

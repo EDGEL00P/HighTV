@@ -124,89 +124,115 @@ export component PlayerScreen inherits FocusScope {
     if root.state == "playing": Text {
         x: Tokens.space-7;
         y: root.height - Tokens.player-scrim-height - Tokens.space-5 - 4px;
-        width: root.width - 2 * Tokens.space-7;
+        width: Tokens.player-time-width;
         height: Tokens.type-caption;
-        text: root.position + "  /  " + root.duration;
+        text: root.position;
         color: Palette.on-surface-dim;
         font-size: Tokens.type-caption;
         font-weight: Tokens.weight-medium;
         vertical-alignment: center;
     }
+    if root.state == "playing": Text {
+        x: root.width - Tokens.space-7 - Tokens.player-time-width;
+        y: root.height - Tokens.player-scrim-height - Tokens.space-5 - 4px;
+        width: Tokens.player-time-width;
+        height: Tokens.type-caption;
+        text: root.duration;
+        color: Palette.on-surface-dim;
+        font-size: Tokens.type-caption;
+        font-weight: Tokens.weight-medium;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
 
-    // Pause indicator: a brief centred overlay while playback is paused.
+    // Pause indicator: a brief centred pill while playback is paused — a
+    // subtle scrim plus a glass pill with the pause glyph and a small label.
     if root.state == "playing" && root.paused: Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
         background: Palette.video-scrim;
-        // Pause glyph: two rounded bars in a glass circle above the label.
         Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: parent.height / 2 - 24px - Tokens.space-2 - self.height;
-            width: 64px;
-            height: 64px;
-            border-radius: self.width / 2;
+            x: (parent.width - Tokens.player-pause-width) / 2;
+            y: (parent.height - Tokens.player-pause-height) / 2;
+            width: Tokens.player-pause-width;
+            height: Tokens.player-pause-height;
+            border-radius: Tokens.radius-xl;
             background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
             border-width: 1px;
             border-color: Palette.glass-edge;
-            accessible-role: image;
-            accessible-label: @tr("Paused");
-            Rectangle { x: 22px; y: 20px; width: 7px; height: 24px; border-radius: 3px; background: Palette.on-surface; }
-            Rectangle { x: 35px; y: 20px; width: 7px; height: 24px; border-radius: 3px; background: Palette.on-surface; }
-        }
-        Text {
-            x: 0;
-            y: root.height / 2 - 24px;
-            width: root.width;
-            height: 48px;
-            text: @tr("Paused");
-            color: Palette.on-surface;
-font-size: Tokens.type-title;
-            font-family: "SF Pro Display";
-            font-weight: Tokens.weight-black;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            // Pause glyph: two rounded bars, vertically centred.
+            Rectangle {
+                x: (parent.width - 14px) / 2;
+                y: (parent.height - 24px) / 2 - Tokens.space-1;
+                width: 7px;
+                height: 24px;
+                border-radius: 3px;
+                background: Palette.on-surface;
+            }
+            Rectangle {
+                x: (parent.width - 14px) / 2 + 7px + Tokens.space-1;
+                y: (parent.height - 24px) / 2 - Tokens.space-1;
+                width: 7px;
+                height: 24px;
+                border-radius: 3px;
+                background: Palette.on-surface;
+            }
+            Text {
+                x: 0;
+                y: (parent.height - 24px) / 2 + 14px + Tokens.space-2;
+                width: parent.width;
+                height: Tokens.type-body;
+                text: @tr("Paused");
+                color: Palette.on-surface-dim;
+                font-size: Tokens.type-body;
+                font-weight: Tokens.weight-medium;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
     }
 
-    // Seek/volume feedback, centred below the pause overlay so they never
-    // collide; Rust clears `osd` after PLAYER_OSD_MS.
-    if root.state == "playing" && root.osd != "": Text {
-        x: 0;
-        y: root.height / 2 + 40px;
-        width: root.width;
-        height: 48px;
-        text: root.osd;
-        color: Palette.on-surface;
-font-size: Tokens.type-title;
-        font-family: "SF Pro Display";
-        font-weight: Tokens.weight-black;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    // Volume bar under the OSD line. Always present so it can fade both ways.
-    Rectangle {
-        x: (root.width - self.width) / 2;
-        y: root.height / 2 + 92px;
-        width: 240px;
-        height: 6px;
-        border-radius: self.height / 2;
-        background: Palette.track;
-        opacity: root.state == "playing" && root.osd != "" && root.volume-level >= 0 ? 1.0 : 0.0;
+    // Seek/volume feedback: a single centred transient pill. Rust clears
+    // `osd` after PLAYER_OSD_MS; the volume bar only shows for volume nudges.
+    if root.state == "playing" && root.osd != "": Rectangle {
+        x: (root.width - Tokens.player-osd-width) / 2;
+        y: root.height / 2 - Tokens.player-osd-height / 2;
+        width: Tokens.player-osd-width;
+        height: Tokens.player-osd-height;
+        border-radius: Tokens.radius-pill;
+        background: @linear-gradient(180deg, Palette.glass-from, Palette.glass-to);
+        border-width: 1px;
+        border-color: Palette.glass-edge;
         animate opacity { duration: Tokens.motion-reduce ? 0ms : 200ms; }
+        VerticalLayout {
+            alignment: center;
+            spacing: Tokens.space-1;
+            Text {
+                text: root.osd;
+                color: Palette.on-surface;
+                font-size: Tokens.type-label;
+                font-weight: Tokens.weight-bold;
+                horizontal-alignment: center;
+            }
+            if root.volume-level >= 0: Rectangle {
+                width: 140px;
+                height: 4px;
+                border-radius: 2px;
+                background: Palette.track;
+                Rectangle {
+                    width: parent.width * max(0.0, min(1.0, root.volume-level / 100));
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: Palette.accent;
+                    animate width { duration: Tokens.motion-reduce ? 0ms : 200ms; }
+                }
+            }
+        }
         accessible-role: progress-indicator;
         accessible-label: @tr("Volume");
         accessible-value: root.volume-level >= 0 ? round(root.volume-level) : "";
-        Rectangle {
-            x: 0;
-            width: parent.width * max(0.0, min(1.0, root.volume-level / 100));
-            height: parent.height;
-            border-radius: self.height / 2;
-            background: Palette.accent;
-            animate width { duration: Tokens.motion-reduce ? 0ms : 200ms; }
-        }
     }
 
     // Bottom scrim so the title and hint stay readable over bright frames.
@@ -230,34 +256,30 @@ font-size: Tokens.type-title;
         overflow: elide;
     }
 
-    if root.state == "loading": Text {
-        x: Tokens.space-7;
-        y: Tokens.player-title-y;
-        width: Tokens.player-loading-width;
-        height: Tokens.player-title-height;
-        text: @tr("Opening…");
-        color: Palette.on-surface-dim;
-        font-size: Tokens.type-body;
-    }
-
-    // Pulsing dots: each one trails the previous. animation-tick() keeps frames
-    // coming only while this exists.
+    // Loading: a tvOS-style spinning ring over the black surface. No
+    // "progressing" text — tvOS just spins until the first frame arrives.
+    // Each dot orbits the centre together so the ring rotates.
     if root.state == "loading": Rectangle {
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        width: 48px;
-        height: 10px;
+        x: (root.width - Tokens.player-loading-size) / 2;
+        y: (root.height - Tokens.player-loading-size) / 2;
+        width: Tokens.player-loading-size;
+        height: Tokens.player-loading-size;
         accessible-role: progress-indicator;
-        accessible-label: @tr("Opening…");
-        for i in 3: Rectangle {
-            x: i * 19px;
-            y: 0;
-            width: 10px;
-            height: 10px;
-            border-radius: self.width / 2;
+        accessible-label: @tr("Loading");
+        for i in 12: Rectangle {
+            x: Tokens.player-loading-size / 2
+                + Tokens.player-loading-radius
+                * cos(animation-tick() / 1ms * 180deg + i * 30 * 1deg)
+                - Tokens.player-loading-dot / 2;
+            y: Tokens.player-loading-size / 2
+                + Tokens.player-loading-radius
+                * sin(animation-tick() / 1ms * 180deg + i * 30 * 1deg)
+                - Tokens.player-loading-dot / 2;
+            width: Tokens.player-loading-dot;
+            height: Tokens.player-loading-dot;
+            border-radius: Tokens.player-loading-dot / 2;
             background: Palette.on-surface;
-            opacity: Tokens.motion-reduce ? 1.0
-                    : 0.25 + 0.75 * max(0.0, sin((animation-tick() / 1ms * 0.3 - i * 60) * 1deg));
+            opacity: 0.3 + 0.7 * sin((i * 30 + 90) * 1deg);
         }
     }
 

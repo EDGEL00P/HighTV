@@ -168,7 +168,9 @@ try {
         throw "cargo apk2 build failed ($LASTEXITCODE)"
     }
 
-    $apk = Join-Path (Get-Location) 'target\release\apk\hightv_app.apk'
+    # Resolve the real target dir from cargo (workspace root, not rust-app).
+    $targetDir = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).target_directory
+    $apk = Join-Path $targetDir 'release\apk\hightv_app.apk'
     $bt = (Get-ChildItem "$sdk\build-tools" -Directory |
         Sort-Object { [version]($_.Name -replace '[^0-9.].*$', '') } -Descending |
         Select-Object -First 1).FullName

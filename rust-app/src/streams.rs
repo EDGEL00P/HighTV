@@ -2,9 +2,9 @@
 //! playback): row formatting, magnet detection and the search outcome that
 //! picks the screen state. Threads and UI publishing live in `lib.rs`.
 
+use crate::ResultCard;
 use crate::i18n;
 use crate::zilean::ZileanHit;
-use crate::ResultCard;
 
 /// Type-ahead debounce before a Zilean search is sent.
 pub const DEBOUNCE_MS: u64 = 500;
@@ -35,7 +35,11 @@ pub fn is_magnet(query: &str) -> bool {
 
 /// Every Zilean hit is in the hashlists, so every row is badged cached.
 fn row(hit: ZileanHit) -> ResultCard {
-    let title = if hit.name.is_empty() { hit.info_hash.clone() } else { hit.name };
+    let title = if hit.name.is_empty() {
+        hit.info_hash.clone()
+    } else {
+        hit.name
+    };
     ResultCard {
         title: title.into(),
         subtitle: i18n::t1("{} · Cached", size_label(hit.size)).into(),
@@ -50,9 +54,17 @@ pub fn search_outcome(result: Result<Vec<ZileanHit>, String>) -> Outcome {
         Ok(hits) => {
             let rows: Vec<ResultCard> = hits.into_iter().map(row).collect();
             let state = if rows.is_empty() { "empty" } else { "content" };
-            Outcome { state, rows, error: String::new() }
+            Outcome {
+                state,
+                rows,
+                error: String::new(),
+            }
         }
-        Err(error) => Outcome { state: "error", rows: Vec::new(), error },
+        Err(error) => Outcome {
+            state: "error",
+            rows: Vec::new(),
+            error,
+        },
     }
 }
 
@@ -71,7 +83,11 @@ mod tests {
     use super::*;
 
     fn hit(name: &str, hash: &str, size: u64) -> ZileanHit {
-        ZileanHit { name: name.to_string(), info_hash: hash.to_string(), size }
+        ZileanHit {
+            name: name.to_string(),
+            info_hash: hash.to_string(),
+            size,
+        }
     }
 
     #[test]
@@ -113,8 +129,14 @@ mod tests {
     #[test]
     fn missing_key_errors_name_the_settings() {
         let hint = "No debrid account — sign in under Settings";
-        assert_eq!(resolve_error_message("debrid: no provider configured"), hint);
+        assert_eq!(
+            resolve_error_message("debrid: no provider configured"),
+            hint
+        );
         assert_eq!(resolve_error_message("torbox: no key configured"), hint);
-        assert_eq!(resolve_error_message("realdebrid: no links"), "realdebrid: no links");
+        assert_eq!(
+            resolve_error_message("realdebrid: no links"),
+            "realdebrid: no links"
+        );
     }
 }

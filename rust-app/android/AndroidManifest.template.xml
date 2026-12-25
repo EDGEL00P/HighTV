@@ -18,7 +18,7 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Wi-Fi radio state for the Settings STATUS row (src/android.rs
+    <!-- Wi-Fi radio state + SSID for the Settings STATUS row (src/android.rs
          wifi_status). ACCESS_WIFI_STATE is a normal permission; without it
          WifiManager throws SecurityException. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />

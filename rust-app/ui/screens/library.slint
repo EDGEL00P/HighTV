@@ -1,0 +1,132 @@
+// The Library hub: the secondary destinations that no longer crowd the tvOS
+// dock. Every item carries its screen name, so OK is pure UI (no Rust
+// round-trip), and BACK returns straight to the home dock.
+
+import { Tokens } from "../tokens.slint";
+import { Palette } from "../palette.slint";
+import { Backdrop } from "../components/backdrop.slint";
+import { Tile } from "../components/tile.slint";
+import { EmptyRow } from "../components/state.slint";
+import { HintBar, ClockMark } from "../components/chrome.slint";
+
+export struct LibraryItem {
+    label: string,
+    screen: string,
+}
+
+export component LibraryScreen inherits FocusScope {
+    in property <[LibraryItem]> items;
+    in property <string> clock-text: "";
+    in-out property <int> focus-index: 0;
+    callback open(string);
+    callback back();
+    callback note-key();
+
+    private property <int> columns: 4;
+    private property <length> tile-width: min(Tokens.app-tile-width,
+        (root.width - 2 * Tokens.space-7 - (root.columns - 1) * Tokens.app-tile-gap) / root.columns);
+    private property <length> tile-height: Tokens.app-tile-height;
+    private property <length> pitch-x: root.tile-width + Tokens.app-tile-gap;
+    private property <length> pitch-y: root.tile-height + Tokens.app-tile-gap;
+
+    init => { root.focus(); }
+
+    changed items => {
+        root.focus-index = min(max(root.focus-index, 0), max(root.items.length - 1, 0));
+    }
+
+    key-pressed(event) => {
+        root.note-key();
+        let flat = root.focus-index;
+        if (event.text == Key.LeftArrow) {
+            if (Math.mod(flat, root.columns) > 0) {
+                root.focus-index = flat - 1;
+            }
+            accept
+        } else if (event.text == Key.RightArrow) {
+            if (Math.mod(flat, root.columns) < root.columns - 1 && flat + 1 < root.items.length) {
+                root.focus-index = flat + 1;
+            }
+            accept
+        } else if (event.text == Key.UpArrow) {
+            if (flat >= root.columns) {
+                root.focus-index = flat - root.columns;
+            }
+            accept
+        } else if (event.text == Key.DownArrow) {
+            if (flat + root.columns < root.items.length) {
+                root.focus-index = flat + root.columns;
+            }
+            accept
+        } else if (event.text == Key.Return) {
+            if (flat >= 0 && flat < root.items.length) {
+                root.open(root.items[flat].screen);
+            }
+            accept
+        } else if (event.text == Key.Back) {
+            root.back();
+            accept
+        } else {
+            reject
+        }
+    }
+
+    Backdrop {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Palette.backdrop-apps-top;
+        bottom: Palette.backdrop-apps-bottom;
+        glow-a: Palette.backdrop-apps-a;
+        glow-b: Palette.backdrop-apps-b;
+    }
+
+    ClockMark {
+        x: root.width - self.width - Tokens.space-7;
+        y: 0;
+        clock-text: root.clock-text;
+    }
+
+    VerticalLayout {
+        x: Tokens.space-7;
+        y: Tokens.layout-header-y;
+        width: Tokens.layout-header-width;
+        height: Tokens.layout-header-height;
+        spacing: Tokens.layout-header-spacing;
+        Text {
+            text: @tr("Library");
+            color: Palette.on-surface;
+            font-size: Tokens.type-display;
+            font-weight: Tokens.weight-black;
+        }
+        Text {
+            text: @tr("More from HighTV");
+            color: Palette.on-surface-dim;
+            font-size: Tokens.type-body;
+        }
+    }
+
+    if root.items.length == 0: EmptyRow {
+        x: Tokens.space-7;
+        y: Tokens.layout-grid-top;
+        width: root.width - 2 * Tokens.space-7;
+        message: @tr("Nothing to show here");
+    }
+
+    for item[i] in root.items: Tile {
+        x: Tokens.space-7 + Math.mod(i, root.columns) * root.pitch-x;
+        y: Tokens.layout-grid-top + Math.floor(i / root.columns) * root.pitch-y;
+        width: root.tile-width;
+        height: root.tile-height;
+        label: item.label;
+        icon: item.screen;
+        focused: root.focus-index == i;
+    }
+
+    HintBar {
+        x: root.width - self.width - Tokens.space-7;
+        y: root.height - self.height - Tokens.hint-bar-bottom-pad;
+        hints: @tr("OK · Open     ← → ↑ ↓ · Move     BACK · Home");
+    }
+}

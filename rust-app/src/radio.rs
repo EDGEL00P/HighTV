@@ -86,21 +86,21 @@ impl RadioSource {
             RadioSource::OnlineRadios { base } => {
                 let client = home::client()?;
                 let mut url = format!("{}/stations?limit={}", base, limit.min(100));
-                if let Some(q) = query {
-                    if !q.is_empty() {
-                        url.push_str(&format!(
-                            "&q={}",
-                            crate::home::encode_query(q)
-                        ));
+                if let Some(q) = query
+                    && !q.is_empty() {
+                        url.push_str(&format!("&q={}", crate::home::encode_query(q)));
                     }
-                }
                 let response: StationsResponse = client
                     .get(&url)
                     .send()
-                    .map_err(|error| format!("online radios request failed: {error}"))?
+                    .map_err(|error| format!("online radios request failed: {}", error.without_url()))?
                     .json_limited(home::MAX_JSON_BYTES)
                     .map_err(|error| format!("online radios parse failed: {error}"))?;
-                Ok(response.stations.into_iter().map(Station::normalize).collect())
+                Ok(response
+                    .stations
+                    .into_iter()
+                    .map(Station::normalize)
+                    .collect())
             }
         }
     }

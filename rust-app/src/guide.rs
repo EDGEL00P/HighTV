@@ -127,7 +127,13 @@ pub fn build(channels: &[ChannelEntry], guide_xml: &str, now: i64) -> Vec<RowDat
     let guide_channels = xmltv::parse_channels(guide_xml);
     let entries: Vec<(String, String, String)> = channels
         .iter()
-        .map(|channel| (channel.url.clone(), channel.name.clone(), channel.id.clone()))
+        .map(|channel| {
+            (
+                channel.url.clone(),
+                channel.name.clone(),
+                channel.id.clone(),
+            )
+        })
         .collect();
     let links = xmltv::resolve(&entries, &guide_channels);
     if links.is_empty() {
@@ -179,10 +185,28 @@ pub fn build(channels: &[ChannelEntry], guide_xml: &str, now: i64) -> Vec<RowDat
     rows
 }
 
+/// One block's clock range in the chosen format ("18:00 – 19:00" or
+/// "6:00 PM – 7:00 PM").
+fn range_label(start: i64, stop: i64, utc_offset: i64, h24: bool) -> String {
+    format!(
+        "{} – {}",
+        home::wall_clock(start, utc_offset, h24, false),
+        home::wall_clock(stop, utc_offset, h24, false)
+    )
+}
+
+/// Ruler labels for a window, matching the programme blocks' clock format.
+fn axis_labels(window_start: i64, utc_offset: i64, h24: bool) -> Vec<String> {
+    (0..SLOTS)
+        .map(|slot| home::wall_clock(window_start + slot * SLOT_SECONDS, utc_offset, h24, false))
+        .collect()
+}
+
 /// Lay the rows out over the window around `now`. Only programmes that
 /// intersect the window become blocks; their x/width are px from the left of
-/// the timeline, clipped to the window's edges.
-pub fn layout(rows: &[RowData], now: i64, utc_offset: i64) -> GuideLayout {
+/// the timeline, clipped to the window's edges. `h24` picks the clock format
+/// (effective device/override setting, not just the system one).
+pub fn layout(rows: &[RowData], now: i64, utc_offset: i64, h24: bool) -> GuideLayout {
     let start = window_start(now);
     let end = start + WINDOW_SECONDS;
     let mut blocks = Vec::new();
@@ -209,13 +233,7 @@ pub fn layout(rows: &[RowData], now: i64, utc_offset: i64) -> GuideLayout {
                 continue;
             }
             pack_x = x + width + BLOCK_GAP;
-            let live = now >= program.start && now < program.stop;
-            let progress = if live {
-                let span = (program.stop - program.start).max(1) as f32;
-                (((now - program.start) as f32) / span).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
+            let (live, progress) = live_state(program.start, program.stop, now);
             blocks.push(Block {
                 row: infos.len(),
                 position: blocks.len() - first,
@@ -224,11 +242,7 @@ pub fn layout(rows: &[RowData], now: i64, utc_offset: i64) -> GuideLayout {
                 x,
                 width,
                 title: program.title.clone(),
-                time_label: format!(
-                    "{} – {}",
-                    home::time_text(program.start, utc_offset),
-                    home::time_text(program.stop, utc_offset)
-                ),
+                time_label: range_label(program.start, program.stop, utc_offset, h24),
                 live,
                 progress,
             });
@@ -241,16 +255,43 @@ pub fn layout(rows: &[RowData], now: i64, utc_offset: i64) -> GuideLayout {
             });
         }
     }
-    let axis = (0..SLOTS)
-        .map(|slot| home::time_text(start + slot * SLOT_SECONDS, utc_offset))
-        .collect();
+    let axis = axis_labels(start, utc_offset, h24);
     GuideLayout {
         subtitle: i18n::t2("{} channels · {} programmes", infos.len(), blocks.len()),
         rows: infos,
         blocks,
         axis,
-        now_x: ((now - start) as f32 * PX_PER_SECOND).clamp(0.0, WINDOW_SECONDS as f32 * PX_PER_SECOND),
+        now_x: ((now - start) as f32 * PX_PER_SECOND)
+            .clamp(0.0, WINDOW_SECONDS as f32 * PX_PER_SECOND),
     }
+}
+
+/// Whether a programme is on air at `now`, and how far through it is.
+fn live_state(start: i64, stop: i64, now: i64) -> (bool, f32) {
+    if now >= start && now < stop {
+        let span = (stop - start).max(1) as f32;
+        (true, (((now - start) as f32) / span).clamp(0.0, 1.0))
+    } else {
+        (false, 0.0)
+    }
+}
+
+/// Update a laid-out block's live flag and progress for a new moment in
+/// time. Geometry, titles and clock labels stay untouched.
+pub fn tick(blocks: &mut [Block], now: i64) {
+    for block in blocks.iter_mut() {
+        (block.live, block.progress) = live_state(block.start, block.stop, now);
+    }
+}
+
+/// Re-render the clock labels of an already laid-out guide for a new 12/24-
+/// hour format (the setting changed, or the device format did). Geometry is
+/// untouched; returns the replacement ruler axis.
+pub fn relabel(blocks: &mut [Block], window_start: i64, utc_offset: i64, h24: bool) -> Vec<String> {
+    for block in blocks.iter_mut() {
+        block.time_label = range_label(block.start, block.stop, utc_offset, h24);
+    }
+    axis_labels(window_start, utc_offset, h24)
 }
 
 #[cfg(test)]
@@ -307,7 +348,12 @@ mod tests {
     #[test]
     fn catchup_url_fills_all_placeholders_and_keeps_unknown_ones() {
         assert_eq!(
-            catchup_url("http://h/a?s=${start}&e=${end}&o=${offset}&d=${duration}&x=${other}", 100, 400, 1000),
+            catchup_url(
+                "http://h/a?s=${start}&e=${end}&o=${offset}&d=${duration}&x=${other}",
+                100,
+                400,
+                1000
+            ),
             "http://h/a?s=100&e=400&o=900&d=300&x=${other}"
         );
     }
@@ -315,7 +361,10 @@ mod tests {
     #[test]
     fn catchup_target_needs_an_ended_programme_and_a_source() {
         let source = Some("http://h/${start}");
-        assert_eq!(catchup_target(source, 100, 200, 200).as_deref(), Some("http://h/100"));
+        assert_eq!(
+            catchup_target(source, 100, 200, 200).as_deref(),
+            Some("http://h/100")
+        );
         assert_eq!(catchup_target(source, 100, 200, 150), None, "still airing");
         assert_eq!(catchup_target(source, 300, 400, 200), None, "future");
         assert_eq!(catchup_target(None, 100, 200, 500), None);
@@ -358,12 +407,8 @@ mod tests {
     #[test]
     fn layout_clips_to_the_window_and_positions_blocks() {
         let now = at("20261222181500 +0000"); // window 17:30 - 21:00
-        let rows = build(
-            &[entry("One", "u1", "one.tv", 0)],
-            GUIDE,
-            now,
-        );
-        let layout = layout(&rows, now, 0);
+        let rows = build(&[entry("One", "u1", "one.tv", 0)], GUIDE, now);
+        let layout = layout(&rows, now, 0, true);
         assert_eq!(layout.rows.len(), 1);
         assert_eq!(layout.rows[0].program_count, 3);
         let blocks = &layout.blocks;
@@ -398,7 +443,7 @@ mod tests {
         let now = at("20261222181500 +0000"); // window 17:30 - 21:00
         let channels = vec![entry("Three", "u3b", "three.tv", 0)];
         let rows = build(&channels, GUIDE, now);
-        let layout = layout(&rows, now, 0);
+        let layout = layout(&rows, now, 0, true);
         let blocks = &layout.blocks;
         // three.tv's schedule overlaps itself (17:00-18:00, 17:40-18:00,
         // 17:30-18:30, 17:45-19:30 — document order deliberately unsorted).
@@ -420,10 +465,48 @@ mod tests {
     fn layout_shifts_labels_with_the_local_offset() {
         let now = at("20261222181500 +0000");
         let rows = build(&[entry("One", "u1", "one.tv", 0)], GUIDE, now);
-        let layout = layout(&rows, now, 3600);
+        let layout = layout(&rows, now, 3600, true);
         assert_eq!(layout.axis[0], "18:30");
         assert_eq!(layout.axis[1], "19:00");
         assert!(layout.blocks[1].time_label.starts_with("19:00"));
+    }
+
+    #[test]
+    fn layout_and_relabel_follow_the_12_hour_format() {
+        let now = at("20261222181500 +0000");
+        let rows = build(&[entry("One", "u1", "one.tv", 0)], GUIDE, now);
+        let layout = layout(&rows, now, 0, false);
+        assert_eq!(layout.axis[0], "5:30 PM");
+        assert_eq!(layout.axis[1], "6:00 PM");
+        assert_eq!(layout.blocks[1].time_label, "6:00 PM – 7:00 PM");
+        // Switching the format re-labels blocks in place, geometry untouched.
+        let x_before = layout.blocks[1].x;
+        let mut blocks = layout.blocks;
+        let axis = relabel(&mut blocks, window_start(now), 0, true);
+        assert_eq!(axis[1], "18:00");
+        assert_eq!(blocks[1].time_label, "18:00 – 19:00");
+        assert_eq!(blocks[1].x, x_before);
+    }
+
+    #[test]
+    fn tick_moves_live_progress_and_clears_finished_blocks() {
+        let now = at("20261222181500 +0000");
+        let rows = build(&[entry("One", "u1", "one.tv", 0)], GUIDE, now);
+        let mut blocks = layout(&rows, now, 0, true).blocks;
+        assert!(blocks[1].live);
+        assert!((blocks[1].progress - 0.25).abs() < 0.001);
+        // 18:30: the 18:00-19:00 show is half done, the 17:00-18:00 is over.
+        tick(&mut blocks, at("20261222183000 +0000"));
+        assert!(blocks[1].live);
+        assert!((blocks[1].progress - 0.5).abs() < 0.001);
+        assert!(!blocks[0].live);
+        assert_eq!(blocks[0].progress, 0.0);
+        // 19:00: everything before Film Night has ended and gone non-live.
+        tick(&mut blocks, at("20261222190000 +0000"));
+        assert!(!blocks[1].live);
+        assert_eq!(blocks[1].progress, 0.0);
+        assert!(blocks[2].live);
+        assert_eq!(blocks[2].progress, 0.0);
     }
 
     #[test]
@@ -438,7 +521,7 @@ mod tests {
                 title: "Tomorrow".into(),
             }],
         }];
-        let layout = layout(&rows, now, 0);
+        let layout = layout(&rows, now, 0, true);
         assert!(layout.rows.is_empty());
         assert!(layout.blocks.is_empty());
     }

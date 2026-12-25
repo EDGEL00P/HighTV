@@ -1,8 +1,8 @@
 // One tvOS dock tile inside the home dock strip: a full-bleed app icon or a
 // destination glyph on a glass squircle. The focused tile grows slightly and
-// carries the white ring; its label floats above the tile in a small pill
-// (the reference dock shows the name only for the focused icon). The label
-// renders above the tile's own bounds — the strip never clips.
+// carries the white ring. The focused name is ONE shared label pill owned by
+// the home screen (not one per tile), so moving focus never flickers or
+// overhangs neighbouring tiles.
 
 import { Tokens } from "../tokens.slint";
 import { Palette } from "../palette.slint";
@@ -39,12 +39,18 @@ export component DockTile inherits Rectangle {
         border-color: root.focused ? Palette.focus-ring : Palette.glass-edge;
 
         if root.has-artwork: Image {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
+            // Subtle tvOS parallax: artwork drifts up on focus, oversized so
+            // the rounded edge never exposes a gap.
+            x: -Tokens.parallax-shift;
+            y: root.focused ? -2 * Tokens.parallax-shift : -Tokens.parallax-shift;
+            width: parent.width + 2 * Tokens.parallax-shift;
+            height: parent.height + 2 * Tokens.parallax-shift;
             source: root.artwork;
             image-fit: cover;
+            animate y {
+                duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration;
+                easing: ease-out;
+            }
         }
         if !root.has-artwork: DockIcon {
             x: (parent.width - self.width) / 2;
@@ -53,29 +59,6 @@ export component DockTile inherits Rectangle {
             height: parent.width * 0.52;
             icon: root.is-folder ? "folder" : (root.icon == "" ? "app" : root.icon);
             icon-color: root.focused ? Palette.on-surface : Palette.on-surface-dim;
-        }
-    }
-
-    // Floating label pill above the focused tile (reference dock language).
-    if root.focused: Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: -36px;
-        width: label-text.width + 24px;
-        height: 28px;
-        border-radius: Tokens.radius-pill;
-        background: Palette.scrim;
-        border-width: 1px;
-        border-color: Palette.glass-edge;
-
-        label-text := Text {
-            x: 12px;
-            y: 0;
-            height: parent.height;
-            text: root.label;
-            color: Palette.on-surface;
-            font-size: Tokens.type-caption;
-            font-weight: Tokens.weight-bold;
-            vertical-alignment: center;
         }
     }
 }

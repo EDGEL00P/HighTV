@@ -1,17 +1,20 @@
 // The Settings screen, two levels deep: section eyebrows over sub-labelled row
 // groups.
-//   ACCOUNTS    DEBRID (TorBox, Premiumize)
+//   ACCOUNTS    DEBRID (TorBox, Premiumize), ARTWORK (Fanart.tv, RPDB),
+//               LIVE TV (Xtream Codes), Pair with phone (QR)
 //   APPEARANCE  THEME, ACCENT, GLASS, BACKGROUND, ACCESSIBILITY, STYLE, CLOCK,
 //               FOCUS, DEFAULTS (applied immediately, persisted)
 //   SYSTEM      DEVICE (the TV settings launcher, settings export / import),
-//               AMBIENT, TAKEOVER, LANGUAGE
+//               AMBIENT, TAKEOVER
 // Rust owns the lists, selections, persistence and the four states; this file
 // owns D-pad focus and the section scroll:
-//   zone 0 = TorBox row, 1 = Premiumize row, 2 = theme cards,
+//   zone 0 = TorBox row, 1 = Premiumize row, 13 = Fanart.tv row, 14 = RPDB row,
+//   15 = Xtream Codes row,
+//   2 = theme cards (Pair with phone sits in this group, above the themes),
 //   3 = accent swatches, 4 = glass opacity, 5 = system row, 6 = error retry,
 //   7 = hue strip, 8 = option rows (+ reset), 9 = custom colors panel,
 //   10 = export row, 11 = import row, 12 = ambient + takeover rows.
-// Top to bottom: 0 1 2 3 7 4 8 5 10 11 12. Text entry (for `entry-target`) replaces the
+// Top to bottom: 0 1 13 14 15 2 3 7 4 8 5 10 11 12. Text entry (for `entry-target`) replaces the
 // sections while `account-entry`; the custom colors panel replaces them in 9.
 
 import { Tokens } from "../tokens.slint";
@@ -200,6 +203,16 @@ export component SettingsScreen inherits FocusScope {
     in property <string> premiumize-plan;
     in property <string> premiumize-key-tail;
     in property <string> premiumize-error;
+    in property <string> fanarttv-status: "none";
+    in property <string> fanarttv-key-tail;
+    in property <string> fanarttv-error;
+    in property <string> rpdb-status: "none";
+    in property <string> rpdb-key-tail;
+    in property <string> rpdb-error;
+    in property <string> xtream-status: "none";
+    in property <string> xtream-key-tail;
+    in property <string> xtream-error;
+    in-out property <string> pair-status;
     // Appearance beyond presets and swatches.
     in property <bool> custom-active;
     in property <[CustomRole]> custom-roles;
@@ -208,16 +221,19 @@ export component SettingsScreen inherits FocusScope {
     in property <int> hue-index: -1;
     in property <[OptionRow]> bg-rows;
     in property <string> wallpaper-status;
-    // AMBIENT, TAKEOVER and LANGUAGE rows.
+    // AMBIENT, TAKEOVER and STATUS rows.
     in property <[OptionRow]> system-rows;
     // Result of the last export / import, shown in its row.
     in property <string> export-status;
     in property <string> import-status;
-    // Text entry targets "torbox", "premiumize", "wallpaper-url" or
-    // "wallpaper-subreddit".
+    // Text entry targets "torbox", "premiumize", "fanarttv", "rpdb", "xtream",
+    // "wallpaper-url" or "wallpaper-subreddit".
     in-out property <bool> account-entry;
     in-out property <string> entry-target: "torbox";
     in property <int> entry-draft-len;
+    // Xtream entry is three fields in sequence: 0 server, 1 username,
+    // 2 password. Every other target uses field 0.
+    in-out property <int> entry-field: 0;
     // Wallpaper sources are not secret: shown as typed.
     in property <string> entry-draft-text;
     in property <string> wallpaper-entry-error;
@@ -233,24 +249,32 @@ export component SettingsScreen inherits FocusScope {
 
     // The content cascade: every y is the previous element's end plus a gap,
     // relative to the top of the scroll content. Reference numbers:
-    //   ACCOUNTS 0, DEBRID 22, rows 40..96 and 104..160
-    //   APPEARANCE 176, THEME 198, cards 216..324, ACCENT 332, swatches
-    //   350..398, hue strip 406..434, GLASS 442, stepper 460..508
+    //   ACCOUNTS 0, DEBRID 22, rows 40..96 and 104..160, ARTWORK 168, rows
+    //   186..242 and 250..306, pair row 314..370
+    //   APPEARANCE 386, THEME 408, cards 426..534, ACCENT 542, swatches
+    //   560..608, hue strip 616..644, GLASS 652, stepper 670..718
     //   AMBIENT and TAKEOVER (with a warning line) follow the import row.
-    //   BACKGROUND 516, option rows (40px, 4px apart) from 534; 17 rows (18
-    //   with a source row) plus 5 group labels of 26px, ending 1408/1452
+    //   BACKGROUND 726, option rows (40px, 4px apart) from 744; 17 rows (18
+    //   with a source row) plus 5 group labels of 26px, ending 1618/1662
     //   SYSTEM +16, DEVICE, TV row 56px, export and import rows 40px; content
-    //   height 1616 (17 rows) / 1660 (18)
+    //   height 1826 (17 rows) / 1870 (18)
     // Viewport = height - 96 - 44:
-    //   540dp: 400px (window 96..496), max scroll 1216/1260px; hint bar ~506.
-    //   480dp: 340px (window 96..436), max scroll 1276/1320px; hint bar ~446.
+    //   540dp: 400px (window 96..496), max scroll 1426/1470px; hint bar ~506.
+    //   480dp: 340px (window 96..436), max scroll 1486/1530px; hint bar ~446.
     // Text entry does not scroll: keyboard 204..388, submit 396..432 (< 446).
     // Custom colors panel: 7 rows 112..388, notice 396..414.
     private property <length> accounts-label-y: 0px;
-    private property <length> debrid-label-y: root.accounts-label-y + Tokens.settings-section-height + Tokens.space-1;
+    private property <length> accounts-note-y: root.accounts-label-y + Tokens.settings-section-height + Tokens.space-1;
+    private property <length> debrid-label-y: root.accounts-note-y + Tokens.settings-sublabel-height + Tokens.space-1;
     private property <length> torbox-y: root.debrid-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
     private property <length> premiumize-y: root.torbox-y + Tokens.settings-row-height + Tokens.space-2;
-    private property <length> appearance-label-y: root.premiumize-y + Tokens.settings-row-height + Tokens.space-4;
+    private property <length> artwork-label-y: root.premiumize-y + Tokens.settings-row-height + Tokens.space-2;
+    private property <length> fanarttv-y: root.artwork-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
+    private property <length> rpdb-y: root.fanarttv-y + Tokens.settings-row-height + Tokens.space-2;
+    private property <length> live-tv-label-y: root.rpdb-y + Tokens.settings-row-height + Tokens.space-2;
+    private property <length> xtream-y: root.live-tv-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
+    private property <length> pair-y: root.xtream-y + Tokens.settings-row-height + Tokens.space-2;
+    private property <length> appearance-label-y: root.pair-y + Tokens.settings-row-height + Tokens.space-4;
     private property <length> theme-label-y: root.appearance-label-y + Tokens.settings-section-height + Tokens.space-1;
     private property <length> theme-y: root.theme-label-y + Tokens.settings-sublabel-height + Tokens.space-1;
     private property <length> accent-label-y: root.theme-y + Tokens.settings-theme-height + Tokens.space-2;
@@ -270,11 +294,11 @@ export component SettingsScreen inherits FocusScope {
     private property <length> export-y: root.system-y + Tokens.settings-row-height + Tokens.space-2;
     private property <length> import-y: root.export-y + Tokens.settings-bg-row-height + Tokens.space-1;
     private property <length> rows-y: root.import-y + Tokens.settings-bg-row-height + Tokens.space-1;
-    private property <int> system-groups: root.system-rows.length > 0
-        ? root.system-rows[root.system-rows.length - 1].offset : 0;
-    private property <length> content-height: root.rows-y + root.system-rows.length * root.bg-pitch
-        + root.system-groups * root.group-pitch
-        + (root.system-groups > 1 ? Tokens.settings-warning-height : 0px);
+    // The scroll range ends just below the last system row; it is derived from
+    // the same y math as the rows, so the two cannot drift apart.
+    private property <length> content-height: root.system-rows.length > 0
+        ? root.system-y-at(root.system-rows.length - 1) + Tokens.settings-bg-row-height + Tokens.space-2
+        : root.rows-y;
 
     private property <length> viewport: root.height - Tokens.settings-view-y - Tokens.settings-view-bottom-pad;
     private property <length> row-width: min(Tokens.settings-row-width, root.width - 2 * Tokens.space-7);
@@ -290,16 +314,26 @@ export component SettingsScreen inherits FocusScope {
     private property <bool> wallpaper-target: root.entry-target == "wallpaper-url"
         || root.entry-target == "wallpaper-subreddit";
     private property <string> entry-name: root.entry-target == "premiumize" ? "Premiumize"
+        : root.entry-target == "fanarttv" ? "Fanart.tv"
+        : root.entry-target == "rpdb" ? "RPDB"
+        : root.entry-target == "xtream" ? @tr("Xtream Codes")
         : root.entry-target == "wallpaper-url" ? @tr("Image URL")
         : root.entry-target == "wallpaper-subreddit" ? @tr("Subreddit") : "TorBox";
     private property <string> entry-status: root.wallpaper-target ? (root.wallpaper-entry-error != "" ? "error" : "none")
-        : root.entry-target == "premiumize" ? root.premiumize-status : root.torbox-status;
+        : root.entry-target == "premiumize" ? root.premiumize-status
+        : root.entry-target == "fanarttv" ? root.fanarttv-status
+        : root.entry-target == "rpdb" ? root.rpdb-status
+        : root.entry-target == "xtream" ? root.xtream-status : root.torbox-status;
     private property <string> entry-error: root.wallpaper-target ? root.wallpaper-entry-error
-        : root.entry-target == "premiumize" ? root.premiumize-error : root.torbox-error;
+        : root.entry-target == "premiumize" ? root.premiumize-error
+        : root.entry-target == "fanarttv" ? root.fanarttv-error
+        : root.entry-target == "rpdb" ? root.rpdb-error
+        : root.entry-target == "xtream" ? root.xtream-error : root.torbox-error;
     // Characters the shared keyboard lacks ("https://" is added for URLs).
     private property <[string]> symbols: root.entry-target == "wallpaper-url"
         ? [".", "/", "_", "?", "=", "&", "%", "+"]
-        : root.entry-target == "wallpaper-subreddit" ? ["_"] : [];
+        : root.entry-target == "wallpaper-subreddit" ? ["_"]
+        : root.entry-target == "xtream" && root.entry-field == 0 ? [".", ":", "/"] : [];
 
     callback select(string);
     callback glass-adjust(int);
@@ -319,6 +353,21 @@ export component SettingsScreen inherits FocusScope {
     callback premiumize-submit();
     callback premiumize-sign-out();
     callback premiumize-key(string);
+    callback fanarttv-open-entry();
+    callback fanarttv-cancel-entry();
+    callback fanarttv-submit();
+    callback fanarttv-sign-out();
+    callback fanarttv-key(string);
+    callback rpdb-open-entry();
+    callback rpdb-cancel-entry();
+    callback rpdb-submit();
+    callback rpdb-sign-out();
+    callback rpdb-key(string);
+    callback xtream-open-entry();
+    callback xtream-cancel-entry();
+    callback xtream-submit();
+    callback xtream-sign-out();
+    callback xtream-key(string);
     callback hue-select(int);
     callback role-hue(string, int);
     callback role-cycle(string);
@@ -331,11 +380,12 @@ export component SettingsScreen inherits FocusScope {
     callback wallpaper-key(string);
     callback export-settings();
     callback import-settings();
-
+    callback pair-start();
     // Re-read the STATUS group (Wi-Fi, Do Not Disturb, battery) on open.
     callback refresh-status();
-    // Re-read the ACCOUNTS rows (TorBox, Premiumize, Fanart.tv, RPDB) on open,
-    // so a key added elsewhere (phone pairing, restore) shows at once.
+    // Re-read the ACCOUNTS rows (TorBox, Premiumize, Fanart.tv, RPDB,
+    // Xtream Codes) on open, so a key added elsewhere (phone pairing, restore)
+    // shows at once.
     callback refresh-accounts();
 
     init => {
@@ -371,11 +421,19 @@ export component SettingsScreen inherits FocusScope {
             root.reveal(root.accounts-label-y, root.torbox-y + Tokens.settings-row-height);
         } else if (root.zone == 1) {
             root.reveal(root.premiumize-y, root.premiumize-y + Tokens.settings-row-height);
+        } else if (root.zone == 13) {
+            root.reveal(root.artwork-label-y, root.fanarttv-y + Tokens.settings-row-height);
+        } else if (root.zone == 14) {
+            root.reveal(root.rpdb-y, root.rpdb-y + Tokens.settings-row-height);
+        } else if (root.zone == 15) {
+            root.reveal(root.live-tv-label-y, root.xtream-y + Tokens.settings-row-height);
         } else if (root.zone == 2) {
-            root.reveal(root.appearance-label-y, root.theme-y + Tokens.settings-theme-height);
+            root.reveal(root.pair-y, root.pair-y + Tokens.settings-row-height);
         } else if (root.zone == 3) {
-            root.reveal(root.accent-label-y, root.accent-y + Tokens.settings-swatch-size);
+            root.reveal(root.appearance-label-y, root.theme-y + Tokens.settings-theme-height);
         } else if (root.zone == 4) {
+            root.reveal(root.accent-label-y, root.accent-y + Tokens.settings-swatch-size);
+        } else if (root.zone == 5) {
             root.reveal(root.glass-label-y, root.glass-y + Tokens.settings-glass-row-height);
         } else if (root.zone == 7) {
             root.reveal(root.hue-y, root.hue-y + Tokens.settings-hue-size);
@@ -385,7 +443,7 @@ export component SettingsScreen inherits FocusScope {
                     : root.option-y(root.bg-focus)
                         - (root.bg-rows[root.bg-focus].section != "" ? root.group-pitch : 0px),
                 root.option-y(root.bg-focus) + Tokens.settings-bg-row-height);
-        } else if (root.zone == 5) {
+        } else if (root.zone == 6) {
             root.reveal(root.system-label-y, root.system-y + Tokens.settings-row-height);
         } else if (root.zone == 10) {
             root.reveal(root.export-y, root.export-y + Tokens.settings-bg-row-height);
@@ -401,13 +459,19 @@ export component SettingsScreen inherits FocusScope {
         }
     }
 
-    // The second group (TAKEOVER) leaves room for its warning; later groups
-    // sit below it.
+    // The warning band belongs to the TAKEOVER group: it sits above that
+    // group's first row, and every row below it carries the one band. A group
+    // after TAKEOVER therefore keeps exactly one group gap above it — it never
+    // gets a second band.
+    pure function band-before(index: int) -> length {
+        index < root.system-rows.length && root.system-rows[index].offset > 1
+            ? Tokens.settings-warning-height : 0px
+    }
+
     pure function system-y-at(index: int) -> length {
         root.rows-y + index * root.bg-pitch
             + (index < root.system-rows.length ? root.system-rows[index].offset : 0) * root.group-pitch
-            + (index < root.system-rows.length && root.system-rows[index].offset > 1
-                ? Tokens.settings-warning-height : 0px)
+            + root.band-before(index)
     }
 
     pure function option-y(index: int) -> length {
@@ -431,10 +495,18 @@ export component SettingsScreen inherits FocusScope {
                 root.sign-out-armed = true;
             } else {
                 root.sign-out-armed = false;
-                if (target == "premiumize") { root.premiumize-sign-out(); } else { root.torbox-sign-out(); }
+                if (target == "premiumize") { root.premiumize-sign-out(); }
+                else if (target == "fanarttv") { root.fanarttv-sign-out(); }
+                else if (target == "rpdb") { root.rpdb-sign-out(); }
+                else if (target == "xtream") { root.xtream-sign-out(); }
+                else { root.torbox-sign-out(); }
             }
         } else if (status != "checking") {
-            if (target == "premiumize") { root.premiumize-open-entry(); } else { root.torbox-open-entry(); }
+            if (target == "premiumize") { root.premiumize-open-entry(); }
+            else if (target == "fanarttv") { root.fanarttv-open-entry(); }
+            else if (target == "rpdb") { root.rpdb-open-entry(); }
+            else if (target == "xtream") { root.xtream-open-entry(); }
+            else { root.torbox-open-entry(); }
         }
     }
 
@@ -443,6 +515,12 @@ export component SettingsScreen inherits FocusScope {
             root.wallpaper-key(key);
         } else if (root.entry-target == "premiumize") {
             root.premiumize-key(key);
+        } else if (root.entry-target == "fanarttv") {
+            root.fanarttv-key(key);
+        } else if (root.entry-target == "rpdb") {
+            root.rpdb-key(key);
+        } else if (root.entry-target == "xtream") {
+            root.xtream-key(key);
         } else {
             root.torbox-key(key);
         }
@@ -453,6 +531,12 @@ export component SettingsScreen inherits FocusScope {
             root.wallpaper-submit();
         } else if (root.entry-target == "premiumize") {
             root.premiumize-submit();
+        } else if (root.entry-target == "fanarttv") {
+            root.fanarttv-submit();
+        } else if (root.entry-target == "rpdb") {
+            root.rpdb-submit();
+        } else if (root.entry-target == "xtream") {
+            root.xtream-submit();
         } else {
             root.torbox-submit();
         }
@@ -493,7 +577,11 @@ export component SettingsScreen inherits FocusScope {
     changed account-entry => {
         entry.reset();
         root.sign-out-armed = false;
-        root.zone = root.wallpaper-target ? 8 : root.entry-target == "premiumize" ? 1 : 0;
+        root.zone = root.wallpaper-target ? 8
+            : root.entry-target == "premiumize" ? 1
+            : root.entry-target == "fanarttv" ? 13
+            : root.entry-target == "rpdb" ? 14
+            : root.entry-target == "xtream" ? 15 : 0;
         root.fix-scroll();
     }
 
@@ -509,11 +597,17 @@ export component SettingsScreen inherits FocusScope {
                     root.wallpaper-cancel-entry();
                 } else if (root.entry-target == "premiumize") {
                     root.premiumize-cancel-entry();
+                } else if (root.entry-target == "fanarttv") {
+                    root.fanarttv-cancel-entry();
+                } else if (root.entry-target == "rpdb") {
+                    root.rpdb-cancel-entry();
+                } else if (root.entry-target == "xtream") {
+                    root.xtream-cancel-entry();
                 } else {
                     root.torbox-cancel-entry();
                 }
             } else if (root.zone == 9) {
-                root.zone = 2;
+                root.zone = 3;
             } else {
                 root.back();
             }
@@ -526,25 +620,44 @@ export component SettingsScreen inherits FocusScope {
         } else if (root.account-entry) {
             entry.handle-key(event.text);
             accept
-        } else if (root.zone == 0 || root.zone == 1) {
-            // Account rows: OK sign in / sign out, ↑ ↓ move.
+        } else if (root.zone == 0 || root.zone == 1 || root.zone == 13 || root.zone == 14 || root.zone == 15 || root.zone == 2) {
+            // Accounts + "Pair with phone": OK signs in / signs out / starts
+            // pairing; ↑ ↓ walk TorBox, Premiumize, Fanart.tv, RPDB, Xtream
+            // Codes and Pair.
             if (event.text == Key.UpArrow) {
-                root.zone = 0;
+                if (root.zone == 2) { root.zone = 15; }
+                else if (root.zone == 15) { root.zone = 14; }
+                else if (root.zone == 14) { root.zone = 13; }
+                else if (root.zone == 13) { root.zone = 1; }
+                else if (root.zone == 1) { root.zone = 0; }
                 accept
             } else if (event.text == Key.DownArrow) {
-                root.zone = root.zone + 1;
+                if (root.zone == 0) { root.zone = 1; }
+                else if (root.zone == 1) { root.zone = 13; }
+                else if (root.zone == 13) { root.zone = 14; }
+                else if (root.zone == 14) { root.zone = 15; }
+                else if (root.zone == 15) { root.zone = 2; }
+                else { root.zone = 3; }
                 accept
             } else if (event.text == Key.Return) {
-                if (root.zone == 1) {
-                    root.activate-account("premiumize", root.premiumize-status);
-                } else {
+                if (root.zone == 0) {
                     root.activate-account("torbox", root.torbox-status);
+                } else if (root.zone == 1) {
+                    root.activate-account("premiumize", root.premiumize-status);
+                } else if (root.zone == 13) {
+                    root.activate-account("fanarttv", root.fanarttv-status);
+                } else if (root.zone == 14) {
+                    root.activate-account("rpdb", root.rpdb-status);
+                } else if (root.zone == 15) {
+                    root.activate-account("xtream", root.xtream-status);
+                } else {
+                    root.pair-start();
                 }
                 accept
             } else {
                 reject
             }
-        } else if (root.zone == 2) {
+        } else if (root.zone == 3) {
             // Theme cards: ← → move, OK apply, ↑ accounts, ↓ accent row.
             if (event.text == Key.LeftArrow) {
                 if (root.focus-index > 0) { root.focus-index = root.focus-index - 1; }
@@ -553,10 +666,10 @@ export component SettingsScreen inherits FocusScope {
                 if (root.focus-index < root.themes.length) { root.focus-index = root.focus-index + 1; }
                 accept
             } else if (event.text == Key.UpArrow) {
-                root.zone = 1;
+                root.zone = 2;
                 accept
             } else if (event.text == Key.DownArrow) {
-                root.zone = 3;
+                root.zone = 4;
                 accept
             } else if (event.text == Key.Return) {
                 if (root.focus-index < root.themes.length) {
@@ -569,7 +682,7 @@ export component SettingsScreen inherits FocusScope {
             } else {
                 reject
             }
-        } else if (root.zone == 3) {
+        } else if (root.zone == 4) {
             // Accent swatches: ← → move, OK apply, ↑ themes, ↓ hue strip.
             if (event.text == Key.LeftArrow) {
                 if (root.accent-focus > 0) { root.accent-focus = root.accent-focus - 1; }
@@ -578,7 +691,7 @@ export component SettingsScreen inherits FocusScope {
                 if (root.accent-focus < root.accents.length - 1) { root.accent-focus = root.accent-focus + 1; }
                 accept
             } else if (event.text == Key.UpArrow) {
-                root.zone = 2;
+                root.zone = 3;
                 accept
             } else if (event.text == Key.DownArrow) {
                 root.zone = 7;
@@ -591,7 +704,7 @@ export component SettingsScreen inherits FocusScope {
             } else {
                 reject
             }
-        } else if (root.zone == 4) {
+        } else if (root.zone == 5) {
             // Glass opacity: ← → adjust, ↑ hue strip, ↓ background.
             if (event.text == Key.LeftArrow) {
                 root.glass-adjust(-Tokens.glass-step);
@@ -618,10 +731,10 @@ export component SettingsScreen inherits FocusScope {
                 if (root.hue-focus < root.hues.length - 1) { root.hue-focus = root.hue-focus + 1; }
                 accept
             } else if (event.text == Key.UpArrow) {
-                root.zone = 3;
+                root.zone = 4;
                 accept
             } else if (event.text == Key.DownArrow) {
-                root.zone = 4;
+                root.zone = 5;
                 accept
             } else if (event.text == Key.Return) {
                 root.hue-select(root.hue-focus);
@@ -632,10 +745,10 @@ export component SettingsScreen inherits FocusScope {
         } else if (root.zone == 8) {
             // Background rows: ← → change, OK change / type / confirm.
             if (event.text == Key.UpArrow) {
-                if (root.bg-focus > 0) { root.bg-focus = root.bg-focus - 1; } else { root.zone = 4; }
+                if (root.bg-focus > 0) { root.bg-focus = root.bg-focus - 1; } else { root.zone = 5; }
                 accept
             } else if (event.text == Key.DownArrow) {
-                if (root.bg-focus < root.bg-rows.length - 1) { root.bg-focus = root.bg-focus + 1; } else { root.zone = 5; }
+                if (root.bg-focus < root.bg-rows.length - 1) { root.bg-focus = root.bg-focus + 1; } else { root.zone = 6; }
                 accept
             } else if (event.text == Key.LeftArrow) {
                 root.bg-step(root.bg-rows[root.bg-focus].id, -1);
@@ -655,7 +768,7 @@ export component SettingsScreen inherits FocusScope {
                 if (root.custom-focus > 0) { root.custom-focus = root.custom-focus - 1; }
                 accept
             } else if (event.text == Key.DownArrow) {
-                if (root.custom-focus < root.custom-roles.length - 1) { root.custom-focus = root.custom-focus + 1; }
+                if (root.custom-focus < root.custom-roles.length - 1) { root.custom-focus = root.custom-focus + 1; } else { root.zone = 6; }
                 accept
             } else if (event.text == Key.LeftArrow) {
                 root.role-hue(root.custom-roles[root.custom-focus].id, -1);
@@ -672,7 +785,7 @@ export component SettingsScreen inherits FocusScope {
         } else if (root.zone == 10) {
             // Export row.
             if (event.text == Key.UpArrow) {
-                root.zone = 5;
+                root.zone = 6;
                 accept
             } else if (event.text == Key.DownArrow) {
                 root.zone = 11;
@@ -841,14 +954,21 @@ font-size: Tokens.type-title;
             x: Tokens.space-7;
             y: root.row-y(root.accounts-label-y);
             visible: root.row-visible(root.accounts-label-y, self.height);
-            text: @tr("ACCOUNTS");
+            text: @tr("ACCOUNTS · optional");
+        }
+
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.accounts-note-y);
+            visible: root.row-visible(root.accounts-note-y, self.height);
+            text: @tr("Free — no sign-in, no account, no subscription");
         }
 
         SubLabel {
             x: Tokens.space-7;
             y: root.row-y(root.debrid-label-y);
             visible: root.row-visible(root.debrid-label-y, self.height);
-            text: @tr("DEBRID");
+            text: @tr("DEBRID · optional");
         }
 
         AccountRow {
@@ -879,6 +999,84 @@ font-size: Tokens.type-title;
             armed: root.zone == 1 && root.sign-out-armed;
         }
 
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.artwork-label-y);
+            visible: root.row-visible(root.artwork-label-y, self.height);
+            text: @tr("ARTWORK · optional");
+        }
+
+        AccountRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.fanarttv-y);
+            visible: root.row-visible(root.fanarttv-y, self.height);
+            width: root.row-width;
+            name: "Fanart.tv";
+            status: root.fanarttv-status;
+            plan: "";
+            key-tail: root.fanarttv-key-tail;
+            error: root.fanarttv-error;
+            focused: root.zone == 13;
+            armed: root.zone == 13 && root.sign-out-armed;
+        }
+
+        AccountRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.rpdb-y);
+            visible: root.row-visible(root.rpdb-y, self.height);
+            width: root.row-width;
+            name: "RPDB";
+            status: root.rpdb-status;
+            plan: "";
+            key-tail: root.rpdb-key-tail;
+            error: root.rpdb-error;
+            focused: root.zone == 14;
+            armed: root.zone == 14 && root.sign-out-armed;
+        }
+
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.live-tv-label-y);
+            visible: root.row-visible(root.live-tv-label-y, self.height);
+            text: @tr("LIVE TV · optional");
+        }
+
+        SubLabel {
+            x: Tokens.space-7;
+            y: root.row-y(root.live-tv-label-y + Tokens.settings-sublabel-height);
+            visible: root.row-visible(root.live-tv-label-y + Tokens.settings-sublabel-height, self.height);
+            text: @tr("Optional credentials for Streams, artwork and Xtream — everything else works without them");
+        }
+
+        AccountRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.xtream-y);
+            visible: root.row-visible(root.xtream-y, self.height);
+            width: root.row-width;
+            name: @tr("Xtream Codes");
+            status: root.xtream-status;
+            plan: "";
+            key-tail: root.xtream-key-tail;
+            error: root.xtream-error;
+            focused: root.zone == 15;
+            armed: root.zone == 15 && root.sign-out-armed;
+        }
+
+        // Pair with phone: one QR session for every credential. Replaces
+        // typing any API key on the TV keyboard.
+        AccountRow {
+            x: Tokens.space-7;
+            y: root.row-y(root.pair-y);
+            visible: root.row-visible(root.pair-y, self.height);
+            width: root.row-width;
+            name: @tr("Pair with phone");
+            status: root.pair-status;
+            plan: "";
+            key-tail: "";
+            focused: root.zone == 2;
+            armed: false;
+        }
+
         SectionLabel {
             x: Tokens.space-7;
             y: root.row-y(root.appearance-label-y);
@@ -900,7 +1098,7 @@ font-size: Tokens.type-title;
             width: root.card-width;
             label: theme.label;
             description: theme.description;
-            focused: root.zone == 2 && root.focus-index == i;
+            focused: root.zone == 3 && root.focus-index == i;
             active: !root.custom-active && root.selected-id == theme.id;
         }
 
@@ -911,7 +1109,7 @@ font-size: Tokens.type-title;
             width: root.card-width;
             label: @tr("Custom");
             description: root.adjusted != "" ? @tr("Adjusted for contrast") : @tr("Pick your own colors");
-            focused: root.zone == 2 && root.focus-index == root.themes.length;
+            focused: root.zone == 3 && root.focus-index == root.themes.length;
             active: root.custom-active;
         }
 
@@ -930,9 +1128,9 @@ font-size: Tokens.type-title;
             height: Tokens.settings-swatch-size;
             border-radius: Tokens.radius-md;
             background: accent.color;
-            border-width: root.zone == 3 && root.accent-focus == i ? 2px
+            border-width: root.zone == 4 && root.accent-focus == i ? 2px
                 : root.accent-id == accent.id ? 2px : 1px;
-            border-color: root.zone == 3 && root.accent-focus == i ? Palette.focus-ring
+            border-color: root.zone == 4 && root.accent-focus == i ? Palette.focus-ring
                 : root.accent-id == accent.id ? Palette.on-surface : Palette.outline;
             accessible-role: button;
             accessible-label: accent.label
@@ -963,9 +1161,9 @@ font-size: Tokens.type-title;
             overflow: elide;
             text: root.accent-focus < root.accents.length
                 ? root.accents[root.accent-focus].label : "";
-            color: root.zone == 3 ? Palette.on-surface : Palette.on-surface-faint;
+            color: root.zone == 4 ? Palette.on-surface : Palette.on-surface-faint;
             font-size: Tokens.type-body;
-            font-weight: root.zone == 3 ? Tokens.weight-black : Tokens.weight-bold;
+            font-weight: root.zone == 4 ? Tokens.weight-black : Tokens.weight-bold;
         }
 
         for hue[i] in root.hues: Rectangle {
@@ -998,9 +1196,9 @@ font-size: Tokens.type-title;
             width: root.row-width;
             height: Tokens.settings-glass-row-height;
             border-radius: Tokens.radius-md;
-            background: root.zone == 4 ? Palette.inverse-surface : Palette.surface;
-            border-width: root.zone == 4 ? Tokens.focus-ring-width : 1px;
-            border-color: root.zone == 4 ? Palette.focus-ring : Palette.outline;
+            background: root.zone == 5 ? Palette.inverse-surface : Palette.surface;
+            border-width: root.zone == 5 ? Tokens.focus-ring-width : 1px;
+            border-color: root.zone == 5 ? Palette.focus-ring : Palette.outline;
             accessible-role: button;
             accessible-label: @tr("Glass opacity") + ", \{root.glass-opacity}%";
 
@@ -1011,7 +1209,7 @@ font-size: Tokens.type-title;
                 width: parent.width - 156px;
                 height: 8px;
                 border-radius: 4px;
-                background: root.zone == 4
+                background: root.zone == 5
                     ? Palette.on-inverse-surface-dim : Palette.track;
 
                 Rectangle {
@@ -1020,7 +1218,7 @@ font-size: Tokens.type-title;
                     width: parent.width * root.glass-opacity / 100;
                     height: parent.height;
                     border-radius: 4px;
-                    background: root.zone == 4
+                    background: root.zone == 5
                         ? Palette.on-inverse-surface : Palette.accent;
                 }
             }
@@ -1033,7 +1231,7 @@ font-size: Tokens.type-title;
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 text: "\{root.glass-opacity}%";
-                color: root.zone == 4 ? Palette.on-inverse-surface : Palette.on-surface;
+                color: root.zone == 5 ? Palette.on-inverse-surface : Palette.on-surface;
                 font-size: Tokens.type-body;
                 font-weight: Tokens.weight-black;
             }
@@ -1089,9 +1287,9 @@ font-size: Tokens.type-title;
             width: root.row-width;
             height: Tokens.settings-row-height;
             border-radius: Tokens.radius-pill;
-            background: root.zone == 5 ? Palette.inverse-surface : Palette.surface-sunken;
-            border-width: root.zone == 5 ? Tokens.focus-ring-width : 1px;
-            border-color: root.zone == 5 ? Palette.focus-ring : Palette.outline;
+            background: root.zone == 6 ? Palette.inverse-surface : Palette.surface-sunken;
+            border-width: root.zone == 6 ? Tokens.focus-ring-width : 1px;
+            border-color: root.zone == 6 ? Palette.focus-ring : Palette.outline;
             accessible-role: button;
             accessible-label: @tr("Android TV settings");
             animate background { duration: Tokens.motion-reduce ? 0ms : Tokens.focus-duration; }
@@ -1102,9 +1300,9 @@ font-size: Tokens.type-title;
                 width: parent.width - 2 * Tokens.space-5;
                 height: parent.height;
                 text: @tr("Android TV settings");
-                color: root.zone == 5 ? Palette.on-inverse-surface : Palette.on-surface;
+                color: root.zone == 6 ? Palette.on-inverse-surface : Palette.on-surface;
                 font-size: Tokens.type-body;
-                font-weight: root.zone == 5 ? Tokens.weight-black : Tokens.weight-bold;
+                font-weight: root.zone == 6 ? Tokens.weight-black : Tokens.weight-bold;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -1215,8 +1413,13 @@ font-size: Tokens.type-title;
         height: root.height;
         visible: root.state == "content" && root.account-entry;
         prompt: root.wallpaper-target ? @tr("Type the {}", root.entry-name)
+            : root.entry-target == "xtream"
+                ? (root.entry-field == 0 ? @tr("Type the server address, e.g. http://host:port")
+                    : root.entry-field == 1 ? @tr("Type your Xtream username")
+                    : @tr("Type your Xtream password"))
             : @tr("Type your {} API key", root.entry-name);
-        masked: !root.wallpaper-target;
+        masked: root.wallpaper-target ? false
+            : root.entry-target == "xtream" ? root.entry-field == 2 : true;
         draft-len: root.entry-draft-len;
         draft-text: root.entry-draft-text;
         status: root.entry-status == "checking" ? @tr("Checking…")
@@ -1239,20 +1442,31 @@ font-size: Tokens.type-title;
                     ? @tr("OK · Sign out     ↓ · Premiumize     BACK · Home")
                     : @tr("OK · Sign in     ↓ · Premiumize     BACK · Home"))
             : root.zone == 1 ? (root.premiumize-status == "connected"
-                    ? @tr("OK · Sign out     ↑ · TorBox     ↓ · Theme     BACK · Home")
-                    : @tr("OK · Sign in     ↑ · TorBox     ↓ · Theme     BACK · Home"))
-            : root.zone == 3 ? @tr("OK · Apply     ← → · Swatch     ↑ · Theme     ↓ · Hue     BACK · Home")
-            : root.zone == 7 ? @tr("OK · Apply     ← → · Hue     ↑ · Swatch     ↓ · Glass     BACK · Home")
-            : root.zone == 4 ? @tr("← → · Opacity     ↑ · Hue     ↓ · Background     BACK · Home")
+                    ? @tr("OK · Sign out     ↑ · TorBox     ↓ · Fanart.tv     BACK · Home")
+                    : @tr("OK · Sign in     ↑ · TorBox     ↓ · Fanart.tv     BACK · Home"))
+            : root.zone == 13 ? (root.fanarttv-status == "connected"
+                    ? @tr("OK · Sign out     ↑ · Premiumize     ↓ · RPDB     BACK · Home")
+                    : @tr("OK · Sign in     ↑ · Premiumize     ↓ · RPDB     BACK · Home"))
+            : root.zone == 14 ? (root.rpdb-status == "connected"
+                    ? @tr("OK · Sign out     ↑ · Fanart.tv     ↓ · Xtream     BACK · Home")
+                    : @tr("OK · Sign in     ↑ · Fanart.tv     ↓ · Xtream     BACK · Home"))
+            : root.zone == 15 ? (root.xtream-status == "connected"
+                    ? @tr("OK · Sign out     ↑ · RPDB     ↓ · Pair     BACK · Home")
+                    : @tr("OK · Sign in     ↑ · RPDB     ↓ · Pair     BACK · Home"))
+            : root.zone == 2 ? @tr("OK · Pair     ↑ · Xtream     ↓ · Theme     BACK · Home")
+            : root.zone == 3 ? @tr("OK · Apply     ← → · Swatch     ↑ · Pair     ↓ · Accent     BACK · Home")
+            : root.zone == 4 ? @tr("OK · Apply     ← → · Swatch     ↑ · Theme     ↓ · Hue     BACK · Home")
+            : root.zone == 7 ? @tr("OK · Apply     ← → · Hue     ↑ · Accent     ↓ · Glass     BACK · Home")
+            : root.zone == 5 ? @tr("← → · Opacity     ↑ · Hue     ↓ · Background     BACK · Home")
             : root.zone == 8 ? @tr("← → · Change     OK · Select     ↑ ↓ · Move     BACK · Home")
             : root.zone == 9 ? @tr("← → · Hue     OK · Shade     ↑ ↓ · Role     BACK · Settings")
-            : root.zone == 5 ? @tr("OK · Open     ↑ · Options     ↓ · Export     BACK · Home")
+            : root.zone == 6 ? @tr("OK · Open     ↑ · Options     ↓ · Export     BACK · Home")
             : root.zone == 10 ? @tr("OK · Export     ↑ ↓ · Move     BACK · Home")
             : root.zone == 11 ? @tr("OK · Import     ↑ · Export     ↓ · Ambient     BACK · Home")
             : root.zone == 12 && root.system-focus < root.system-rows.length
                 && root.system-rows[root.system-focus].id == "launcher-settings"
                 ? @tr("OK · Open     ↑ ↓ · Move     BACK · Home")
             : root.zone == 12 ? @tr("← → · Change     OK · Select     ↑ ↓ · Move     BACK · Home")
-            : @tr("OK · Apply     ← → · Theme     ↑ · Premiumize     ↓ · Accent     BACK · Home");
+            : @tr("BACK · Home");
     }
 }
