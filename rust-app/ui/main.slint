@@ -344,6 +344,8 @@ export component AppWindow inherits Window {
     callback settings-bg-step(string, int);
     callback settings-appearance-reset();
     callback settings-export();
+    callback refresh-status();
+    callback refresh-accounts();
     callback settings-import();
     callback wallpaper-open-entry(string);
     callback wallpaper-cancel-entry();
@@ -484,6 +486,8 @@ export component AppWindow inherits Window {
         settings-import-status: root.settings-import-status;
         settings-export => { root.settings-export(); }
         settings-import => { root.settings-import(); }
+        refresh-status => { root.refresh-status(); }
+        refresh-accounts => { root.refresh-accounts(); }
         wallpaper-status: root.wallpaper-status;
         entry-draft-text: root.entry-draft-text;
         wallpaper-entry-error: root.wallpaper-entry-error;

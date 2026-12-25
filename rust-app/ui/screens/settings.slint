@@ -332,8 +332,18 @@ export component SettingsScreen inherits FocusScope {
     callback export-settings();
     callback import-settings();
 
+    // Re-read the STATUS group (Wi-Fi, Do Not Disturb, battery) on open.
+    callback refresh-status();
+    // Re-read the ACCOUNTS rows (TorBox, Premiumize, Fanart.tv, RPDB) on open,
+    // so a key added elsewhere (phone pairing, restore) shows at once.
+    callback refresh-accounts();
+
     init => {
         root.focus();
+        // A state that changed since the last visit shows at once, not at the
+        // next minute boundary.
+        root.refresh-status();
+        root.refresh-accounts();
         // Open with focus on the active theme.
         root.focus-index = min(max(root.selected-index, 0), max(root.themes.length - 1, 0));
         root.accent-focus = min(max(root.accent-index, 0), max(root.accents.length - 1, 0));

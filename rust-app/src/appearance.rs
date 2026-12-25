@@ -422,6 +422,108 @@ impl Appearance {
 
 pub type Shared = Arc<Mutex<Appearance>>;
 
+/// The Wi-Fi reading as the STATUS row shows it. Only the Android read builds
+/// the variants; host tests pass them in.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum WifiReading {
+    Off,
+    On,
+    /// A validated Wi-Fi network carries the traffic. No name: Android hides
+    /// the SSID from an app without a location or nearby-devices permission.
+    Connected,
+}
+
+/// What the box really reports for the Settings STATUS group. A field is
+/// `None` when the bridge is absent (host builds) or the read failed: the row
+/// then says "Unavailable" instead of guessing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct DeviceStatus {
+    wifi: Option<WifiReading>,
+    zen: Option<bool>,
+    /// `(percent, charging)`, absent on boxes without a battery.
+    battery: Option<(i32, bool)>,
+}
+
+/// Read the device once. Fat and rare: startup and the Settings open path,
+/// never per frame and never per key press.
+fn read_device_status() -> DeviceStatus {
+    #[cfg(target_os = "android")]
+    {
+        DeviceStatus {
+            wifi: crate::android::wifi_status().map(|wifi| {
+                match (wifi.enabled, wifi.connected) {
+                    (false, _) => WifiReading::Off,
+                    (true, true) => WifiReading::Connected,
+                    (true, false) => WifiReading::On,
+                }
+            }),
+            zen: crate::android::zen_mode_enabled(),
+            battery: crate::android::battery_status(),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        DeviceStatus::default()
+    }
+}
+
+/// The STATUS rows for one reading. Pure: the tests feed readings straight in.
+fn status_rows(status: &DeviceStatus) -> Vec<Row> {
+    let unavailable = i18n::t("Unavailable");
+    let wifi = match &status.wifi {
+        Some(WifiReading::Off) => on_off(false),
+        Some(WifiReading::On) => on_off(true),
+        Some(WifiReading::Connected) => i18n::t("Connected"),
+        None => unavailable.clone(),
+    };
+    let zen = match status.zen {
+        Some(on) => on_off(on),
+        None => unavailable.clone(),
+    };
+    let battery = match status.battery {
+        Some((percent, true)) => format!("{percent}% \u{b7} {}", i18n::t("Charging")),
+        Some((percent, false)) => format!("{percent}%"),
+        None => unavailable,
+    };
+    vec![
+        first_row("STATUS", "status-wifi", "Wi-Fi", wifi),
+        row("status-zen", "Do Not Disturb", zen),
+        row("status-battery", "Battery", battery),
+    ]
+}
+
+/// The last device reading. Stored so the STATUS rows cost nothing when the
+/// user presses an arrow on an appearance row: only startup and the Settings
+/// open path re-read the device.
+static LAST_STATUS: Mutex<Option<DeviceStatus>> = Mutex::new(None);
+
+/// The reading the STATUS rows show: the stored one, or a fresh read on the
+/// first call after launch.
+fn cached_status() -> DeviceStatus {
+    let mut last = LAST_STATUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(status) = last.as_ref() {
+        return status.clone();
+    }
+    let fresh = read_device_status();
+    *last = Some(fresh.clone());
+    fresh
+}
+
+/// Read the device again and keep it for the next `publish`: the Settings
+/// open path, and nothing else.
+fn reread_status() {
+    *LAST_STATUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+        Some(read_device_status());
+}
+
+/// Settings' SYSTEM section: every option row, then the STATUS group.
+fn settings_system_rows(a: &Appearance) -> Vec<Row> {
+    let mut rows = a.system_rows();
+    rows.extend(status_rows(&cached_status()));
+    rows
+}
+
 /// Load, apply explicit launch requests (which are saved) and paint the
 /// palette and cached wallpaper.
 pub fn start(ui: &AppWindow, cfg: &config::RuntimeConfig) -> Shared {
@@ -495,7 +597,7 @@ fn publish(ui: &AppWindow, a: &Appearance) {
     };
     ui.set_settings_adjusted(adjusted.into());
     ui.set_settings_bg_rows(option_model(a.option_rows()));
-    ui.set_settings_system_rows(option_model(a.system_rows()));
+    ui.set_settings_system_rows(option_model(settings_system_rows(a)));
     ui.set_idle_keep_clock(a.idle_keep_clock);
     // The control panel's Sleep row mirrors the AMBIENT idle-mode value.
     ui.set_control_sleep_text(idle_label(a.idle_minutes).into());
@@ -596,6 +698,23 @@ pub fn wire(ui: &AppWindow, shared: &Shared) {
     ui.set_settings_hues(ModelRc::new(VecModel::from(hues)));
     publish(ui, &shared.lock().unwrap());
     ui.set_settings_state("content".into());
+    // Settings re-reads the STATUS group every time it opens (the screen is
+    // built per visit, so `init` runs on each one), and a Wi-Fi or Do Not
+    // Disturb change since the last visit shows at once. This is the only
+    // re-read of the device: the minute tick repaints the top bar only, so the
+    // two paths never write these rows.
+    {
+        let weak = ui.as_weak();
+        let shared = Arc::clone(shared);
+        ui.on_refresh_status(move || {
+            if let Some(ui) = weak.upgrade() {
+                reread_status();
+                let a = shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                publish(&ui, &a);
+            }
+        });
+    }
+
 
     let edit = editor(ui, shared);
     ui.on_settings_select(move |id| {
@@ -772,6 +891,112 @@ pub fn shuffle_tick(ui: &AppWindow, shared: &Shared) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::Model;
+
+    /// A model as if left behind by an earlier visit. `refresh-status` must
+    /// replace it, so nothing on this screen is stale. On a host the device
+    /// read fails (no bridge), so the replacement is three "Unavailable" rows:
+    /// that is the failure case the gate must keep.
+    fn stale_system_rows() -> ModelRc<OptionRow> {
+        ModelRc::new(VecModel::from(vec![OptionRow {
+            id: "stale".into(),
+            label: "Stale row".into(),
+            value: "stale".into(),
+            ..Default::default()
+        }]))
+    }
+
+    fn status_values(ui: &AppWindow) -> Vec<(String, String)> {
+        let rows = ui.get_settings_system_rows();
+        rows.iter()
+            .filter(|row| row.id.as_str().starts_with("status-"))
+            .map(|row| (row.id.to_string(), row.value.to_string()))
+            .collect()
+    }
+
+    /// Opening Settings reaches `publish` through the `refresh-status`
+    /// callback that the screen fires from `init`. A host has no device
+    /// bridge, so the read fails and every STATUS row must say "Unavailable"
+    /// rather than keep whatever the last visit left. This is the wiring the
+    /// gate needs: if the callback or the handler is dropped, the stale rows
+    /// survive and this fails.
+    #[test]
+    fn settings_open_republishes_the_status_rows() {
+        i_slint_backend_testing::init_no_event_loop();
+        let unavailable = i18n::t("Unavailable");
+        let expected: Vec<(String, String)> = ["status-wifi", "status-zen", "status-battery"]
+            .iter()
+            .map(|id| ((*id).to_string(), unavailable.clone()))
+            .collect();
+        // The testing backend builds a conditional screen once per window, so
+        // each visit gets its own window. `wire` publishes once itself, so the
+        // stale model is set after it: only the open path may replace it.
+        for open in 1..=2 {
+            let ui = AppWindow::new().unwrap();
+            let shared: Shared = Arc::new(Mutex::new(Appearance::default()));
+            wire(&ui, &shared);
+            ui.show().unwrap();
+            ui.set_settings_system_rows(stale_system_rows());
+            ui.set_screen("settings".into());
+            slint::platform::update_timers_and_animations();
+            // The testing backend builds the branch on the next event; a key
+            // the screen ignores is enough.
+            ui.window().dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                text: slint::platform::Key::DownArrow.into(),
+            });
+            slint::platform::update_timers_and_animations();
+            assert_eq!(
+                status_values(&ui),
+                expected,
+                "open {open}: the STATUS rows were not republished"
+            );
+            let ids: Vec<String> = ui
+                .get_settings_system_rows()
+                .iter()
+                .map(|row| row.id.to_string())
+                .collect();
+            assert!(
+                !ids.iter().any(|id| id == "stale"),
+                "open {open}: the stale model survived"
+            );
+        }
+    }
+
+    /// The STATUS group names the real device readings; a missing one says
+    /// "Unavailable" instead of a fake zero.
+    #[test]
+    fn status_rows_show_device_readings() {
+        let rows = status_rows(&DeviceStatus {
+            wifi: Some(WifiReading::Connected),
+            zen: Some(true),
+            battery: Some((82, true)),
+        });
+        let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
+        assert_eq!(ids, ["status-wifi", "status-zen", "status-battery"]);
+        assert_eq!(rows[0].section, "STATUS");
+        assert_eq!(rows[1].section, "");
+        assert_eq!(rows[0].value, i18n::t("Connected"));
+        assert_eq!(rows[1].value, on_off(true));
+        assert_eq!(rows[2].value, format!("82% \u{b7} {}", i18n::t("Charging")));
+
+        // No bridge, no battery: both read as unknown, never as a value.
+        let empty = status_rows(&DeviceStatus::default());
+        assert_eq!(empty[0].value, i18n::t("Unavailable"));
+        assert_eq!(empty[1].value, i18n::t("Unavailable"));
+        assert_eq!(empty[2].value, i18n::t("Unavailable"));
+
+        // A Wi-Fi radio that is on with no network is not "connected".
+        let radio_on = status_rows(&DeviceStatus {
+            wifi: Some(WifiReading::On),
+            ..Default::default()
+        });
+        assert_eq!(radio_on[0].value, on_off(true));
+        let radio_off = status_rows(&DeviceStatus {
+            wifi: Some(WifiReading::Off),
+            ..Default::default()
+        });
+        assert_eq!(radio_off[0].value, on_off(false));
+    }
 
     #[test]
     fn partial_and_hand_edited_values_are_normalized() {

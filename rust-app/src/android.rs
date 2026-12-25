@@ -1260,3 +1260,237 @@ fn try_launch(bridge: &Bridge, package: &str) -> jni::errors::Result<bool> {
         Ok(true)
     })
 }
+
+/// Real Wi-Fi state: the radio, and whether a validated Wi-Fi network carries
+/// the traffic. The network name is deliberately not read: Android returns
+/// `<unknown ssid>` to an app without a location or `NEARBY_WIFI_DEVICES`
+/// permission, and a TV launcher must not ask for one to decorate a readout.
+/// `None` when the bridge or the read fails, so the UI says "Unavailable"
+/// rather than guessing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WifiStatus {
+    pub enabled: bool,
+    pub connected: bool,
+}
+
+pub fn wifi_status() -> Option<WifiStatus> {
+    let bridge = BRIDGE.get()?;
+    match try_wifi_status(bridge) {
+        Ok(status) => status,
+        Err(error) => {
+            log::warn!("jni: wifi status failed: {error}");
+            None
+        }
+    }
+}
+
+fn try_wifi_status(bridge: &Bridge) -> jni::errors::Result<Option<WifiStatus>> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(16, |env| {
+            let service = env.new_string("connectivity")?;
+            let manager = env
+                .call_method(
+                    activity,
+                    jni_str!("getSystemService"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                    &[JValue::Object(&service)],
+                )?
+                .l()?;
+            if manager.is_null() {
+                return Ok(None);
+            }
+            let network = env
+                .call_method(
+                    &manager,
+                    jni_str!("getActiveNetwork"),
+                    jni_sig!("()Landroid/net/Network;"),
+                    &[],
+                )?
+                .l()?;
+            let caps = if network.is_null() {
+                JObject::null()
+            } else {
+                env.call_method(
+                    &manager,
+                    jni_str!("getNetworkCapabilities"),
+                    jni_sig!("(Landroid/net/Network;)Landroid/net/NetworkCapabilities;"),
+                    &[JValue::Object(&network)],
+                )?
+                .l()?
+            };
+            // TRANSPORT_WIFI = 1. Anything else means the active link is not
+            // Wi-Fi, so only the radio toggle can say anything.
+            let on_wifi = !caps.is_null()
+                && env
+                    .call_method(
+                        &caps,
+                        jni_str!("hasTransport"),
+                        jni_sig!("(I)Z"),
+                        &[JValue::Int(1)],
+                    )?
+                    .z()?;
+            if !on_wifi {
+                return Ok(Some(WifiStatus {
+                    enabled: wifi_enabled(env, activity)?,
+                    connected: false,
+                }));
+            }
+            // NET_CAPABILITY_VALIDATED = 16. Unvalidated Wi-Fi is still "On":
+            // a link with no internet is not "Connected".
+            let validated = env
+                .call_method(
+                    &caps,
+                    jni_str!("hasCapability"),
+                    jni_sig!("(I)Z"),
+                    &[JValue::Int(16)],
+                )?
+                .z()?;
+            Ok(Some(WifiStatus {
+                enabled: true,
+                connected: validated,
+            }))
+        })
+    })
+}
+
+/// The radio toggle alone (`WifiManager.isWifiEnabled`; needs
+/// ACCESS_WIFI_STATE).
+fn wifi_enabled(env: &mut Env<'_>, activity: &JObject<'_>) -> jni::errors::Result<bool> {
+    let service = env.new_string("wifi")?;
+    let manager = env
+        .call_method(
+            activity,
+            jni_str!("getSystemService"),
+            jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+            &[JValue::Object(&service)],
+        )?
+        .l()?;
+    if manager.is_null() {
+        return Ok(false);
+    }
+    env.call_method(&manager, jni_str!("isWifiEnabled"), jni_sig!("()Z"), &[])?
+        .z()
+}
+
+pub fn zen_mode_enabled() -> Option<bool> {
+    let bridge = BRIDGE.get()?;
+    match try_zen_mode_enabled(bridge) {
+        Ok(value) => Some(value),
+        Err(error) => {
+            log::warn!("jni: zen mode failed: {error}");
+            None
+        }
+    }
+}
+
+fn try_zen_mode_enabled(bridge: &Bridge) -> jni::errors::Result<bool> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(8, |env| {
+            let service = env.new_string("notification")?;
+            let manager = env
+                .call_method(
+                    activity,
+                    jni_str!("getSystemService"),
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                    &[JValue::Object(&service)],
+                )?
+                .l()?;
+            if manager.is_null() {
+                return Ok(false);
+            }
+            // NotificationManager has no isZenModeEnabled(); Do Not Disturb is
+            // "on" when the interruption filter is not INTERRUPTION_FILTER_ALL.
+            let all = env
+                .get_static_field(
+                    jni_str!("android/app/NotificationManager"),
+                    jni_str!("INTERRUPTION_FILTER_ALL"),
+                    jni_sig!("I"),
+                )?
+                .i()?;
+            let filter = env
+                .call_method(
+                    &manager,
+                    jni_str!("getCurrentInterruptionFilter"),
+                    jni_sig!("()I"),
+                    &[],
+                )?
+                .i()?;
+            Ok(filter != all)
+        })
+    })
+}
+
+pub fn battery_status() -> Option<(i32, bool)> {
+    let bridge = BRIDGE.get()?;
+    match try_battery_status(bridge) {
+        Ok(value) => value,
+        Err(error) => {
+            log::warn!("jni: battery status failed: {error}");
+            None
+        }
+    }
+}
+
+/// `(percent, charging)`; `None` when the box has no battery. Boxes without
+/// one report `BATTERY_STATUS_UNKNOWN` (1) — showing its zero level as "0%"
+/// would be a lie.
+fn try_battery_status(bridge: &Bridge) -> jni::errors::Result<Option<(i32, bool)>> {
+    let activity = bridge.activity.as_obj();
+    jni_call(&bridge.vm, |env| {
+        env.with_local_frame(16, |env| {
+            let action = env.new_string("android.intent.action.BATTERY_CHANGED")?;
+            let filter = env.new_object(
+                jni_str!("android/content/IntentFilter"),
+                jni_sig!("(Ljava/lang/String;)V"),
+                &[JValue::Object(&JObject::from(action))],
+            )?;
+            let intent = env
+                .call_method(
+                    activity,
+                    jni_str!("registerReceiver"),
+                    jni_sig!("(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;"),
+                    &[JValue::Object(&JObject::null()), JValue::Object(&filter)],
+                )?
+                .l()?;
+            if intent.is_null() {
+                return Ok(None);
+            }
+            let level_key = env.new_string("level")?;
+            let level = env
+                .call_method(
+                    &intent,
+                    jni_str!("getIntExtra"),
+                    jni_sig!("(Ljava/lang/String;I)I"),
+                    &[JValue::Object(&level_key), JValue::Int(0)],
+                )?
+                .i()?;
+            let scale_key = env.new_string("scale")?;
+            let scale = env
+                .call_method(
+                    &intent,
+                    jni_str!("getIntExtra"),
+                    jni_sig!("(Ljava/lang/String;I)I"),
+                    &[JValue::Object(&scale_key), JValue::Int(100)],
+                )?
+                .i()?;
+            let level_pct = if scale > 0 { (level * 100) / scale } else { 0 };
+            let status_key = env.new_string("status")?;
+            let status = env
+                .call_method(
+                    &intent,
+                    jni_str!("getIntExtra"),
+                    jni_sig!("(Ljava/lang/String;I)I"),
+                    &[JValue::Object(&status_key), JValue::Int(0)],
+                )?
+                .i()?;
+            // BATTERY_STATUS_UNKNOWN = 1: no battery on this device.
+            if status == 1 || scale <= 0 {
+                return Ok(None);
+            }
+            let charging = status == 2 || status == 5;
+            Ok(Some((level_pct.clamp(0, 100), charging)))
+        })
+    })
+}

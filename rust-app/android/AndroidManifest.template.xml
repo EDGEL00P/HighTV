@@ -18,6 +18,10 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Wi-Fi radio state for the Settings STATUS row (src/android.rs
+         wifi_status). ACCESS_WIFI_STATE is a normal permission; without it
+         WifiManager throws SecurityException. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Bluetooth state for the status cluster: a normal permission below
          Android 12 (adapter + profile connection state). Android 12+ needs
          the BLUETOOTH_CONNECT runtime permission for connected devices —
@@ -33,6 +37,9 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+    <!-- ACCESS_WIFI_STATE implies a required Wi-Fi feature; Ethernet-only
+         boxes must stay installable, so cancel it explicitly. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <!-- Android 11+ package visibility: the Apps screen queries Leanback
          launcher entries via PackageManager.queryIntentActivities. Without

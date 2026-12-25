@@ -155,6 +155,8 @@ export component HomeScreen inherits FocusScope {
     in property <string> settings-export-status;
     in property <string> settings-import-status;
     callback settings-export();
+    callback refresh-status();
+    callback refresh-accounts();
     callback settings-import();
     in property <string> wallpaper-status: "";
     in property <string> entry-draft-text: "";
@@ -1049,6 +1051,8 @@ export component HomeScreen inherits FocusScope {
         export-status: root.settings-export-status;
         import-status: root.settings-import-status;
         export-settings => { root.settings-export(); }
+        refresh-status => { root.refresh-status(); }
+        refresh-accounts => { root.refresh-accounts(); }
         import-settings => { root.settings-import(); }
         entry-draft-text: root.entry-draft-text;
         wallpaper-entry-error: root.wallpaper-entry-error;
