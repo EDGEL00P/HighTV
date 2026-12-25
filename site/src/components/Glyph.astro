@@ -1,0 +1,32 @@
+---
+import { glyphs } from "../lib/glyphs";
+
+interface Props {
+  name: string;
+  class?: string;
+}
+
+const { name, class: className = "glyph" } = Astro.props;
+const glyph = glyphs[name];
+if (!glyph) throw new Error(`Glyph "${name}" is not in site/src/lib/glyphs.ts`);
+const kind = glyph.kind;
+---
+
+{
+  kind === "sf" ? (
+    <svg class={className} viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <path d={glyph.d} fill="currentColor" fill-rule="nonzero" />
+    </svg>
+  ) : (
+    <svg class={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d={glyph.d}
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.9"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  )
+}

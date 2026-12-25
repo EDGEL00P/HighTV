@@ -1,0 +1,522 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import ReleasePanel from "../components/ReleasePanel.astro";
+import Icon from "../components/Icon.astro";
+import { href } from "../lib/url";
+import { REPO_URL, RELEASES_URL } from "../lib/release";
+
+const requirements = [
+  ["Device", "Android TV / Google TV box or TV with arm64-v8a CPU"],
+  ["Android version", "8.0 Oreo or newer (API 26); targetSdk 36"],
+  ["ABI", "arm64-v8a only (no 32-bit armv7 build)"],
+  ["Package", "dev.hightv.tv · versionName 0.1.0 · versionCode 16777472"],
+  ["Permissions", "INTERNET, foreground media playback, optional accessibility service for Home takeover"],
+  ["Page alignment", "16 KB compatible — verified zipalign and ELF LOAD 0x4000 + GNU_RELRO"],
+  ["License", "GPLv3 — license text and third-party notices ship inside the APK"],
+];
+---
+
+<BaseLayout
+  title="Download — HighTV"
+  description="Download the signed HighTV arm64 APK for Android TV, verify its SHA-256 digest, install with adb or Obtainium, and get the GPLv3 source archive for the exact release."
+>
+  <section class="container page-intro">
+    <p class="eyebrow">Download</p>
+    <h1>HighTV for Android TV</h1>
+    <p class="section-lead intro-lead">
+      Signed release builds are published on GitHub Releases. Pick the latest version, verify the
+      SHA-256 digest against the release panel, and sideload it with <code>adb</code> or
+      Obtainium. Every release includes its GPLv3 source archive.
+    </p>
+  </section>
+
+  <section class="container download-grid">
+    <div class="download-main">
+      <ReleasePanel version="v0.1.0" headingLevel="h2" />
+
+      <div class="panel req-panel">
+        <h2 class="panel-title">Requirements</h2>
+        <dl class="req-list">
+          {
+            requirements.map(([term, detail]) => (
+              <div>
+                <dt>{term}</dt>
+                <dd>{detail}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </div>
+    </div>
+
+    <aside class="panel install-panel" aria-label="Install steps">
+      <h2 class="panel-title">Install in four steps</h2>
+      <ol class="install-steps">
+        <li>
+          <h3>Download the APK</h3>
+          <p>Grab <code>hightv_app.apk</code> from the release panel. It is signed with the project release key.</p>
+        </li>
+        <li>
+          <h3>Sideload it</h3>
+          <p>Over ADB, or from a file manager on the TV with unknown sources allowed for that app.</p>
+          <div class="code-block">
+            <div class="code-head">
+              <span>Terminal</span>
+              <button class="copy-btn" type="button" data-copy="adb install -r hightv_app.apk">
+                <Icon name="copy" /><span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <div class="code-body"><span class="prompt">$ </span>adb install -r hightv_app.apk</div>
+          </div>
+        </li>
+        <li>
+          <h3>Follow future releases with Obtainium</h3>
+          <p>Add this repository URL to Obtainium to be notified of each signed GitHub release.</p>
+          <div class="code-block">
+            <div class="code-head">
+              <span>Obtainium · add app</span>
+              <button class="copy-btn" type="button" data-copy={REPO_URL}>
+                <Icon name="copy" /><span class="copy-label">Copy</span>
+              </button>
+            </div>
+            <div class="code-body">{REPO_URL}</div>
+          </div>
+        </li>
+        <li>
+          <h3>Configure on the TV</h3>
+          <p>
+            Launch HighTV. Live TV and movies work immediately on keyless sources. For Xtream,
+            debrid or artwork keys, open <strong>Settings → Pair with phone</strong> and type them on
+            your phone — they go straight to the TV over your LAN.
+          </p>
+        </li>
+      </ol>
+    </aside>
+  </section>
+
+  <section class="section container" id="verify">
+    <div class="section-head reveal">
+      <p class="eyebrow">Verify</p>
+      <h2 class="section-title">Check what you downloaded.</h2>
+      <p class="section-lead">
+        The SHA-256 digest in the release panel comes from the GitHub Releases API. Compare it with
+        the file on disk before installing, or validate the whole release with
+        <code>SHA256SUMS</code> (covers the APK and source archive).
+      </p>
+    </div>
+
+    <div class="verify-grid">
+      <article class="panel verify-card">
+        <h3>Windows · PowerShell</h3>
+        <div class="code-block">
+          <div class="code-head">
+            <span>PowerShell</span>
+            <button class="copy-btn" type="button" data-copy="Get-FileHash .\hightv_app.apk -Algorithm SHA256">
+              <Icon name="copy" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <div class="code-body"><span class="prompt">&gt; </span>Get-FileHash .\hightv_app.apk -Algorithm SHA256</div>
+        </div>
+      </article>
+      <article class="panel verify-card">
+        <h3>Linux · macOS</h3>
+        <div class="code-block">
+          <div class="code-head">
+            <span>Shell</span>
+            <button class="copy-btn" type="button" data-copy="sha256sum -c SHA256SUMS">
+              <Icon name="copy" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <div class="code-body"><span class="prompt">$ </span>sha256sum -c SHA256SUMS</div>
+        </div>
+      </article>
+      <article class="panel verify-card">
+        <h3>Signature &amp; provenance</h3>
+        <p>
+          Release APKs are signed with the project's release keystore (certificate CN=HighTV),
+          checked with <code>apksigner</code> v2/v3 and verified for 16 KB ELF alignment by
+          <code>scripts/verify-apk.ps1</code> before the release is published. Public builds also
+          carry a GitHub build-provenance attestation.
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section container" id="source">
+    <div class="section-head reveal">
+      <p class="eyebrow">Source &amp; license</p>
+      <h2 class="section-title">GPLv3, with the source to match.</h2>
+      <p class="section-lead">
+        HighTV bundles libmpv and FFmpeg builds that are GPLv3. Every tagged release is accompanied
+        by a source archive of that exact commit, alongside the license text and third-party
+        notices inside the APK.
+      </p>
+    </div>
+
+    <div class="source-grid">
+      <article class="feature-card reveal">
+        <span class="feature-icon"><Icon name="layers" /></span>
+        <h3>Source archive</h3>
+        <p>
+          <code>hightv-source-v0.1.0.tar.gz</code> is generated with <code>git archive</code> from
+          the release tag and published next to the APK with its own SHA-256 in
+          <code>SHA256SUMS</code>.
+        </p>
+        <p class="card-link">
+          <a class="link-arrow" href={`${RELEASES_URL}/latest`} target="_blank" rel="noopener noreferrer">
+            Open latest release <Icon name="arrow-right" />
+          </a>
+        </p>
+      </article>
+      <article class="feature-card reveal">
+        <span class="feature-icon"><Icon name="shield" /></span>
+        <h3>GPL compliance record</h3>
+        <p>
+          <code>docs/GPL-COMPLIANCE.md</code> records which GPL components are bundled, how the
+          notice and written offer are satisfied, and what remains before wide public distribution.
+        </p>
+        <p class="card-link">
+          <a
+            class="link-arrow"
+            href={`${REPO_URL}/blob/main/docs/GPL-COMPLIANCE.md`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Read the compliance doc <Icon name="arrow-up-right" />
+          </a>
+        </p>
+      </article>
+      <article class="feature-card reveal">
+        <span class="feature-icon"><Icon name="globe" /></span>
+        <h3>Third-party notices</h3>
+        <p>
+          Lucide, SF Symbols 7 geometry notes, Slint, libmpv, FFmpeg, fonts and every crate license
+          are bundled as <code>THIRD_PARTY_NOTICES.txt</code> and the GPLv3 text in APK assets.
+        </p>
+        <p class="card-link">
+          <a
+            class="link-arrow"
+            href={`${REPO_URL}/blob/main/rust-app/android/assets/licenses/THIRD_PARTY_NOTICES.txt`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View notices <Icon name="arrow-up-right" />
+          </a>
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section container" id="release-notes">
+    <div class="panel notes-panel reveal">
+      <div>
+        <p class="eyebrow">HighTV 0.1.0</p>
+        <h2 class="section-title">First public release.</h2>
+        <p class="section-lead">
+          The initial tagged build packages the whole launcher: tvOS-style home screen, live TV and
+          Xtream, guide, movies, streams, library, themes and phone pairing.
+        </p>
+      </div>
+      <ul class="notes-list">
+        <li>tvOS-style home: smart greeting, giant frosted clock, glass dock, control panel overlay</li>
+        <li>Live TV: IPTV Nexus M3U, Xtream Codes, favorites, recents, catch-up playback</li>
+        <li>XMLTV guide with overlap packing, live progress and now-line</li>
+        <li>Movies &amp; TV via StreamX, with TMDb / Fanart.tv / RPDB / TVDB artwork fallback</li>
+        <li>Streams via Zilean DMM and TorBox / Real-Debrid / Premiumize resolution</li>
+        <li>Library hub: watchlists, Online Radios, podcasts, sports, weather, subtitles, Apps</li>
+        <li>Themes (Cinematic, OLED, High Contrast, Custom), accents, glass opacity, wallpapers</li>
+        <li>LAN-only phone QR pairing for provider credentials, stored in on-device redb</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section container" id="troubleshooting">
+    <div class="section-head reveal">
+      <p class="eyebrow">Troubleshooting</p>
+      <h2 class="section-title">If the install complains.</h2>
+    </div>
+    <div class="faq-list reveal">
+      <details class="faq-item" name="dl-faq" open>
+        <summary>INSTALL_FAILED_UPDATE_INCOMPATIBLE or a signature mismatch</summary>
+        <div class="faq-answer">
+          <p>
+            A build signed with a different key is already installed (for example an earlier debug
+            build). Uninstall the old package first; this removes its on-device prefs and
+            credentials. Then install the signed release APK.
+          </p>
+        </div>
+      </details>
+      <details class="faq-item" name="dl-faq">
+        <summary>The TV refuses to open the APK from a file manager</summary>
+        <div class="faq-answer">
+          <p>
+            Allow "install unknown apps" for the file manager or browser you open it from, or use
+            <code>adb install -r hightv_app.apk</code> from a computer on the same network.
+          </p>
+        </div>
+      </details>
+      <details class="faq-item" name="dl-faq">
+        <summary>Home takeover toggle will not enable</summary>
+        <div class="faq-answer">
+          <p>
+            Android 13+ restricts accessibility services for sideloaded apps. Open the HighTV app
+            info, allow restricted settings, then enable the HighTV accessibility service. Some OEM
+            builds still prefer the stock launcher; the override is best-effort and opt-in.
+          </p>
+        </div>
+      </details>
+      <details class="faq-item" name="dl-faq">
+        <summary>No sound on some live channels</summary>
+        <div class="faq-answer">
+          <p>
+            mpv handles AAC and MP3 audio directly. AC3/EAC3/DTS pass-through is configured and
+            works with a receiver that supports it, but bitstream output has not been verified on
+            every HDMI/SPDIF setup. If a channel is silent, try another audio route on the TV or box
+            first.
+          </p>
+        </div>
+      </details>
+      <details class="faq-item" name="dl-faq">
+        <summary>Why is there no 32-bit APK?</summary>
+        <div class="faq-answer">
+          <p>
+            Release builds target arm64-v8a only. Bundled libmpv and Skia libraries for 32-bit
+            armv7 devices are not part of the current packaging.
+          </p>
+        </div>
+      </details>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .intro-lead {
+    margin-top: 1rem;
+    max-width: 58ch;
+  }
+
+  .intro-lead code,
+  .verify-card code,
+  .source-grid code,
+  .req-list code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+  }
+
+  .download-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    gap: clamp(1rem, 2.5vw, 1.6rem);
+    align-items: start;
+    padding-bottom: clamp(1rem, 3vw, 2rem);
+  }
+
+  .download-main {
+    display: grid;
+    gap: clamp(1rem, 2.5vw, 1.6rem);
+  }
+
+  .panel-title {
+    font-size: 1.22rem;
+    letter-spacing: -0.025em;
+    margin-bottom: 1rem;
+  }
+
+  .req-panel,
+  .install-panel {
+    padding: clamp(1.35rem, 2.5vw, 1.9rem);
+  }
+
+  .req-list {
+    display: grid;
+    gap: 0;
+  }
+
+  .req-list > div {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 0.9rem;
+    padding-block: 0.65rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .req-list > div:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .req-list > div:last-child {
+    padding-bottom: 0;
+  }
+
+  .req-list dt {
+    color: var(--text-faint);
+    font-size: 0.77rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.6;
+  }
+
+  .req-list dd {
+    color: var(--text-dim);
+    font-size: 0.88rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .install-steps {
+    display: grid;
+    gap: 1.25rem;
+    counter-reset: step;
+  }
+
+  .install-steps li {
+    counter-increment: step;
+    display: grid;
+    gap: 0.45rem;
+    padding-left: 2.1rem;
+    position: relative;
+  }
+
+  .install-steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0.05rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--accent) 14%, transparent);
+    border: 1px solid color-mix(in oklab, var(--accent) 32%, transparent);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 600;
+  }
+
+  .install-steps h3 {
+    font-size: 1.02rem;
+    letter-spacing: -0.015em;
+  }
+
+  .install-steps p {
+    color: var(--text-dim);
+    font-size: 0.88rem;
+    line-height: 1.6;
+  }
+
+  .install-steps p code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    color: var(--text);
+  }
+
+  .verify-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .verify-card {
+    padding: clamp(1.2rem, 2vw, 1.5rem);
+    display: grid;
+    gap: 0.85rem;
+    align-content: start;
+  }
+
+  .verify-card h3 {
+    font-size: 1.05rem;
+  }
+
+  .verify-card p {
+    color: var(--text-dim);
+    font-size: 0.88rem;
+    line-height: 1.65;
+  }
+
+  .verify-card :global(.code-block) {
+    margin-top: auto;
+  }
+
+  .source-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .source-grid p {
+    max-width: none;
+  }
+
+  .card-link {
+    margin-top: auto;
+    padding-top: 0.35rem;
+  }
+
+  .notes-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: clamp(1.5rem, 4vw, 3rem);
+    padding: clamp(1.5rem, 3.5vw, 2.8rem);
+  }
+
+  .notes-panel .section-lead {
+    margin-top: 0.85rem;
+  }
+
+  .notes-list {
+    display: grid;
+    gap: 0.6rem;
+    align-content: start;
+  }
+
+  .notes-list li {
+    position: relative;
+    padding-left: 1.15rem;
+    color: var(--text-dim);
+    font-size: 0.9rem;
+    line-height: 1.55;
+  }
+
+  .notes-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.58em;
+    width: 0.34rem;
+    height: 0.34rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .faq-answer p {
+    margin: 0;
+  }
+
+  .faq-answer code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    color: var(--text);
+  }
+
+  @media (max-width: 980px) {
+    .download-grid,
+    .notes-panel {
+      grid-template-columns: 1fr;
+    }
+
+    .verify-grid,
+    .source-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .req-list > div {
+      grid-template-columns: 1fr;
+      gap: 0.15rem;
+    }
+  }
+</style>

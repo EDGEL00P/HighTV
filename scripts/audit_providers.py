@@ -3,7 +3,7 @@
 
 Probes every public endpoint the app depends on with anonymous requests only
 (no API keys, no credentials, no user data). Writes:
-  - site/status.json  (machine-readable snapshot)
+  - site/public/status.json  (machine-readable snapshot, served by the site)
   - audit.md          (markdown table used as the GitHub issue body)
   - stdout + $GITHUB_STEP_SUMMARY (human-readable summary)
 Exit code 1 when any check fails.
@@ -219,8 +219,9 @@ def main() -> int:
         "failed": len(failed),
         "checks": results,
     }
-    Path("site").mkdir(exist_ok=True)
-    Path("site/status.json").write_text(json.dumps(status_doc, indent=2) + "\n", encoding="utf-8")
+    status_path = Path("site/public/status.json")
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    status_path.write_text(json.dumps(status_doc, indent=2) + "\n", encoding="utf-8")
 
     lines = [
         f"Provider health audit — {status_doc['checkedAt']} — {len(results) - len(failed)}/{len(results)} OK",

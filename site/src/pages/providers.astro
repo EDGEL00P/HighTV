@@ -1,0 +1,534 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Icon from "../components/Icon.astro";
+import { REPO_URL } from "../lib/release";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+type AuditCheck = {
+  name: string;
+  url: string;
+  status: number;
+  ok: boolean;
+  detail: string;
+  ms: number;
+};
+type AuditStatus = {
+  checkedAt: string;
+  total: number;
+  failed: number;
+  checks: AuditCheck[];
+};
+
+let status: AuditStatus | null = null;
+try {
+  const statusFile = fileURLToPath(new URL("../../public/status.json", import.meta.url));
+  status = JSON.parse(readFileSync(statusFile, "utf8")) as AuditStatus;
+} catch {
+  status = null;
+}
+
+function formatChecked(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  }).format(date);
+}
+
+type Badge = { label: string; tone?: "positive" | "accent" | "warn" };
+type Row = { name: string; desc: string; badges: Badge[] };
+type Group = { id: string; title: string; intro: string; rows: Row[] };
+
+const keyless: Badge = { label: "Keyless", tone: "positive" };
+const optionalKey: Badge = { label: "Optional key", tone: "accent" };
+const account: Badge = { label: "Your account", tone: "accent" };
+const bestEffort: Badge = { label: "Best-effort", tone: "warn" };
+const bundled: Badge = { label: "Default" };
+
+const groups: Group[] = [
+  {
+    id: "live",
+    title: "Live TV & guide",
+    intro:
+      "Channel data comes from a public playlist by default, or from your own Xtream panel when you add one.",
+    rows: [
+      {
+        name: "IPTV Nexus · playlist & EPG",
+        desc: "Default playlist best.m3u carries 31,000+ channels health-checked twice daily, and its x-tvg-url points at a merged XMLTV guide (~19 MB gzipped). Parsed by hightv-core's linear M3U and XMLTV readers.",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "Xtream Codes panel",
+        desc: "Add your own panel from Settings → Live TV, or from the phone pairing page. HighTV stores the server, username and password on-device, loads live categories and channels from the player API, and switches the guide to the panel EPG when one exists. HTTPS is required except for private or loopback IPv4 addresses.",
+        badges: [account],
+      },
+      {
+        name: "XMLTV guide layout",
+        desc: "Merged guides overlap; HighTV sorts, clamps and packs blocks so text never stacks, keeps true times in labels, draws the live progress bar and now-line, and offers catch-up on ended programmes that expose catchup-source.",
+        badges: [keyless],
+      },
+    ],
+  },
+  {
+    id: "metadata",
+    title: "Metadata, artwork & watchlists",
+    intro:
+      "StreamX is the keyless metadata floor. Add keys to deepen artwork and sync watchlists across devices.",
+    rows: [
+      {
+        name: "StreamX API",
+        desc: "Keyless search, catalogues and title metadata from a floor that aggregates Cinemeta, MetaHub, TVmaze, AniList, Wikidata, Wikipedia, Rotten Tomatoes, Metacritic and JustWatch — ratings, synopsis, artwork and where-to-watch in one call.",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "TMDb",
+        desc: "Optional API v3 key or v4 user access token. Supplies movie backdrops at w1280 and, with a v4 user token, the account's movie watchlist.",
+        badges: [optionalKey],
+      },
+      {
+        name: "Fanart.tv",
+        desc: "Optional API key. Contributes movie backgrounds to the artwork fallback chain when TMDb has nothing.",
+        badges: [optionalKey],
+      },
+      {
+        name: "RPDB",
+        desc: "Optional key for rating posters and backdrops served as direct images from ratingposterdb.com. Poster-default works on the free tier; backdrops need a Tier 2+ key, and 403s fall through to TVDB.",
+        badges: [optionalKey],
+      },
+      {
+        name: "TVDB",
+        desc: "Optional API key. Supplies series artwork by IMDb id and favourites / watchlist entries.",
+        badges: [optionalKey],
+      },
+      {
+        name: "Trakt & Simkl",
+        desc: "Device-code sign-in started from the phone pairing page. Movie and series watchlists are merged into the Watchlist screen with deduplication across providers.",
+        badges: [account],
+      },
+    ],
+  },
+  {
+    id: "streams",
+    title: "Streams & debrid",
+    intro:
+      "HighTV searches an index and hands the release to your own debrid account. It never hosts or bundles media.",
+    rows: [
+      {
+        name: "Zilean DMM index",
+        desc: "Keyless DMM search out of the box. Override the instance with a zilean-base-url launch extra or environment variable, or disable it with off. Results expose raw title, size and info hash.",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "TorBox",
+        desc: "API key. Creates a torrent from the magnet as multipart/form-data, polls myitem and requests the download link for the largest file.",
+        badges: [account],
+      },
+      {
+        name: "Real-Debrid",
+        desc: "API token. Adds the magnet, selects files, waits for file selection and unrestricts the link(s) via the /rest/1.0 API.",
+        badges: [account],
+      },
+      {
+        name: "Premiumize",
+        desc: "API key sent as Bearer auth. Creates a transfer with /api/transfer/create, polls its status and resolves the completed transfer.",
+        badges: [account],
+      },
+    ],
+  },
+  {
+    id: "library",
+    title: "Library & utilities",
+    intro:
+      "The rest of the Library hub and home screen run on public keyless APIs.",
+    rows: [
+      {
+        name: "Online Radios API",
+        desc: "66,000+ stations across 212 countries with HTTPS streams and logos. Station logos are fetched off the UI thread through a 48-entry LRU; formats the decoder cannot read (AVIF, SVG) fall back to monograms.",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "iTunes Search",
+        desc: "Podcast search, lookup and episode feeds with artwork.",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "TheSportsDB",
+        desc: "Fixtures for the Sports screen using the public demo key 123. The free tier returns at most three events per day; kickoff times are converted to local time and status codes mapped to Final, Live, Postponed and friends.",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "Open-Meteo",
+        desc: "Current conditions and a five-day forecast for the Weather screen and the top-bar chip. Units follow your region (°F/mph for US, LR and MM).",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "ipwho.is",
+        desc: "IP geolocation for city, coordinates, region and timezone — used for weather, metric/imperial units and regional holiday greetings. Free tier is 1,000 lookups per day.",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "MySubs",
+        desc: "Subtitle search and per-title subtitle lists. Downloaded SRT files are saved under app storage and attached to the next mpv stream (the optional pure-Rust alhazen engine has no subtitle support yet).",
+        badges: [keyless, bundled],
+      },
+      {
+        name: "Wallpaper sources",
+        desc: "Curated photos (picsum.photos), generated gradients, custom image URLs and subreddit feeds. Reddit is best-effort: it returns 403 to many datacenter IPs but works from residential connections when reachable.",
+        badges: [keyless, bestEffort],
+      },
+    ],
+  },
+];
+---
+
+<BaseLayout
+  title="Providers & privacy — HighTV"
+  description="Every content source HighTV uses: keyless providers, optional keys, debrid accounts, and how credentials stay on your TV. Includes the latest keyless provider health audit."
+>
+  <section class="container page-intro">
+    <p class="eyebrow">Providers &amp; privacy</p>
+    <h1>What it talks to, and what stays on your TV.</h1>
+    <p class="section-lead intro-lead">
+      HighTV is a client — it has no account server and no proxy. This page lists every external
+      service the app can call, what each one needs, and where your keys live. A keyless audit runs
+      daily against the public endpoints to catch outages before you hit them.
+    </p>
+  </section>
+
+  <!-- Live audit ---------------------------------------------------------- -->
+  <section class="container" id="audit" aria-label="Provider health audit">
+    {
+      status ? (
+        <section class="panel audit-panel">
+          <div class="audit-head">
+            <div>
+              <p class="release-label">Keyless provider health audit</p>
+              <h2 class="audit-title">
+                {status.total - status.failed} of {status.total} public endpoints healthy
+              </h2>
+              <p class="audit-time">
+                Last checked {formatChecked(status.checkedAt)}. The audit runs daily at 04:17 UTC
+                in GitHub Actions, commits the snapshot, and opens an issue if anything fails.
+              </p>
+            </div>
+            <span class={`tag ${status.failed > 0 ? "tag--warn" : "tag--positive"}`}>
+              <span class="status-dot" aria-hidden="true" />
+              {status.failed > 0 ? `${status.failed} failing` : "All operational"}
+            </span>
+          </div>
+
+          <div class="audit-grid">
+            {status.checks.map((check) => (
+              <div class={`audit-row ${check.ok ? "" : "is-bad"}`}>
+                <span class="audit-dot" aria-hidden="true" />
+                <span class="audit-name">{check.name}</span>
+                <span class="audit-meta mono">
+                  HTTP {check.status} · {check.ms} ms
+                </span>
+                <span class="sr-only">{check.ok ? "OK" : `Failed: ${check.detail}`}</span>
+              </div>
+            ))}
+          </div>
+
+          <p class="audit-note">
+            Anonymous, read-only probes — no keys, no accounts, no user data. Endpoints that
+            legitimately answer 401 without a key count as healthy.{" "}
+            <a
+              href={`${REPO_URL}/actions/workflows/audit.yml`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View audit runs <Icon name="arrow-up-right" />
+            </a>
+          </p>
+        </section>
+      ) : (
+        <section class="panel audit-panel">
+          <p class="release-label">Keyless provider health audit</p>
+          <p class="audit-note">
+            The latest snapshot was not included in this build. See the{" "}
+            <a href={`${REPO_URL}/actions/workflows/audit.yml`} target="_blank" rel="noopener noreferrer">
+              audit workflow runs <Icon name="arrow-up-right" />
+            </a>{" "}
+            on GitHub.
+          </p>
+        </section>
+      )
+    }
+  </section>
+
+  <!-- Providers ------------------------------------------------------------ -->
+  <section class="section container" id="providers">
+    <div class="section-head reveal">
+      <p class="eyebrow">The list</p>
+      <h2 class="section-title">Every provider, with its costs.</h2>
+      <p class="section-lead">
+        Keyless sources work the moment the app starts. Optional keys unlock more artwork, your own
+        accounts and personal media libraries — they are never required to use the launcher.
+      </p>
+    </div>
+
+    <div class="providers-list">
+      {
+        groups.map((group) => (
+          <section class="provider-group reveal" id={group.id} aria-labelledby={`${group.id}-title`}>
+            <div>
+              <h2 id={`${group.id}-title`}>{group.title}</h2>
+              <p class="provider-group-intro">{group.intro}</p>
+            </div>
+            <div class="provider-rows">
+              {group.rows.map((row) => (
+                <article class="provider-row">
+                  <div class="provider-main">
+                    <h3 class="provider-name">{row.name}</h3>
+                    <p class="provider-desc">{row.desc}</p>
+                  </div>
+                  <div class="provider-badges">
+                    {row.badges.map((badge) => (
+                      <span class={`tag ${badge.tone ? `tag--${badge.tone}` : ""}`}>{badge.label}</span>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        ))
+      }
+    </div>
+  </section>
+
+  <!-- Privacy -------------------------------------------------------------- -->
+  <section class="section container" id="privacy">
+    <div class="section-head reveal">
+      <p class="eyebrow">Credentials &amp; privacy</p>
+      <h2 class="section-title">Keys stay between you and the provider.</h2>
+      <p class="section-lead">
+        HighTV runs no backend. Nothing about your viewing, accounts or device is sent to the
+        project — there is nowhere for it to go.
+      </p>
+    </div>
+
+    <div class="privacy-grid">
+      <article class="feature-card reveal">
+        <span class="feature-icon"><Icon name="lock" /></span>
+        <h3>On-device storage</h3>
+        <p>
+          Preferences, recents and every provider key live in a redb database inside the app's
+          private files directory. Keys are saved only after the provider itself accepts them, and
+          switching providers or signing out overwrites the stored value.
+        </p>
+      </article>
+
+      <article class="feature-card reveal">
+        <span class="feature-icon"><Icon name="globe" /></span>
+        <h3>LAN-only phone pairing</h3>
+        <p>
+          The TV starts a temporary HTTP page on your local network with a one-time 256-bit token,
+          10-minute TTL and a Content-Security-Policy of <code>default-src 'none'</code>. Requests
+          must come from LAN peers and carry the TV's Host header and port. The page stops when
+          the pairing panel closes.
+        </p>
+      </article>
+
+      <article class="feature-card reveal">
+        <span class="feature-icon"><Icon name="shield" /></span>
+        <h3>No analytics, no tracking</h3>
+        <p>
+          The APK contains no analytics or crash-reporting SDK. The Android manifest blocks
+          cleartext traffic by default, and Rust HTTP calls enforce HTTPS for service base URLs,
+          with plain HTTP allowed only for loopback or private IPv4 addresses you configure.
+        </p>
+      </article>
+    </div>
+
+    <div class="panel privacy-note reveal">
+      <Icon name="alert" class="note-icon" />
+      <div>
+        <h3>What HighTV does send</h3>
+        <p>
+          Requests go directly from your TV to the providers listed above: the keyless playlist and
+          guide, search queries to StreamX, Zilean or iTunes, your IP to ipwho.is for
+          geolocation, coordinates to Open-Meteo for weather, and authenticated calls to whichever
+          providers you add. Those providers see your IP and request just as they would from any
+          browser or client. HighTV additionally ships an opt-in provider health audit from GitHub
+          Actions that calls public endpoints anonymously and never touches user data.
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .intro-lead {
+    margin-top: 1rem;
+    max-width: 62ch;
+  }
+
+  .audit-panel {
+    padding: clamp(1.35rem, 2.5vw, 2rem);
+    display: grid;
+    gap: 1.2rem;
+  }
+
+  .audit-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .audit-title {
+    margin-top: 0.45rem;
+    font-size: clamp(1.45rem, 2.6vw, 2rem);
+  }
+
+  .audit-time {
+    margin-top: 0.5rem;
+    color: var(--text-dim);
+    font-size: 0.86rem;
+    line-height: 1.55;
+    max-width: 64ch;
+  }
+
+  .tag--warn {
+    color: var(--negative);
+    border-color: color-mix(in oklab, var(--negative) 30%, transparent);
+    background: color-mix(in oklab, var(--negative) 10%, transparent);
+  }
+
+  .tag--warn .status-dot {
+    background: var(--negative);
+  }
+
+  .audit-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem 1rem;
+  }
+
+  .audit-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.52rem 0.75rem;
+    border-radius: 0.7rem;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 0.82rem;
+  }
+
+  .audit-dot {
+    width: 0.48rem;
+    height: 0.48rem;
+    border-radius: 50%;
+    background: var(--positive);
+    box-shadow: 0 0 0 0.18rem color-mix(in oklab, var(--positive) 18%, transparent);
+  }
+
+  .audit-row.is-bad .audit-dot {
+    background: var(--negative);
+  }
+
+  .audit-name {
+    color: var(--text);
+    font-weight: 550;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .audit-meta {
+    color: var(--text-faint);
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .audit-note {
+    color: var(--text-faint);
+    font-size: 0.8rem;
+    line-height: 1.6;
+  }
+
+  .audit-note a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+
+  .providers-list {
+    display: grid;
+  }
+
+  .provider-main {
+    display: grid;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  .provider-badges .status-dot {
+    margin-right: 0.1rem;
+  }
+
+  .privacy-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .privacy-grid p {
+    max-width: none;
+  }
+
+  .feature-card code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    overflow-wrap: anywhere;
+  }
+
+  .privacy-note {
+    display: flex;
+    gap: 1rem;
+    padding: clamp(1.2rem, 2.5vw, 1.7rem);
+    align-items: flex-start;
+  }
+
+  .privacy-note .note-icon {
+    width: 1.35rem;
+    height: 1.35rem;
+    flex: none;
+    margin-top: 0.15rem;
+    color: var(--accent);
+  }
+
+  .privacy-note h3 {
+    font-size: 1.08rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .privacy-note p {
+    color: var(--text-dim);
+    font-size: 0.9rem;
+    line-height: 1.68;
+    max-width: 82ch;
+  }
+
+  @media (max-width: 900px) {
+    .audit-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .privacy-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

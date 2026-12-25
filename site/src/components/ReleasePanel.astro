@@ -1,0 +1,112 @@
+---
+import Icon from "./Icon.astro";
+import { LATEST_RELEASE_URL, RELEASES_URL } from "../lib/release";
+
+interface Props {
+  /** Server-rendered fallback numbers; hydrated live from the GitHub API. */
+  version?: string;
+  size?: string;
+  published?: string;
+  digest?: string;
+  headingLevel?: "h2" | "h3";
+}
+const {
+  version = "v0.1.0",
+  size = "25.01 MB",
+  published = "25 Dec 2026",
+  digest = "db917968b1f77cb537bb17356cf480482a1d37e4aa2298061bce968fe4858e90",
+  headingLevel = "h3",
+} = Astro.props;
+const Heading = headingLevel;
+const shortDigest = digest.length > 16 ? `${digest.slice(0, 10)}…${digest.slice(-6)}` : digest;
+---
+
+<section class="panel release-panel" data-release-panel aria-label="Latest release">
+  <div class="release-top">
+    <div>
+      <p class="release-label">Latest release</p>
+      <Heading class="release-title">
+        HighTV <span data-release="version">{version}</span>
+      </Heading>
+    </div>
+    <span class="release-version" aria-hidden="true">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span data-release="version">{version}</span>
+    </span>
+  </div>
+
+  <dl class="release-meta">
+    <div>
+      <dt>Published</dt>
+      <dd data-release="date">{published}</dd>
+    </div>
+    <div>
+      <dt>APK size</dt>
+      <dd data-release="size">{size}</dd>
+    </div>
+    <div>
+      <dt>Architecture</dt>
+      <dd>arm64-v8a</dd>
+    </div>
+  </dl>
+
+  <div class="digest-row">
+    <span class="release-label digest-label">SHA-256</span>
+    <code data-release="sha" data-copy-source title={digest}>{shortDigest}</code>
+    <button class="copy-btn" type="button" data-copy-target="[data-release='sha']" aria-label="Copy APK SHA-256">
+      <Icon name="copy" />
+      <span class="copy-label">Copy</span>
+    </button>
+  </div>
+
+  <div class="btn-row">
+    <a
+      class="btn btn-primary"
+      href={`${LATEST_RELEASE_URL}/download/hightv_app.apk`}
+      data-release-link="apk"
+    >
+      <Icon name="download" /> Download APK
+    </a>
+    <a
+      class="btn btn-ghost"
+      href={`${LATEST_RELEASE_URL}/download/hightv-source-${version}.tar.gz`}
+      data-release-link="source"
+    >
+      <Icon name="layers" /> GPLv3 source archive
+    </a>
+  </div>
+
+  <div class="release-links">
+    <a href={RELEASES_URL} data-release-link="release">Release notes</a>
+    <a href={`${LATEST_RELEASE_URL}/download/SHA256SUMS`} data-release-link="sums">SHA256SUMS</a>
+    <a href={`${LATEST_RELEASE_URL}/download/update.json`} data-release-link="update">update.json manifest</a>
+  </div>
+
+  <p class="release-note">
+    Version, date, size and the APK digest are loaded live from the GitHub Releases API when
+    JavaScript is available. Every release ships the signed APK, a GPLv3 source archive,
+    <code>SHA256SUMS</code> and an <code>update.json</code> manifest.
+  </p>
+</section>
+
+<style>
+  .release-title {
+    margin-top: 0.3rem;
+    font-size: clamp(1.3rem, 2.2vw, 1.65rem);
+    letter-spacing: -0.03em;
+  }
+
+  .digest-label {
+    flex: none;
+    padding-top: 0.22rem;
+  }
+
+  [data-release-panel] code {
+    font-family: var(--font-mono);
+  }
+
+  .copy-btn.is-copied {
+    color: var(--positive);
+    border-color: color-mix(in oklab, var(--positive) 40%, transparent);
+  }
+</style>
