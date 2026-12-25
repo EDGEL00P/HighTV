@@ -1,0 +1,100 @@
+---
+import { glyphs } from "../lib/glyphs";
+import Icon from "./Icon.astro";
+import { href, isCurrentPage } from "../lib/url";
+import { REPO_URL } from "../lib/release";
+
+const liveGlyph = glyphs["live"];
+if (!liveGlyph) throw new Error("Missing live glyph");
+const pathname = Astro.url.pathname;
+const nav = [
+  { label: "Overview", path: "" },
+  { label: "Download", path: "download/" },
+  { label: "Providers", path: "providers/" },
+  { label: "Docs", path: "docs/" },
+];
+---
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href={href("")} aria-label="HighTV home">
+      <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+        <defs>
+          <linearGradient id="brand-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#2b2b30" />
+            <stop offset="1" stop-color="#0d0d10" />
+          </linearGradient>
+        </defs>
+        <rect x="1" y="1" width="46" height="46" rx="13" fill="url(#brand-bg)" stroke="rgba(255,255,255,0.22)" />
+        <path d={liveGlyph.d} fill="#ff9a3c" fill-rule="nonzero" />
+      </svg>
+      <span>HighTV</span>
+    </a>
+
+    <nav class="desktop-nav" aria-label="Primary">
+      {
+        nav.map((item) => (
+          <a
+            class="nav-link"
+            href={href(item.path)}
+            aria-current={isCurrentPage(pathname, item.path) ? "page" : undefined}
+          >
+            {item.label}
+          </a>
+        ))
+      }
+    </nav>
+
+    <div class="header-actions">
+      <a
+        class="icon-button"
+        href={REPO_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="HighTV on GitHub"
+      >
+        <Icon name="github" class="icon icon--filled" />
+      </a>
+      <button class="icon-button" type="button" data-theme-toggle aria-label="Switch to light theme">
+        <Icon name="moon" class="icon theme-moon" />
+        <Icon name="sun" class="icon theme-sun" />
+      </button>
+      <a class="btn btn-primary btn-sm header-cta" href={href("download/")}>
+        <Icon name="download" /> Download
+      </a>
+      <button class="icon-button menu-button" type="button" data-menu-open aria-label="Open menu" aria-haspopup="dialog">
+        <Icon name="menu" class="icon" />
+      </button>
+    </div>
+  </div>
+</header>
+
+<dialog class="mobile-menu" id="mobile-menu" aria-label="Site menu">
+  <div class="mobile-menu-inner">
+    <div class="mobile-menu-top">
+      <span class="brand"><span>HighTV</span></span>
+      <button class="icon-button" type="button" data-menu-close aria-label="Close menu">
+        <Icon name="x" class="icon" />
+      </button>
+    </div>
+    {
+      nav.map((item) => (
+        <a
+          class="mobile-nav-link"
+          href={href(item.path)}
+          aria-current={isCurrentPage(pathname, item.path) ? "page" : undefined}
+        >
+          <span>{item.label}</span>
+          <Icon name="arrow-right" class="icon" />
+        </a>
+      ))
+    }
+    <a class="mobile-nav-link" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+      <span>GitHub repository</span>
+      <Icon name="arrow-up-right" class="icon" />
+    </a>
+    <div class="mobile-menu-footer">
+      <a class="btn btn-primary" href={href("download/")}><Icon name="download" /> Download APK</a>
+    </div>
+  </div>
+</dialog>

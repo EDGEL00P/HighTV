@@ -1,0 +1,73 @@
+---
+import Icon from "./Icon.astro";
+import { href } from "../lib/url";
+import { REPO_URL, RELEASES_URL } from "../lib/release";
+
+const year = new Date().getFullYear();
+---
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href={href("")}>
+          <span>HighTV</span>
+        </a>
+        <p>
+          A native Android TV launcher and media hub. Pure Rust, Slint GPU interface, on-device
+          credentials, GPLv3.
+        </p>
+      </div>
+      <div class="footer-col">
+        <h2 class="footer-col-title">Product</h2>
+        <ul>
+          <li><a href={href("download/")}>Download</a></li>
+          <li><a href={href("providers/")}>Providers &amp; privacy</a></li>
+          <li><a href={href("docs/")}>Technical docs</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2 class="footer-col-title">Project</h2>
+        <ul>
+          <li>
+            <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub repository</a>
+          </li>
+          <li>
+            <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer">Releases</a>
+          </li>
+          <li>
+            <a href={`${REPO_URL}/actions`} target="_blank" rel="noopener noreferrer">CI &amp; provider audit</a>
+          </li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2 class="footer-col-title">Legal</h2>
+        <ul>
+          <li>
+            <a href={`${REPO_URL}/blob/main/docs/GPL-COMPLIANCE.md`} target="_blank" rel="noopener noreferrer">
+              GPLv3 compliance
+            </a>
+          </li>
+          <li>
+            <a href={`${REPO_URL}/blob/main/rust-app/android/assets/licenses/THIRD_PARTY_NOTICES.txt`} target="_blank" rel="noopener noreferrer">
+              Third-party notices
+            </a>
+          </li>
+          <li>
+            <a href={`${REPO_URL}/blob/main/docs/R-PROOF-REPORT.md`} target="_blank" rel="noopener noreferrer">
+              Renderer &amp; memory report
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© {year} HighTV · GPLv3 · No analytics, no telemetry.</span>
+      <span>
+        <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+          <Icon name="github" class="icon icon--filled inline-icon" /> Source on GitHub
+        </a>
+      </span>
+    </div>
+  </div>
+</footer>

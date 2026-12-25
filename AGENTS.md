@@ -1463,3 +1463,83 @@ showroom test). One app, adaptive renderer tier per device, self-updating.
   `gh secret set` from the local gitignored keystore + password (no value printed). NOT verified
   yet: actual Actions runs (pending first push/tag); Cloudflare explicitly not needed (R2 needs
   card checkout, Workers static assets have no Range support + 25 MiB asset cap).
+
+- PROVIDER ERROR HANDLING FIXES (2026-12-25, this session; provider audit follow-up):
+  added `error_for_status` to weather (`Weather::forecast`), subtitles (`MySubs::search_titles`,
+  `title_subtitles`), streamx (`catalog`, `search`, `detail`), and sports_api
+  (`SportsProvider::search_events`) so 4xx/5xx JSON error bodies return `Err` instead of empty or
+  default data. Added `home::null_default` serde helper (explicit `null` -> `Default`) and applied
+  it to weather forecast/current/daily fields, subtitles response/raw structs, and streamx
+  catalogue/meta/detail/link structs; `string_or_list` now accepts `null` and null array items.
+  `debrid.rs` TorBox: new `torbox_send` reads non-2xx JSON wrapper `detail` then `error` code then
+  `HTTP <status>`; `TorBoxResponse` carries `error`; `unwrap_torbox` falls back from detail to
+  error code. Tests added in each module using the new `home::mock::MockServer` loopback helper:
+  weather (400 error, null fields), subtitles (422/429 errors, null fields), streamx (404/500/503
+  errors, null fields), sports_api (429/500 errors, all-null row), debrid (TorBox 403 detail,
+  400 error code, 500 non-JSON). LIVE behavior not probed (tests use local mock responses).
+
+- LIB.RS MED FIXES (2026-12-26, this session): `on_streams_retry` now clones `LAST_RESOLVE`
+  instead of taking it, so repeated Retry after a failed resolve re-resolves the same magnet.
+  Sports request/pick/retry callbacks now read the shared `Arc<AtomicI64>` UTC offset instead of a
+  frozen launch copy (timer updates it each minute on Android); guide request/retry and the timer
+  read it the same way. `create_ui` returns `(AppWindow, UiTimers)` and no longer `mem::forget`s
+  the overlay/android player timers: callers (`main.rs`, `android_main`) drop the guard after
+  `run()` returns, stopping timers on Activity recreate. Channel reloads invalidate the Guide:
+  `invalidate_guide` bumps `GUIDE_GENERATION`, clears the cached source/blocks, resets guide UI
+  state and re-requests when the Guide screen is visible; the empty-playlist branch clears the
+  old channels/store; `load_guide` bumps `GUIDE_GENERATION` before its empty-source/empty-channel
+  early returns so stale fetches cannot publish. Watchlist fetch/link workers clone the launch
+  config and call `config::apply_credentials` before loading tokens/sources, so saved TVDB/
+  Trakt/Simkl credentials apply without restart. Checks: app tests 291 passed / 0 failed / 1
+  ignored, clippy `--lib --tests --bins -D warnings` clean. Not verified on a device/emulator.
+
+- TVG-SHIFT FIXES (2026-12-26, this session): `guide::shift_seconds` now returns 0 for a
+  missing or non-finite value (inf/NaN/overflow) and clamps finite offsets to ±24 h
+  (`MAX_SHIFT_SECONDS`), so programme times cannot saturate or blank a row; tests cover inf,
+  -inf, NaN, 1e400, 1e300, ±100. Engine gained `xmltv::parse_window(text, wanted, keep_from,
+  keep_to)` (existing `parse` wraps it with `now - 2h .. now + horizon`); `guide::build` widens
+  both bounds by the largest `|channel.shift|` so positive shifts keep earlier programmes and
+  negative shifts keep later ones before the shift is applied. Tests: engine
+  `parse_window_keeps_programmes_outside_the_default_window`, app
+  `shifted_rows_outside_the_default_window_are_kept_and_visible` (a +4 h row and a -4 h row both
+  land in the visible window). Checks: engine 62 passed / 0 failed, app 293 passed / 0 failed / 1
+  ignored, clippy `-D warnings` clean both crates. Not verified on a device/emulator.
+
+- SITE REBUILD — ASTRO 7 (2026-12-26, this session): `site/` rebuilt from a single static
+  index.html into an Astro 7.5.3 + TypeScript 7.1.2 static site (`@astrojs/sitemap` 3.7.8,
+  `engines.node >=22.23.4`, `package-lock.json` committed; `@astrojs/check` skipped because its
+  peer range stops at TS 6 — `npm run check` = `tsc --noEmit`). Config: site
+  https://edgel00p.github.io, base `/HighTV/`, outDir `dist`, inlineStylesheets auto, devToolbar
+  off; every internal href/asset goes through `src/lib/url.ts` `href()` (no root-absolute paths).
+  Pages: `/` landing (hero + honest CSS home-screen preview using the real palette tokens and 27
+  SF Symbols 7 glyph paths extracted to `src/lib/glyphs.ts`, live local clock/greeting/date,
+  roving dock focus, no fabricated weather), `/download/` (ReleasePanel hydrated live from the
+  GitHub Releases API with server-rendered v0.1.0 defaults: 25.01 MB, sha256 `db917968…`; verify
+  commands, install steps, FAQ), `/providers/` (rendered at build from `site/public/status.json`
+  plus provider/key/cost table and privacy posture), `/docs/` (stack, repo layout, build/test,
+  release pipeline, security model, runtime config extras, measured limitations, GPLv3).
+  Shared BaseLayout: inline theme bootstrap (follows `prefers-color-scheme` until toggled,
+  persists `localStorage["hightv-theme"]`), mobile `<dialog>` nav, meta/OG/canonical, JSON-LD,
+  Speculation Rules prerender, CSS scroll-progress bar (scroll-timeline behind `@supports`, no
+  JS), `@view-transition` MPA. `site/public/`: `robots.txt`, `favicon.svg` (tv.fill path),
+  `banner.png` (copied app TV banner), `status.json`. Header brand mark inlines the live glyph
+  path; spec-strip titles are `.spec-title` divs and footer column headings are `<h2>` so heading
+  order has no skips; mobile download FAQ overflow fixed (grid `minmax(0,1fr)` + `min-width:0` +
+  `summary { overflow-wrap:anywhere }` for `INSTALL_FAILED_UPDATE_INCOMPATIBLE`). Workflows:
+  `pages.yml` now Node 26 + `npm ci` + `npm run build` in `site/` + uploads `site/dist`;
+  `audit.yml` writes/commits `site/public/status.json` (`contents: write`); `audit_providers.py`
+  outputs there; local audit run 18/18 endpoints ok. Host gates: `npm run build` 4 pages in
+  ~0.5 s, `npm run check` exit 0. Playwright against a local server mounting dist at `/HighTV/`
+  (desktop 1440x900, tablet 768x1024, mobile 390x844, dark + light): 37/37 checks pass (all
+  pages 200, no horizontal overflow at 3 widths, theme toggle + persistence across reload, dock
+  ArrowRight/End keys, copy-button feedback "Copied", live release hydration v0.1.0 /
+  64-hex digest, API-blocked fallback keeps server defaults, mobile dialog opens/closes,
+  reduced-motion content fully visible, all internal links/assets resolve under `/HighTV/`,
+  sitemap/robots/status/favicon/banner 200, 0 console/page errors, only external request
+  api.github.com). Layout/a11y audit over 24 page/viewport/theme combos: 0 problems (one h1, no
+  heading skips, no clipped text, reveals visible after scroll, 0 nameless controls, no
+  interactive target <24 px, absolute canonical/og:url, JSON-LD parses, native exclusive FAQ
+  accordion). NOTE: this model cannot read image inputs, so the screenshots in
+  `%TEMP%\opencode\shots` were only machine-checked (luminance/variance: dark mean 23.0 vs light
+  227.0) — not visually inspected. Live Pages deploy checked in the following entry; no real
+  device screenshots (Shield busy with nox_iptv, no emulator attached).

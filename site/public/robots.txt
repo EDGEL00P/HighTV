@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://edgel00p.github.io/HighTV/sitemap-index.xml

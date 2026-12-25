@@ -1,0 +1,750 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Icon from "../components/Icon.astro";
+import { href } from "../lib/url";
+import { REPO_URL } from "../lib/release";
+
+const toc = [
+  { id: "stack", label: "Stack" },
+  { id: "layout", label: "Repository layout" },
+  { id: "build", label: "Build & test" },
+  { id: "release", label: "Release pipeline" },
+  { id: "security", label: "Security model" },
+  { id: "config", label: "Runtime configuration" },
+  { id: "limitations", label: "Known limitations" },
+  { id: "gpl", label: "License & GPLv3" },
+];
+
+const stack = [
+  ["Language", "Rust (edition 2024) for the app, engine crate and build tooling. A small Java shim exists only where Android requires it: the foreground media-session service and the optional accessibility hooks for Home takeover."],
+  ["Interface", "Slint 1.19.1 on the Android NativeActivity backend with the Skia GL renderer. A vendored renderer patch parks the GL context across window suspensions so cycles do not leak GPU memory; glyphs are filled Path elements from SF Symbols 7 geometry, with Lucide as fallback."],
+  ["Player", "mpv-engine 0.2.1 over the libmpv build from mpv-android (HLS, catch-up, AC3/EAC3/DTS passthrough configured, SRT subtitles via sub-add). An optional pure-Rust alhazen-core 0.9.2 backend exists behind the off-by-default alhazen-player Cargo feature."],
+  ["Networking", "reqwest 0.13.5 with rustls (pure-Rust TLS over webpki-roots) and bounded response readers on every download."],
+  ["Storage", "redb 5.0.1 embedded database in app-private storage: preferences, credentials, favorites, recents, launcher layout, appearance and backup."],
+  ["Engine crate", "hightv-core: M3U parsing (catch-up attributes), XMLTV guide parsing with linear-time tag scans, text normalisation with bounded fuzzy matching, and the Xtream parser. Compiled separately with its own unit tests."],
+  ["Android bridge", "jni 0.22.5 for fat, rare calls only: package launch/query, audio volume, settings intents, clock/locale reads, app icons, assets and memory class. Never per-frame or per-keystroke work."],
+  ["Packaging", "cargo-apk2 1.7.0 against NDK r30+ and JDK 21. minSdk 26, targetSdk 36, arm64-v8a. Every release is checked for 16 KB page alignment (zipalign and ELF LOAD 0x4000 with GNU_RELRO)."],
+  ["This website", "Astro 7.5.3 static build with TypeScript 7.1.2 and @astrojs/sitemap 3.7.8, deployed to GitHub Pages by Actions. No client framework and no third-party scripts."],
+];
+
+const layout = [
+  ["rust/", "hightv-core engine crate: M3U, XMLTV, text matching, Xtream parser."],
+  ["rust-app/", "The Android app crate: src/ Rust modules, ui/ Slint screens and components, android/ manifest template, Java shim and assets, libs/ arm64 libmpv and FFmpeg .so files, third_party/ vendored renderer patch."],
+  ["site/", "This website (Astro project)."],
+  ["scripts/", "verify-apk.ps1 (APK gates) and audit_providers.py (daily keyless provider audit)."],
+  [".github/workflows/", "ci.yml, release.yml, pages.yml and audit.yml."],
+  ["docs/", "GPL-COMPLIANCE.md, R-PROOF-REPORT.md and engineering notes."],
+  ["build-android.ps1", "One-command release build: discovers JDK and NDK r30+, renders the versioned manifest, builds, signs and runs alignment checks."],
+];
+
+const limitations = [
+  "Click-to-video timing: engine open takes about 15 ms on the Shield; the remaining 3–5 seconds (sometimes more) is the channel's own HLS startup. The 2 s budget is met on some streams and missed on many, and keeping the player warm saved only milliseconds while holding memory.",
+  "Memory: fresh idle PSS is about 89 MB on the Shield, inside the 120 MB budget. With 400 channels and the full XMLTV guide loaded it settles around 135–141 MB, above that budget.",
+  "Audio: AAC/MP3 decode directly through mpv. AC3/EAC3/DTS bitstream passthrough is configured but not verified on every HDMI/SPDIF receiver. The optional alhazen engine does not decode AC3/EAC3/DTS and does not attach subtitles.",
+  "HDR output is not implemented.",
+  "Home takeover is opt-in through an accessibility service. Android 13+ requires allowing restricted settings manually, and some OEM builds still prefer the stock launcher.",
+  "Only arm64-v8a is built; there is no 32-bit armv7 APK.",
+  "The subreddit wallpaper provider is best-effort — Reddit answers 403 to many datacenter ranges.",
+  "RPDB backdrops need a Tier 2+ key; the free tier serves rating posters only, and 403 responses fall through to the next artwork source.",
+  "TheSportsDB's demo key returns at most three events per day.",
+  "Trakt and Simkl refresh tokens are stored but automatic token refresh is not wired yet; re-link from phone pairing if a token expires.",
+  "TMDb watchlists fetch the first page of movies only.",
+];
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  headline: "HighTV technical documentation",
+  about: "HighTV Android TV launcher",
+  url: "https://edgel00p.github.io/HighTV/docs/",
+};
+const jsonLdText = JSON.stringify(jsonLd).replace(/</g, "\\u003c");
+---
+
+<BaseLayout
+  title="Technical docs — HighTV"
+  description="How HighTV is built: Rust and Slint stack, repository layout, host tests, Android release pipeline, security model, runtime configuration, known limitations and GPLv3 compliance."
+>
+  <script type="application/ld+json" set:html={jsonLdText} />
+
+  <section class="container page-intro">
+    <p class="eyebrow">Technical docs</p>
+    <h1>How HighTV is built.</h1>
+    <p class="section-lead intro-lead">
+      A map of the codebase, the gates every change passes, how a tagged release is produced,
+      what the app does to protect your credentials, and the limits we have measured but not yet
+      beaten. Everything here is verifiable in the public repository.
+    </p>
+    <div class="btn-row intro-actions">
+      <a class="btn btn-ghost btn-sm" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+        <Icon name="github" class="icon icon--filled" /> EDGEL00P/HighTV
+      </a>
+      <a class="btn btn-ghost btn-sm" href={href("docs/#limitations")}>
+        Jump to limitations <Icon name="arrow-right" />
+      </a>
+    </div>
+  </section>
+
+  <div class="container docs-layout">
+    <aside class="docs-toc" aria-label="On this page">
+      <p class="release-label">On this page</p>
+      <nav>
+        <ul>
+          {
+            toc.map((item) => (
+              <li>
+                <a href={`#${item.id}`}>{item.label}</a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+    </aside>
+
+    <div class="docs-body">
+      <!-- Stack ---------------------------------------------------------- -->
+      <section class="docs-section" id="stack">
+        <h2>Stack</h2>
+        <p class="docs-lead">
+          HighTV is a native Android application, not a wrapper around a web runtime. The only
+          web technology in the project is this website.
+        </p>
+        <div class="panel stack-panel">
+          <dl class="stack-list">
+            {
+              stack.map(([term, detail]) => (
+                <div>
+                  <dt>{term}</dt>
+                  <dd>{detail}</dd>
+                </div>
+              ))
+            }
+          </dl>
+        </div>
+      </section>
+
+      <!-- Layout --------------------------------------------------------- -->
+      <section class="docs-section" id="layout">
+        <h2>Repository layout</h2>
+        <div class="panel layout-panel">
+          <ul class="layout-list">
+            {
+              layout.map(([path, desc]) => (
+                <li>
+                  <code>{path}</code>
+                  <span>{desc}</span>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <!-- Build ---------------------------------------------------------- -->
+      <section class="docs-section" id="build">
+        <h2>Build &amp; test</h2>
+        <div class="prose">
+          <p>
+            Host tests and lint run on any desktop OS with a stable Rust toolchain. Building the
+            Android release needs the Android SDK, NDK r30 or newer, a JDK 21 installation with
+            <code>javac</code>, and <code>cargo-apk2</code> 1.7.0.
+          </p>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>Host tests &amp; lint</span>
+            <button class="copy-btn" type="button" data-copy="cargo test --workspace&#10;cargo clippy --workspace --all-targets -- -D warnings">
+              <Icon name="copy" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <div class="code-body"><span class="prompt">$ </span>cargo test --workspace<br /><span class="prompt">$ </span>cargo clippy --workspace --all-targets -- -D warnings</div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>Android release build</span>
+            <button class="copy-btn" type="button" data-copy=".\build-android.ps1">
+              <Icon name="copy" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <div class="code-body"><span class="prompt">PS&gt; </span>.\build-android.ps1</div>
+        </div>
+
+        <div class="prose">
+          <p>
+            <code>build-android.ps1</code> selects a JDK 21 with <code>javac</code> and an NDK at
+            revision 30 or newer, renders the versioned manifest from
+            <code>rust-app/android/AndroidManifest.template.xml</code>, points bindgen at the NDK's
+            libclang, compiles the arm64 release, signs it with the release keystore and verifies
+            16 KB alignment. Signing secrets come from environment variables or a gitignored
+            password file; no key material is ever committed.
+          </p>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>Website</span>
+            <button class="copy-btn" type="button" data-copy="cd site&#10;npm ci&#10;npm run build">
+              <Icon name="copy" /><span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <div class="code-body"><span class="prompt">$ </span>cd site<br /><span class="prompt">$ </span>npm ci<br /><span class="prompt">$ </span>npm run build</div>
+        </div>
+      </section>
+
+      <!-- Release -------------------------------------------------------- -->
+      <section class="docs-section" id="release">
+        <h2>Release pipeline</h2>
+        <div class="prose">
+          <p>
+            Releases are cut by pushing a tag <code>v*</code> that matches the version in
+            <code>rust-app/Cargo.toml</code>. The release workflow refuses a mismatch, then on a
+            clean Windows runner rebuilds, verifies and publishes:
+          </p>
+        </div>
+        <ol class="pipeline">
+          <li>
+            <h3>Gates</h3>
+            <p>
+              Workspace tests and clippy (<code>-D warnings</code>) must pass before anything is
+              packaged. CI runs the same two commands on every push that touches Rust, UI or
+              workflow files.
+            </p>
+          </li>
+          <li>
+            <h3>Signed APK</h3>
+            <p>
+              <code>build-android.ps1</code> builds with the release keystore from repository
+              secrets, then <code>scripts/verify-apk.ps1</code> checks the package name, version,
+              <code>INTERNET</code> permission, arm64-v8a ABI, <code>apksigner</code> v2/v3
+              signature, ELF <code>LOAD</code> alignment <code>0x4000</code> and <code>GNU_RELRO</code>
+              on every bundled <code>.so</code>.
+            </p>
+          </li>
+          <li>
+            <h3>GPLv3 source archive</h3>
+            <p>
+              <code>hightv-source-&lt;tag&gt;.tar.gz</code> is produced with <code>git archive</code>
+              from the tagged commit and uploaded beside the APK.
+            </p>
+          </li>
+          <li>
+            <h3>Manifests &amp; checksums</h3>
+            <p>
+              <code>SHA256SUMS</code> covers the APK and source archive;
+              <code>update.json</code> records version, tag, asset names, sizes and digests.
+              Public builds also receive GitHub build-provenance attestations.
+            </p>
+          </li>
+          <li>
+            <h3>Publish</h3>
+            <p>
+              The workflow creates the GitHub release with all assets. The site's release panel
+              reads the GitHub Releases API live, so version, size, date, digest and download links
+              follow the latest release without a site rebuild.
+            </p>
+          </li>
+        </ol>
+        <div class="prose">
+          <p>
+            A separate daily workflow runs <code>scripts/audit_providers.py</code>, which probes the
+            18 keyless public endpoints anonymously, commits a snapshot to
+            <code>site/public/status.json</code> for the{" "}
+            <a href={href("providers/#audit")}>Providers page</a>, and opens an issue if an endpoint
+            fails.
+          </p>
+        </div>
+      </section>
+
+      <!-- Security ------------------------------------------------------- -->
+      <section class="docs-section" id="security">
+        <h2>Security model</h2>
+        <div class="security-grid">
+          <article class="panel security-card">
+            <span class="feature-icon"><Icon name="lock" /></span>
+            <h3>Credentials</h3>
+            <p>
+              Provider keys are stored in the app-private redb database and applied to the live
+              configuration on startup. Keys are validated against the provider itself; URL-shaped
+              errors are scrubbed before they reach logs or the pairing page.
+            </p>
+          </article>
+          <article class="panel security-card">
+            <span class="feature-icon"><Icon name="globe" /></span>
+            <h3>Phone pairing</h3>
+            <p>
+              A temporary HTTP server on the TV serves a single-page form under a one-time 256-bit
+              token with a 10-minute TTL. It accepts LAN peers only, validates the Host header and
+              port against DNS rebinding, caps request sizes, uses a strict CSP and shuts down when
+              the panel closes. Nothing is relayed through a third server.
+            </p>
+          </article>
+          <article class="panel security-card">
+            <span class="feature-icon"><Icon name="shield" /></span>
+            <h3>Network</h3>
+            <p>
+              Service base URLs must be HTTPS with a clean authority; plain HTTP is allowed only for
+              loopback or private IPv4 addresses. Redirects may not downgrade HTTPS to HTTP.
+              Downloads are size-capped and streamed through bounded readers, and the guide's gzip
+              inflation is capped.
+            </p>
+          </article>
+          <article class="panel security-card">
+            <span class="feature-icon"><Icon name="key" /></span>
+            <h3>App surface</h3>
+            <p>
+              The manifest blocks cleartext traffic, disables backups and sets
+              <code>enableOnBackInvokedCallback="false"</code> so the D-pad Back key reaches the app
+              on Android 13+. No analytics, crash-reporting or advertising SDK is included.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Config --------------------------------------------------------- -->
+      <section class="docs-section" id="config">
+        <h2>Runtime configuration</h2>
+        <div class="prose">
+          <p>
+            Settings live in the app UI and persist in redb. A few engineering switches can also be
+            passed as launch extras or environment variables — useful for testing sources without a
+            rebuild. Launch extras are read on a cold start:
+          </p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Extra / variable</th>
+                <th scope="col">Values</th>
+                <th scope="col">Effect</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>theme</code> · <code>HIGH_TV_THEME</code></td>
+                <td><code>cinematic</code> · <code>oled</code> · <code>high-contrast</code></td>
+                <td>Overrides the saved palette preset for this run.</td>
+              </tr>
+              <tr>
+                <td><code>accent</code> · <code>HIGH_TV_ACCENT</code></td>
+                <td><code>orange</code> · <code>blue</code> · <code>green</code> · <code>purple</code> · <code>red</code> · <code>teal</code></td>
+                <td>Selects the accent family and halo tint.</td>
+              </tr>
+              <tr>
+                <td><code>glass</code> · <code>HIGH_TV_GLASS</code></td>
+                <td>50–100</td>
+                <td>Cinematic glass opacity percentage; clamped so faint text keeps 4.5:1 contrast.</td>
+              </tr>
+              <tr>
+                <td><code>index-url</code> · <code>guide-url</code></td>
+                <td>http(s) URL</td>
+                <td>Overrides the playlist or XMLTV guide for this run (saved preferences win otherwise).</td>
+              </tr>
+              <tr>
+                <td><code>zilean-base-url</code> · <code>HIGH_TV_ZILEAN_BASE_URL</code></td>
+                <td>HTTPS URL · <code>off</code></td>
+                <td>Points Streams at another Zilean instance or disables keyless index search.</td>
+              </tr>
+              <tr>
+                <td><code>playlist-limit</code> · <code>guide-xml-cap</code></td>
+                <td>50–4000 · 4–192 MB</td>
+                <td>Tune channel count and guide size; low-memory devices start at half the defaults.</td>
+              </tr>
+              <tr>
+                <td><code>engine</code></td>
+                <td><code>mpv</code> · <code>alhazen</code></td>
+                <td>
+                  Selects the experimental pure-Rust player — only in builds compiled with{" "}
+                  <code>--features alhazen-player</code>.
+                </td>
+              </tr>
+              <tr>
+                <td><code>hud</code> · <code>HIGH_TV_HUD</code></td>
+                <td>any truthy flag</td>
+                <td>Shows the debug overlay (renderer, screen, uptime, frame percentiles, key latency, RSS).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Limitations ---------------------------------------------------- -->
+      <section class="docs-section" id="limitations">
+        <h2>Known limitations</h2>
+        <p class="docs-lead">
+          These are current, measured limits — not guesses and not marketing. Each one is tracked in
+          the repository's engineering ledger.
+        </p>
+        <div class="panel limits-panel">
+          <ul class="limits-list">
+            {
+              limitations.map((item) => (
+                <li>{item}</li>
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <!-- GPL ------------------------------------------------------------ -->
+      <section class="docs-section" id="gpl">
+        <h2>License &amp; GPLv3</h2>
+        <div class="prose">
+          <p>
+            HighTV is distributed under GPLv3. It bundles unmodified libmpv and FFmpeg libraries
+            built with GPLv3 options, so the whole application is GPLv3 and the corresponding source
+            is always available.
+          </p>
+          <ul>
+            <li>The GPLv3 license text and <code>THIRD_PARTY_NOTICES.txt</code> ship inside every APK under <code>assets/licenses/</code>.</li>
+            <li>Every release includes <code>hightv-source-&lt;tag&gt;.tar.gz</code>, generated from the exact tagged commit.</li>
+            <li>The full source, build scripts and dependency pins are public in the <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub repository</a>.</li>
+            <li><a href={`${REPO_URL}/blob/main/docs/GPL-COMPLIANCE.md`} target="_blank" rel="noopener noreferrer">docs/GPL-COMPLIANCE.md</a> records the compliance decision and open review items before wide distribution.</li>
+          </ul>
+          <p>
+            HighTV is a client for services you choose. It does not host, bundle or proxy media, and
+            it ships no provider credentials.
+          </p>
+        </div>
+      </section>
+    </div>
+  </div>
+</BaseLayout>
+
+<style>
+  .intro-lead {
+    margin-top: 1rem;
+    max-width: 64ch;
+  }
+
+  .intro-actions {
+    margin-top: 1.25rem;
+  }
+
+  .docs-layout {
+    display: grid;
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+    gap: clamp(1.5rem, 4vw, 3.5rem);
+    align-items: start;
+    padding-bottom: clamp(2rem, 5vw, 3.5rem);
+  }
+
+  .docs-toc {
+    position: sticky;
+    top: calc(var(--header-h) + 1.5rem);
+  }
+
+  .docs-toc nav ul {
+    display: grid;
+    gap: 0.1rem;
+    margin-top: 0.6rem;
+    border-left: 1px solid var(--line);
+  }
+
+  .docs-toc a {
+    display: block;
+    padding: 0.34rem 0 0.34rem 0.85rem;
+    margin-left: -1px;
+    border-left: 2px solid transparent;
+    color: var(--text-dim);
+    font-size: 0.86rem;
+    transition: color var(--dur) ease, border-color var(--dur) ease;
+  }
+
+  .docs-toc a:hover {
+    color: var(--text);
+    border-left-color: var(--accent);
+  }
+
+  .docs-body {
+    display: grid;
+    gap: clamp(2.6rem, 5vw, 4rem);
+    min-width: 0;
+  }
+
+  .docs-section {
+    scroll-margin-top: calc(var(--header-h) + 1.5rem);
+    min-width: 0;
+  }
+
+  .docs-section > h2 {
+    font-size: clamp(1.65rem, 2.8vw, 2.2rem);
+    margin-bottom: 0.7rem;
+  }
+
+  .docs-lead {
+    color: var(--text-dim);
+    font-size: 0.96rem;
+    line-height: 1.68;
+    margin-bottom: 1.15rem;
+    max-width: 68ch;
+  }
+
+  .docs-section code,
+  .security-card code,
+  .pipeline code,
+  .limits-list code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+  }
+
+  .docs-section :global(.code-block) {
+    margin-bottom: 1rem;
+  }
+
+  /* Stack */
+  .stack-panel {
+    padding: 0.35rem clamp(1.1rem, 2.4vw, 1.8rem);
+  }
+
+  .stack-list > div {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: 1rem;
+    padding-block: 0.9rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .stack-list > div:first-child {
+    border-top: 0;
+  }
+
+  .stack-list dt {
+    color: var(--text-faint);
+    font-size: 0.74rem;
+    font-weight: 650;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    line-height: 1.95;
+  }
+
+  .stack-list dd {
+    color: var(--text-dim);
+    font-size: 0.89rem;
+    line-height: 1.62;
+  }
+
+  /* Layout */
+  .layout-panel {
+    padding: clamp(1.1rem, 2.4vw, 1.6rem);
+  }
+
+  .layout-list {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .layout-list li {
+    display: grid;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 0.9rem;
+    align-items: baseline;
+  }
+
+  .layout-list code {
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+
+  .layout-list span {
+    color: var(--text-dim);
+    font-size: 0.88rem;
+    line-height: 1.58;
+  }
+
+  /* Pipeline */
+  .pipeline {
+    display: grid;
+    gap: 0.7rem;
+    margin-bottom: 1.15rem;
+    counter-reset: pipe;
+  }
+
+  .pipeline li {
+    counter-increment: pipe;
+    position: relative;
+    padding: 1rem 1.15rem 1rem 3.35rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+
+  .pipeline li::before {
+    content: counter(pipe);
+    position: absolute;
+    left: 1.05rem;
+    top: 1.05rem;
+    width: 1.55rem;
+    height: 1.55rem;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--accent) 14%, transparent);
+    border: 1px solid color-mix(in oklab, var(--accent) 32%, transparent);
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 600;
+  }
+
+  .pipeline h3 {
+    font-size: 1.02rem;
+    letter-spacing: -0.015em;
+    margin-bottom: 0.3rem;
+  }
+
+  .pipeline p {
+    color: var(--text-dim);
+    font-size: 0.88rem;
+    line-height: 1.62;
+  }
+
+  /* Security */
+  .security-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .security-card {
+    display: grid;
+    gap: 0.7rem;
+    align-content: start;
+    padding: clamp(1.15rem, 2.2vw, 1.55rem);
+  }
+
+  .security-card h3 {
+    font-size: 1.08rem;
+  }
+
+  .security-card p {
+    color: var(--text-dim);
+    font-size: 0.88rem;
+    line-height: 1.65;
+  }
+
+  /* Table */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  table {
+    width: 100%;
+    min-width: 620px;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+  }
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.75rem 1rem;
+    vertical-align: top;
+    border-top: 1px solid var(--line);
+  }
+
+  thead th {
+    border-top: 0;
+    color: var(--text-faint);
+    font-size: 0.72rem;
+    font-weight: 650;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  tbody td {
+    color: var(--text-dim);
+    line-height: 1.55;
+  }
+
+  tbody td:first-child {
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  tbody td:first-child code {
+    color: var(--text);
+    background: var(--surface-strong);
+    padding: 0.12em 0.4em;
+    border-radius: 0.35em;
+  }
+
+  /* Limits */
+  .limits-panel {
+    padding: clamp(1.15rem, 2.4vw, 1.7rem);
+  }
+
+  .limits-list {
+    display: grid;
+    gap: 0.7rem;
+  }
+
+  .limits-list li {
+    position: relative;
+    padding-left: 1.25rem;
+    color: var(--text-dim);
+    font-size: 0.89rem;
+    line-height: 1.62;
+  }
+
+  .limits-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.58em;
+    width: 0.36rem;
+    height: 0.36rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  @media (max-width: 900px) {
+    .docs-layout {
+      grid-template-columns: 1fr;
+    }
+
+    .docs-toc {
+      position: static;
+      padding: 0.9rem 1.1rem;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+    }
+
+    .docs-toc nav ul {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border-left: 0;
+      gap: 0.1rem 0.75rem;
+    }
+
+    .docs-toc a {
+      padding-left: 0;
+      border-left: 0;
+      border-bottom: 1px solid var(--line);
+      padding-block: 0.4rem;
+    }
+
+    .docs-toc a:hover {
+      border-left-color: transparent;
+    }
+  }
+
+  @media (max-width: 700px) {
+    .stack-list > div,
+    .layout-list li {
+      grid-template-columns: 1fr;
+      gap: 0.2rem;
+    }
+
+    .security-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

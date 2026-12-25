@@ -10,7 +10,7 @@ on:
       - ".github/workflows/audit.yml"
 
 permissions:
-  contents: read
+  contents: write
   issues: write
 
 concurrency:
@@ -35,9 +35,23 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: provider-audit-status
-          path: site/status.json
+          path: site/public/status.json
           retention-days: 7
           if-no-files-found: ignore
+
+      - name: Commit status snapshot for the site
+        if: always()
+        run: |
+          if [ ! -f site/public/status.json ]; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/public/status.json
+          if git diff --cached --quiet; then
+            echo "status snapshot unchanged"
+            exit 0
+          fi
+          git commit -m "audit: refresh provider status ($(date -u +%F))"
+          git push || { git pull --rebase --autostash && git push; }
 
       - name: Open or refresh the failure issue
         if: always() && steps.audit.outcome == 'failure'

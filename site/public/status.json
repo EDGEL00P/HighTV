@@ -1,0 +1,151 @@
+{
+  "checkedAt": "2026-12-25T20:08:32Z",
+  "total": 18,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "playlist (IPTV Nexus best.m3u)",
+      "url": "https://dearbulut.github.io/iptv/playlists/best.m3u",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 578
+    },
+    {
+      "name": "guide (IPTV Nexus guide.xml.gz)",
+      "url": "https://dearbulut.github.io/iptv/epg/guide.xml.gz",
+      "status": 206,
+      "ok": true,
+      "detail": "",
+      "ms": 2656
+    },
+    {
+      "name": "StreamX search",
+      "url": "https://api.streamx.qzz.io/search?q=matrix&type=movie&skip=0",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 813
+    },
+    {
+      "name": "StreamX detail",
+      "url": "https://api.streamx.qzz.io/meta/movie/tt0133093",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 766
+    },
+    {
+      "name": "Zilean DMM",
+      "url": "https://zileanfortheweebs.midnightignite.me/dmm/filtered?Query=The%20Matrix",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 1375
+    },
+    {
+      "name": "iTunes podcast search",
+      "url": "https://itunes.apple.com/search?term=matrix&media=podcast&entity=podcast&limit=1",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 78
+    },
+    {
+      "name": "Open-Meteo forecast",
+      "url": "https://api.open-meteo.com/v1/forecast?latitude=-27.47&longitude=153.03&current=temperature_2m",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 1125
+    },
+    {
+      "name": "TheSportsDB eventsday (demo key 123)",
+      "url": "https://www.thesportsdb.com/api/v1/json/123/eventsday.php?d=2026-12-25",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 438
+    },
+    {
+      "name": "Online Radios stations",
+      "url": "https://www.onlineradios.app/api/v1/stations?limit=2",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 328
+    },
+    {
+      "name": "ipwho.is lookup",
+      "url": "https://ipwho.is/",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 78
+    },
+    {
+      "name": "MySubs search",
+      "url": "https://www.mysubs.org/api/v1/search?q=matrix&page=1",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 1155
+    },
+    {
+      "name": "TorBox API route alive (no key -> 401)",
+      "url": "https://api.torbox.app/v1/api/user/me",
+      "status": 401,
+      "ok": true,
+      "detail": "",
+      "ms": 375
+    },
+    {
+      "name": "Real-Debrid API route alive (no key -> 401)",
+      "url": "https://api.real-debrid.com/rest/1.0/user",
+      "status": 401,
+      "ok": true,
+      "detail": "",
+      "ms": 860
+    },
+    {
+      "name": "Premiumize API route alive (no key -> 200 envelope / 401)",
+      "url": "https://www.premiumize.me/api/account/info",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 500
+    },
+    {
+      "name": "TMDb API route alive (no key -> 401)",
+      "url": "https://api.themoviedb.org/3/configuration",
+      "status": 401,
+      "ok": true,
+      "detail": "",
+      "ms": 625
+    },
+    {
+      "name": "Fanart.tv API route alive (bad key -> 401)",
+      "url": "https://webservice.fanart.tv/v3/movies/603",
+      "status": 401,
+      "ok": true,
+      "detail": "",
+      "ms": 718
+    },
+    {
+      "name": "RPDB host alive",
+      "url": "https://api.ratingposterdb.com/",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 938
+    },
+    {
+      "name": "Curated wallpaper (picsum)",
+      "url": "https://picsum.photos/64/64",
+      "status": 200,
+      "ok": true,
+      "detail": "",
+      "ms": 500
+    }
+  ]
+}
