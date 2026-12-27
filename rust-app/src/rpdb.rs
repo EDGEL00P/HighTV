@@ -4,8 +4,9 @@
 //! `/{apiKey}/{idType}/poster-default/{id}.jpg` and
 //! `/{apiKey}/{idType}/backdrop-default/{id}.jpg` (docs: rpdb.apidoc.io).
 //! Needs the user's own API key. Tier 0 supports `poster-default` only;
-//! backdrops need Tier 2+. Without a key nothing is requested. Uses the
-//! shared client from `home::client()`.
+//! backdrops need Tier 2+ (the detail backdrop chain falls back to the
+//! poster when a backdrop returns 403). Without a key nothing is requested.
+//! Uses the shared client from `home::client()`.
 
 use crate::config::RuntimeConfig;
 use crate::home;
@@ -89,8 +90,10 @@ mod tests {
     use super::*;
     use crate::config::RPDB_BASE_URL;
 
+    const TEST_KEY: &str = "test-rpdb-key";
+
     fn rpdb() -> Rpdb<'static> {
-        Rpdb::with_base("test-rpdb-key", "https://api.ratingposterdb.com/")
+        Rpdb::with_base(TEST_KEY, "https://api.ratingposterdb.com/")
     }
 
     #[test]
@@ -111,7 +114,7 @@ mod tests {
             "https://api.ratingposterdb.com/test-rpdb-key/imdb/backdrop-default/tt0133093.jpg"
         );
         // Override roots arrive with the trailing slash trimmed by config::base_url.
-        let trimmed = Rpdb::with_base("test-rpdb-key", "https://api.ratingposterdb.com");
+        let trimmed = Rpdb::with_base(TEST_KEY, "https://api.ratingposterdb.com");
         assert_eq!(
             trimmed.backdrop_url("tt0133093"),
             "https://api.ratingposterdb.com/test-rpdb-key/imdb/backdrop-default/tt0133093.jpg"
@@ -130,14 +133,14 @@ mod tests {
         assert!(
             rpdb()
                 .image_url("poster-default", "tt0133093")
-                .contains("test-rpdb-key")
+                .contains(TEST_KEY)
         );
     }
 
     #[test]
     fn artwork_returns_direct_urls_without_network() {
         let mut cfg = RuntimeConfig::load();
-        cfg.rpdb_key = Some("test-rpdb-key".into());
+        cfg.rpdb_key = Some(TEST_KEY.into());
         cfg.rpdb_base_url = RPDB_BASE_URL.to_string();
         let art = movie_artwork(&cfg, "tt0133093").unwrap();
         assert_eq!(
@@ -158,5 +161,29 @@ mod tests {
             movie_artwork(&cfg, "tt0133093").unwrap_err(),
             "rpdb: no key configured"
         );
+    }
+
+    #[test]
+    fn live_keyed_poster_serves_an_image_and_a_bad_key_is_rejected() {
+        if !crate::config::live_tests_enabled() {
+            return;
+        }
+        let cfg = RuntimeConfig::load();
+        let Some(key) = cfg.rpdb_key.as_deref() else {
+            return;
+        };
+        validate_key(key, &cfg).expect("configured RPDB key validates");
+        let error = validate_key("invalid-key", &cfg).unwrap_err();
+        assert!(error.contains("403"), "{error}");
+        let art = movie_artwork(&cfg, "tt0133093").unwrap();
+        assert!(
+            art.poster.contains("/imdb/poster-default/tt0133093.jpg")
+                && art.poster.ends_with("?fallback=true"),
+            "poster URL uses poster-default with fallback=true"
+        );
+        let poster = home::get_bytes(&art.poster, 30, 8 * 1024 * 1024)
+            .expect("RPDB poster-default serves a poster with the configured key");
+        assert!(poster.len() > 1024, "poster bytes: {}", poster.len());
+        assert!(poster.starts_with(&[0xFF, 0xD8]), "poster is a JPEG");
     }
 }
